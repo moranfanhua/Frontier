@@ -9,6 +9,9 @@
 class USceneComponent;
 class USpringArmComponent;
 class UCameraComponent;
+class UInputMappingContext;
+class UInputAction;
+struct FInputActionValue;
 
 UCLASS()
 class FRONTIER_API ARTSCameraPawn : public APawn
@@ -23,15 +26,14 @@ protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 
-public:	
+public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 
 	// Called to bind functionality to input
-	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+	virtual void SetupPlayerInputComponent(class UInputComponent *PlayerInputComponent) override;
 
 private:
-
 	// 根组件
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Camera")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -44,4 +46,19 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Camera")
 	TObjectPtr<UCameraComponent> Camera;
 
+	// 摄像机输入映射
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
+	TObjectPtr<UInputMappingContext> CameraMappingContext;
+
+	// 摄像机移动动作
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
+	TObjectPtr<UInputAction> CameraMoveAction;
+
+	// 摄像机移动速度，单位为厘米/秒
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Camera",
+			  meta = (ClampMin = "0.0"))
+	float CameraMoveSpeed = 1500.f;
+
+	// 摄像机移动函数
+	void MoveCamera(const FInputActionValue &Value);
 };
