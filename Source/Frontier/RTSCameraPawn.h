@@ -61,4 +61,38 @@ private:
 
 	// 摄像机移动函数
 	void MoveCamera(const FInputActionValue &Value);
+
+	// 摄像机缩放输入
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
+	TObjectPtr<UInputAction> CameraZoomAction;
+
+	// 最小缩放距离
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Zoom",
+			  meta = (ClampMin = "1.0"))
+	float MinZoomLength = 800.f;
+
+	// 最大缩放距离
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Zoom",
+			  meta = (ClampMin = "1.0"))
+	float MaxZoomLength = 3000.f;
+
+	// 每次滚轮缩放距离
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Zoom",
+			  meta = (ClampMin = "1.0"))
+	float ZoomStep = 200.f;
+
+	// 缩放插值速度
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Zoom",
+			  meta = (ClampMin = "0.1"))
+	float ZoomInterpSpeed = 10.f;
+
+	// 当前希望达到的弹簧臂长度
+	float DesiredArmLength = 1800.f;
+
+	// 处理缩放输入
+	void ZoomCamera(const FInputActionValue &Value);
+
+	// 摄像机移动范围，表示地图半径（X、Y方向）
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Bounds")
+	FVector2D CameraBounds = FVector2D(4500.f, 4500.f);
 };

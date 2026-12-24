@@ -1,6 +1,5 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
-
 #include "RTSCameraPawn.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -18,39 +17,34 @@
 // Sets default values
 ARTSCameraPawn::ARTSCameraPawn()
 {
- 	// Set this pawn to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
+	// Set this pawn to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(
-		TEXT("SceneRoot")
-	);
+		TEXT("SceneRoot"));
 
 	SetRootComponent(SceneRoot);
 
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(
-		TEXT("SpringArm")
-	);
+		TEXT("SpringArm"));
 
 	SpringArm->SetupAttachment(SceneRoot);
 
 	SpringArm->TargetArmLength = 1800.f;
 
 	SpringArm->SetRelativeRotation(
-		FRotator(-60.f, 0.f, 0.f)
-	);
+		FRotator(-60.f, 0.f, 0.f));
 
 	SpringArm->bDoCollisionTest = false;
 
 	SpringArm->bUsePawnControlRotation = false;
 
 	Camera = CreateDefaultSubobject<UCameraComponent>(
-		TEXT("Camera")
-	);
+		TEXT("Camera"));
 
 	Camera->SetupAttachment(
 		SpringArm,
-		USpringArmComponent::SocketName
-	);
+		USpringArmComponent::SocketName);
 
 	Camera->bUsePawnControlRotation = false;
 }
@@ -59,7 +53,17 @@ ARTSCameraPawn::ARTSCameraPawn()
 void ARTSCameraPawn::BeginPlay()
 {
 	Super::BeginPlay();
-	
+
+	// 防止蓝图中设置了不合理的缩放范围
+	MaxZoomLength = FMath::Max(
+		MaxZoomLength,
+		MinZoomLength);
+
+	// 从实际弹簧臂长度初始化目标距离
+	DesiredArmLength = FMath::Clamp(
+		SpringArm->TargetArmLength,
+		MinZoomLength,
+		MaxZoomLength);
 }
 
 // Called every frame
@@ -67,77 +71,129 @@ void ARTSCameraPawn::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// 平滑调整弹簧臂长度
+	SpringArm->TargetArmLength = FMath::FInterpTo(
+		SpringArm->TargetArmLength,
+		DesiredArmLength,
+		DeltaTime,
+		ZoomInterpSpeed);
 }
 
 // Called to bind functionality to input
-void ARTSCameraPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+void ARTSCameraPawn::SetupPlayerInputComponent(UInputComponent *PlayerInputComponent)
 {
-    Super::SetupPlayerInputComponent(PlayerInputComponent);
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
 
-    // 获取当前控制这个 Pawn 的玩家控制器
-    APlayerController* PC =
-        Cast<APlayerController>(GetController());
+	// 获取当前控制这个 Pawn 的玩家控制器
+	APlayerController *PC =
+		Cast<APlayerController>(GetController());
 
-    if (!PC) return;
+	if (!PC)
+		return;
 
-    // 获取增强输入子系统
-    UEnhancedInputLocalPlayerSubsystem* Subsystem =
-        ULocalPlayer::GetSubsystem<
-            UEnhancedInputLocalPlayerSubsystem
-        >(PC->GetLocalPlayer());
+	// 获取增强输入子系统
+	UEnhancedInputLocalPlayerSubsystem *Subsystem =
+		ULocalPlayer::GetSubsystem<
+			UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer());
 
-    // 获取增强输入组件
-    UEnhancedInputComponent* EnhancedInput =
-        Cast<UEnhancedInputComponent>(PlayerInputComponent);
+	// 获取增强输入组件
+	UEnhancedInputComponent *EnhancedInput =
+		Cast<UEnhancedInputComponent>(PlayerInputComponent);
 
-    // 检查输入系统和输入资产
-    if (!Subsystem || !EnhancedInput ||
-        !CameraMappingContext || !CameraMoveAction)
-    {
-        UE_LOG(LogTemp, Warning,
-            TEXT("RTS Camera input setup failed!"));
+	// 检查输入系统和输入资产
+	if (!Subsystem || !EnhancedInput ||
+		!CameraMappingContext || !CameraMoveAction)
+	{
+		UE_LOG(LogTemp, Warning,
+			   TEXT("RTS Camera input setup failed!"));
 
-        return;
-    }
+		return;
+	}
 
-    // 添加输入映射
-    Subsystem->AddMappingContext(CameraMappingContext, 0);
+	// 添加输入映射
+	Subsystem->AddMappingContext(CameraMappingContext, 0);
 
-    // 绑定摄像机移动函数
-    EnhancedInput->BindAction(
-        CameraMoveAction,
-        ETriggerEvent::Triggered,
-        this,
-        &ARTSCameraPawn::MoveCamera
-    );
+	// 绑定摄像机移动函数
+	EnhancedInput->BindAction(
+		CameraMoveAction,
+		ETriggerEvent::Triggered,
+		this,
+		&ARTSCameraPawn::MoveCamera);
+
+	// 绑定摄像机缩放
+	if (CameraZoomAction)
+	{
+		EnhancedInput->BindAction(
+			CameraZoomAction,
+			ETriggerEvent::Triggered,
+			this,
+			&ARTSCameraPawn::ZoomCamera);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning,
+			   TEXT("CameraZoomAction is not assigned!"));
+	}
 }
 
-void ARTSCameraPawn::MoveCamera(const FInputActionValue& Value)
+void ARTSCameraPawn::MoveCamera(const FInputActionValue &Value)
 {
-    // 获取二维输入
-    const FVector2D MoveInput = Value.Get<FVector2D>();
+	// 获取二维输入
+	const FVector2D MoveInput = Value.Get<FVector2D>();
 
-    // 获取 Pawn 的前方和右方
-    const FVector Forward = GetActorForwardVector();
-    const FVector Right = GetActorRightVector();
+	// 获取 Pawn 的前方和右方
+	const FVector Forward = GetActorForwardVector();
+	const FVector Right = GetActorRightVector();
 
-    // 计算移动方向
-    FVector MoveDirection =
-        Forward * MoveInput.Y +
-        Right * MoveInput.X;
+	// 计算移动方向
+	FVector MoveDirection =
+		Forward * MoveInput.Y +
+		Right * MoveInput.X;
 
-    // 限制移动向量的最大长度
-    MoveDirection =
-        MoveDirection.GetClampedToMaxSize(1.0);
+	// 限制移动向量的最大长度
+	MoveDirection =
+		MoveDirection.GetClampedToMaxSize(1.0);
 
-    // 获取当前帧的时间间隔
-    const float DeltaTime = GetWorld()->GetDeltaSeconds();
+	// 获取当前帧的时间间隔
+	const float DeltaTime = GetWorld()->GetDeltaSeconds();
 
-    // 计算这一帧的位移
-    const FVector Offset =
-        MoveDirection * CameraMoveSpeed * DeltaTime;
+	// 计算这一帧的位移
+	const FVector Offset =
+		MoveDirection * CameraMoveSpeed * DeltaTime;
 
-    // 移动摄像机 Pawn
-    AddActorWorldOffset(Offset);
+	// 移动摄像机 Pawn
+	AddActorWorldOffset(Offset);
+	// 计算移动后的世界坐标
+	FVector NewLocation = GetActorLocation() + Offset;
+
+	// 限制 X 轴范围
+	NewLocation.X = FMath::Clamp(
+		NewLocation.X,
+		-CameraBounds.X,
+		CameraBounds.X);
+
+	// 限制 Y 轴范围
+	NewLocation.Y = FMath::Clamp(
+		NewLocation.Y,
+		-CameraBounds.Y,
+		CameraBounds.Y);
+
+	// 设置最终位置
+	SetActorLocation(NewLocation);
 }
 
+void ARTSCameraPawn::ZoomCamera(
+	const FInputActionValue &Value)
+{
+	// 获取滚轮输入
+	const float ZoomInput = Value.Get<float>();
+
+	// 计算新的目标长度
+	DesiredArmLength -= ZoomInput * ZoomStep;
+
+	// 限制缩放范围
+	DesiredArmLength = FMath::Clamp(
+		DesiredArmLength,
+		MinZoomLength,
+		MaxZoomLength);
+}
