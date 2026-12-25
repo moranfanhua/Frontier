@@ -101,7 +101,7 @@ void ARTSUnit::BeginPlay()
 	}
 }
 
-void ARTSUnit::SetUnitSelected(bool bSelected)
+void ARTSUnit::SetRTSSelected(bool bSelected)
 {
 	if (SelectionRing)
 	{

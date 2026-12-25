@@ -38,8 +38,11 @@ private:
 	// 当前选中的所有单位
 	TArray<TWeakObjectPtr<ARTSUnit>> SelectedUnits;
 
-	// 处理单位选择
-	void SelectUnit(ARTSUnit *NewUnit, bool bShiftPressed);
+	// 当前单独选中的非单位对象，例如基地
+	TWeakObjectPtr<AActor> SelectedNonUnit;
+
+	// 处理可选择对象
+	void SelectActor(AActor* NewActor, bool bShiftPressed);
 
 	// 清除全部选择
 	void ClearSelection();
