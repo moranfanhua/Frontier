@@ -4,6 +4,7 @@
 #include "RTSOwnershipComponent.h"
 #include "RTSPlayerState.h"
 #include "RTSResourceWidget.h"
+#include "RTSFoundation.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -90,6 +91,17 @@ void ARTSPlayerController::SetupInputComponent()
 	else
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS MoveCommandAction missing!"));
+	}
+
+	// 绑定训练士兵快捷键
+	if (TrainSoldierAction)
+	{
+		EnhancedInput->BindAction(TrainSoldierAction, ETriggerEvent::Started, this,
+		                          &ARTSPlayerController::OnTrainSoldier);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS TrainSoldierAction missing!"));
 	}
 }
 
@@ -633,4 +645,42 @@ void ARTSPlayerController::OnRep_PlayerState()
 	{
 		ResourceWidget->SetObservedPlayerState(GetPlayerState<ARTSPlayerState>());
 	}
+}
+
+void ARTSPlayerController::OnTrainSoldier()
+{
+	// 清理失效或已经失去控制权的选择
+	CleanupInvalidUnits();
+
+	// 获取当前选中的基地
+	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+
+	// 检查是否选中了基地
+	if (!IsValid(Foundation))
+	{
+		UE_LOG(LogTemp, Display, TEXT("RTS Train: No foundation selected"));
+
+		return;
+	}
+
+	// 检查当前玩家是否拥有这个基地
+	if (!CanControlActor(Foundation))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Permission denied"));
+
+		return;
+	}
+
+	// 获取发出指令的玩家状态
+	ARTSPlayerState* RequestingPlayer = GetPlayerState<ARTSPlayerState>();
+
+	if (!IsValid(RequestingPlayer))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Invalid PlayerState"));
+
+		return;
+	}
+
+	// 向基地发送训练请求
+	Foundation->TryTrainSoldier(RequestingPlayer);
 }

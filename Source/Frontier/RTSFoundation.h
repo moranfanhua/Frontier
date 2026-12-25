@@ -9,6 +9,8 @@
 class USceneComponent;
 class UStaticMeshComponent;
 class UArrowComponent;
+class ARTSPlayerState;
+class ARTSUnit;
 
 UCLASS()
 class FRONTIER_API ARTSFoundation : public AActor, public IRTSSelectable
@@ -23,6 +25,9 @@ public:
 
 	// 实现可选择接口
 	virtual void SetRTSSelected(bool bSelected) override;
+
+	// 尝试训练一名士兵
+	bool TryTrainSoldier(ARTSPlayerState* RequestingPlayer);
 
 protected:
 	virtual void BeginPlay() override;
@@ -60,4 +65,43 @@ private:
 
 	// 执行一次资源生产
 	void GenerateIncome();
+
+	// ==================== 士兵生产系统 ====================
+
+	// 士兵蓝图类
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production")
+	TSubclassOf<ARTSUnit> SoldierClass;
+
+	// 士兵训练所需资源
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production", meta = (ClampMin = "1"))
+	int32 SoldierCost = 35;
+
+	// 士兵训练时间（秒）
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production", meta = (ClampMin = "0.1"))
+	float SoldierTrainingTime = 12.f;
+
+	// 当前是否正在训练士兵
+	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Production")
+	bool bIsTraining = false;
+
+	// 士兵训练定时器句柄
+	FTimerHandle TrainingTimerHandle;
+
+	// 当前训练请求所属的玩家
+	TWeakObjectPtr<ARTSPlayerState> TrainingPlayer;
+
+	// 当前训练实际扣除的资源
+	int32 PaidTrainingCost = 0;
+
+	// 完成士兵训练
+	void FinishTrainSoldier();
+
+	// 重置训练状态
+	void ResetTrainingState();
+
+	// 尝试生成训练完成的士兵
+	bool TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer);
+
+	// 取消本次训练并退还费用
+	void CancelTrainingAndRefund();
 };

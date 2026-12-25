@@ -76,6 +76,15 @@ private:
 	// 处理鼠标右键
 	void OnRightClick();
 
+	// ==================== 单位生产指令 ====================
+
+	// 训练士兵输入动作
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
+	TObjectPtr<UInputAction> TrainSoldierAction;
+
+	// 处理训练士兵指令
+	void OnTrainSoldier();
+
 	// 鼠标左键是否处于按下状态
 	bool bIsSelecting = false;
 
