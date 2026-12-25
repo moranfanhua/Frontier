@@ -41,10 +41,22 @@ public:
 	// 检查人口是否足够
 	bool HasPopulationSpace(int32 Amount) const;
 
-	// ==================== 阵营系统 ====================
+	// ==================== 玩家与阵营系统 ====================
+
+	// 初始化玩家身份
+	void InitializePlayerIdentity(int32 InPlayerSlot, int32 InTeamID);
+
+	// 获取玩家席位
+	int32 GetPlayerSlot() const;
 
 	// 获取阵营 ID
 	int32 GetTeamID() const;
+
+	// 判断玩家身份是否已经初始化
+	bool HasValidIdentity() const;
+
+	// 判断是否属于相同阵营
+	bool IsSameTeam(const ARTSPlayerState* Other) const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -66,8 +78,13 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Population")
 	int32 PopulationCap = 12;
 
-	// ==================== 阵营数据 ====================
+	// ==================== 玩家与阵营数据 ====================
 
+	// 玩家席位
+	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Team")
+	int32 PlayerSlot = INDEX_NONE;
+
+	// 阵营编号
 	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Team")
 	int32 TeamID = INDEX_NONE;
 };

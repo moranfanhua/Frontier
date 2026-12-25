@@ -112,9 +112,68 @@ bool ARTSPlayerState::HasPopulationSpace(int32 Amount) const
 	return Amount > 0 && GetAvailablePopulation() >= Amount;
 }
 
-// ==================== 阵营系统 ====================
+// ==================== 玩家与阵营系统 ====================
+
+void ARTSPlayerState::InitializePlayerIdentity(int32 InPlayerSlot, int32 InTeamID)
+{
+	// 只有权威端可以初始化身份
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	// 拒绝非法编号
+	if (InPlayerSlot < 0 || InTeamID < 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Invalid player identity!"));
+
+		return;
+	}
+
+	// 防止重复初始化
+	if (HasValidIdentity())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Player identity already initialized!"));
+
+		return;
+	}
+
+	// 保存身份信息
+	PlayerSlot = InPlayerSlot;
+	TeamID = InTeamID;
+
+	UE_LOG(LogTemp, Display, TEXT("RTS Identity Assigned: %s, Slot=%d, Team=%d"), *GetName(), PlayerSlot, TeamID);
+}
+
+int32 ARTSPlayerState::GetPlayerSlot() const
+{
+	return PlayerSlot;
+}
 
 int32 ARTSPlayerState::GetTeamID() const
 {
 	return TeamID;
+}
+
+bool ARTSPlayerState::HasValidIdentity() const
+{
+	return PlayerSlot >= 0 && TeamID >= 0;
+}
+
+bool ARTSPlayerState::IsSameTeam(const ARTSPlayerState* Other) const
+{
+	// 检查对方是否有效
+	if (!IsValid(Other))
+	{
+		return false;
+	}
+
+	// 双方都必须已经初始化阵营
+	if (!HasValidIdentity() || !Other->HasValidIdentity())
+	{
+		return false;
+	}
+
+	// 比较双方阵营
+	return TeamID == Other->GetTeamID();
 }
