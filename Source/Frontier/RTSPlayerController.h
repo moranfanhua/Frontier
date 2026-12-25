@@ -35,5 +35,12 @@ private:
 	TWeakObjectPtr<ARTSUnit> SelectedUnit;
 
 	// 切换选中单位
-	void SelectUnit(ARTSUnit *NewUnit); 
+	void SelectUnit(ARTSUnit *NewUnit);
+
+	// 右键移动动作
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
+	TObjectPtr<UInputAction> MoveCommandAction;
+
+	// 处理鼠标右键
+	void OnRightClick();
 };

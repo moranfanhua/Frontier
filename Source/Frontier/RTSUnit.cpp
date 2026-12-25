@@ -5,6 +5,9 @@
 
 #include "Components/StaticMeshComponent.h"
 
+#include "Navigation/PathFollowingComponent.h"
+#include "NavFilters/NavigationQueryFilter.h"
+
 ARTSUnit::ARTSUnit()
 {
     // 暂时关闭单位自身的 Tick
@@ -94,5 +97,68 @@ void ARTSUnit::SetUnitSelected(bool bSelected)
     if (SelectionRing)
     {
         SelectionRing->SetHiddenInGame(!bSelected);
+    }
+}
+
+void ARTSUnit::MoveToLocationCommand(
+    const FVector& TargetLocation)
+{
+    // 获取当前单位的 AI 控制器
+    AAIController* AIController =
+        Cast<AAIController>(GetController());
+
+    if (!AIController)
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("RTS Move: %s has no AIController"),
+            *GetName()
+        );
+
+        return;
+    }
+
+    // 发起寻路请求
+    const EPathFollowingRequestResult::Type Result =
+        AIController->MoveToLocation(
+            TargetLocation,
+            30.f,       // 接受半径
+            false,      // 不额外计入单位碰撞半径
+            true,       // 使用寻路
+            true,       // 将目标投影到导航网格
+            false,      // 不允许侧向移动
+            nullptr,    // 使用默认导航过滤器
+            false       // 不接受不完整路径
+        );
+
+    // 检查移动请求结果
+    switch (Result)
+    {
+        case EPathFollowingRequestResult::Failed:
+
+            UE_LOG(LogTemp, Warning,
+                TEXT("RTS Move Failed: %s"),
+                *GetName()
+            );
+
+            break;
+
+        case EPathFollowingRequestResult::AlreadyAtGoal:
+
+            UE_LOG(LogTemp, Display,
+                TEXT("RTS Already At Goal: %s"),
+                *GetName()
+            );
+
+            break;
+
+        case EPathFollowingRequestResult::RequestSuccessful:
+
+            UE_LOG(LogTemp, Display,
+                TEXT("RTS Move Requested: %s -> %s"),
+                *GetName(),
+                *TargetLocation.ToString()
+            );
+
+            break;
     }
 }
