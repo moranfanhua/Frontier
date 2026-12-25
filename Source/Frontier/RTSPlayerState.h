@@ -2,7 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
+#include "UObject/ObjectKey.h"
 #include "RTSPlayerState.generated.h"
+
+class ARTSUnit;
+class ARTSFoundation;
 
 // 资源发生变化时触发
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRTSResourcesChanged, int32);
@@ -55,6 +59,18 @@ public:
 	// 检查人口是否足够
 	bool HasPopulationSpace(int32 Amount) const;
 
+	// 尝试为一座基地预留人口
+	bool TryReservePopulation(ARTSFoundation* Foundation);
+
+	// 释放指定基地预留的人口
+	void ReleasePopulationReservation(ARTSFoundation* Foundation);
+
+	// 登记单位，可同时消耗指定基地的预留名额
+	bool RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* TrainingSource = nullptr);
+
+	// 注销一个已登记的单位
+	void UnregisterPopulationUnit(ARTSUnit* Unit);
+
 	// ==================== 玩家与阵营系统 ====================
 
 	// 初始化玩家身份
@@ -91,6 +107,19 @@ private:
 
 	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Population")
 	int32 PopulationCap = 12;
+
+	// 当前已经登记人口的单位集合
+	TSet<FObjectKey> PopulationUnits;
+
+	// 正在预留人口的基地集合
+	TSet<FObjectKey> PopulationReservations;
+
+	// 单位退出游戏世界时的回调
+	UFUNCTION()
+	void HandlePopulationUnitEndPlay(AActor* EndedActor, EEndPlayReason::Type EndPlayReason);
+
+	// 刷新并广播人口数据
+	void RefreshPopulation();
 
 	// ==================== 玩家与阵营数据 ====================
 

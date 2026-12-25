@@ -1,5 +1,6 @@
 #include "RTSGameMode.h"
 #include "RTSPlayerState.h"
+#include "RTSUnit.h"
 
 #include "GameFramework/PlayerController.h"
 #include "RTSOwnershipComponent.h"
@@ -114,12 +115,36 @@ void ARTSGameMode::AssignInitialOwnership(ARTSPlayerState* PlayerState)
 			continue;
 		}
 
+		// 判断当前对象是否为需要占用人口的单位
+		ARTSUnit* Unit = Cast<ARTSUnit>(Actor);
+
+		// 开局单位也需要遵守人口上限
+		if (Unit && !PlayerState->HasPopulationSpace(1))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("RTS Initial Population: No space for %s"), *Actor->GetName());
+
+			continue;
+		}
+
 		// 为该对象分配玩家
 		Ownership->AssignToPlayer(PlayerState);
 
+		// 确认归属分配成功
 		if (Ownership->IsOwnedByPlayer(PlayerState))
 		{
 			++AssignedCount;
+
+			// 只有 RTS 单位需要登记人口
+			if (Unit)
+			{
+				if (!PlayerState->RegisterPopulationUnit(Unit))
+				{
+					UE_LOG(LogTemp, Warning,
+					       TEXT("RTS Initial Population: "
+					            "Registration failed for %s"),
+					       *Unit->GetName());
+				}
+			}
 		}
 	}
 

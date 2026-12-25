@@ -212,21 +212,44 @@ bool ARTSFoundation::TryTrainSoldier(ARTSPlayerState* RequestingPlayer)
 		return false;
 	}
 
-	// 锁定本次训练，防止重复请求
-	bIsTraining = true;
-
-	// 尝试扣除训练费用
-	if (!RequestingPlayer->TrySpendResources(SoldierCost))
+	// 检查资源是否足够
+	if (!RequestingPlayer->CanAfford(SoldierCost))
 	{
-		ResetTrainingState();
-
 		UE_LOG(LogTemp, Display, TEXT("RTS Train: Not enough resources"));
 
 		return false;
 	}
 
-	// 保存本次训练的玩家和实际费用
+	// 锁定训练状态
+	bIsTraining = true;
+
+	// 保存本次训练玩家
 	TrainingPlayer = RequestingPlayer;
+
+	// 尝试预留人口
+	if (!RequestingPlayer->TryReservePopulation(this))
+	{
+		// 本次没有成功取得预留名额
+		TrainingPlayer.Reset();
+		bIsTraining = false;
+
+		UE_LOG(LogTemp, Display, TEXT("RTS Train: Population reservation failed"));
+
+		return false;
+	}
+
+	// 正式扣除训练费用
+	if (!RequestingPlayer->TrySpendResources(SoldierCost))
+	{
+		// 清理训练状态并释放预留人口
+		ResetTrainingState();
+
+		UE_LOG(LogTemp, Display, TEXT("RTS Train: Resource payment failed"));
+
+		return false;
+	}
+
+	// 保存实际支付费用
 	PaidTrainingCost = SoldierCost;
 
 	// 启动一次性训练定时器
@@ -305,6 +328,9 @@ void ARTSFoundation::ResetTrainingState()
 	// 清除训练定时器
 	GetWorldTimerManager().ClearTimer(TrainingTimerHandle);
 
+	// 保存原训练玩家
+	ARTSPlayerState* PreviousPlayer = TrainingPlayer.Get();
+
 	// 恢复空闲状态
 	bIsTraining = false;
 
@@ -313,6 +339,12 @@ void ARTSFoundation::ResetTrainingState()
 
 	// 清除已支付费用记录
 	PaidTrainingCost = 0;
+
+	// 释放尚未使用的预留人口
+	if (IsValid(PreviousPlayer))
+	{
+		PreviousPlayer->ReleasePopulationReservation(this);
+	}
 }
 
 bool ARTSFoundation::TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer)
@@ -396,6 +428,16 @@ bool ARTSFoundation::TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer)
 	if (!IsValid(Cast<AAIController>(NewUnit->GetController())))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Spawn: AIController missing"));
+
+		NewUnit->Destroy();
+
+		return false;
+	}
+
+	// 登记新生成单位的人口
+	if (!RequestingPlayer->RegisterPopulationUnit(NewUnit, this))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Spawn: Population registration failed"));
 
 		NewUnit->Destroy();
 
