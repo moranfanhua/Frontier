@@ -9,6 +9,8 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/HitResult.h"
 #include "InputCoreTypes.h"
+#include "EngineUtils.h"
+#include "Math/Box2D.h"
 
 void ARTSPlayerController::BeginPlay()
 {
@@ -67,12 +69,26 @@ void ARTSPlayerController::SetupInputComponent()
         return;
     }
 
-    // 绑定鼠标左键
+    // 左键按下
     EnhancedInput->BindAction(
         SelectUnitAction,
         ETriggerEvent::Started,
         this,
-        &ARTSPlayerController::OnLeftClick);
+        &ARTSPlayerController::OnLeftMousePressed);
+
+    // 左键松开
+    EnhancedInput->BindAction(
+        SelectUnitAction,
+        ETriggerEvent::Completed,
+        this,
+        &ARTSPlayerController::OnLeftMouseReleased);
+
+    // 输入被取消
+    EnhancedInput->BindAction(
+        SelectUnitAction,
+        ETriggerEvent::Canceled,
+        this,
+        &ARTSPlayerController::CancelSelectionDrag);
 
     // 绑定鼠标右键
     if (MoveCommandAction)
@@ -105,8 +121,7 @@ void ARTSPlayerController::OnLeftClick()
     const bool bHit = GetHitResultUnderCursorByChannel(
         TraceChannel,
         false,
-        HitResult
-    );
+        HitResult);
 
     // 没有命中任何物体
     if (!bHit)
@@ -116,14 +131,14 @@ void ARTSPlayerController::OnLeftClick()
     }
 
     // 获取被点击的单位
-    ARTSUnit* HitUnit =
+    ARTSUnit *HitUnit =
         Cast<ARTSUnit>(HitResult.GetActor());
 
     // 根据 Shift 状态进行选择
     SelectUnit(HitUnit, bShiftPressed);
 }
 
-void ARTSPlayerController::SelectUnit(ARTSUnit* NewUnit,bool bShiftPressed)
+void ARTSPlayerController::SelectUnit(ARTSUnit *NewUnit, bool bShiftPressed)
 {
     // 清理失效单位
     CleanupInvalidUnits();
@@ -136,7 +151,7 @@ void ARTSPlayerController::SelectUnit(ARTSUnit* NewUnit,bool bShiftPressed)
             ClearSelection();
 
             UE_LOG(LogTemp, Display,
-                TEXT("RTS Selection Cleared"));
+                   TEXT("RTS Selection Cleared"));
         }
 
         return;
@@ -173,9 +188,8 @@ void ARTSPlayerController::SelectUnit(ARTSUnit* NewUnit,bool bShiftPressed)
 
     // 输出当前选择数量
     UE_LOG(LogTemp, Display,
-        TEXT("RTS Selected Count: %d"),
-        SelectedUnits.Num()
-    );
+           TEXT("RTS Selected Count: %d"),
+           SelectedUnits.Num());
 }
 
 void ARTSPlayerController::OnRightClick()
@@ -197,15 +211,14 @@ void ARTSPlayerController::OnRightClick()
     const bool bHit = GetHitResultUnderCursorByChannel(
         TraceChannel,
         false,
-        HitResult
-    );
+        HitResult);
 
     if (!bHit)
     {
         return;
     }
 
-    AActor* HitActor = HitResult.GetActor();
+    AActor *HitActor = HitResult.GetActor();
 
     // 只允许向地面下达移动命令
     if (!IsValid(HitActor) ||
@@ -231,7 +244,7 @@ void ARTSPlayerController::OnRightClick()
     // 分别下达移动指令
     for (int32 i = 0; i < UnitCount; ++i)
     {
-        ARTSUnit* Unit = SelectedUnits[i].Get();
+        ARTSUnit *Unit = SelectedUnits[i].Get();
 
         if (!Unit)
         {
@@ -254,10 +267,9 @@ void ARTSPlayerController::OnRightClick()
 void ARTSPlayerController::ClearSelection()
 {
     // 遍历所有已选中的单位
-    for (const TWeakObjectPtr<ARTSUnit>& UnitPtr
-         : SelectedUnits)
+    for (const TWeakObjectPtr<ARTSUnit> &UnitPtr : SelectedUnits)
     {
-        if (ARTSUnit* Unit = UnitPtr.Get())
+        if (ARTSUnit *Unit = UnitPtr.Get())
         {
             Unit->SetUnitSelected(false);
         }
@@ -270,9 +282,137 @@ void ARTSPlayerController::ClearSelection()
 void ARTSPlayerController::CleanupInvalidUnits()
 {
     SelectedUnits.RemoveAll(
-        [](const TWeakObjectPtr<ARTSUnit>& UnitPtr)
+        [](const TWeakObjectPtr<ARTSUnit> &UnitPtr)
         {
             return !UnitPtr.IsValid();
+        });
+}
+
+void ARTSPlayerController::OnLeftMousePressed()
+{
+    // 获取鼠标按下时的屏幕坐标
+    bIsSelecting = GetMousePosition(
+        SelectionStart.X,
+        SelectionStart.Y);
+}
+
+bool ARTSPlayerController::GetSelectionBox(FBox2D &OutBox) const
+{
+    if (!bIsSelecting)
+    {
+        return false;
+    }
+
+    // 当前鼠标位置
+    FVector2D CurrentMousePosition;
+
+    if (!GetMousePosition(CurrentMousePosition.X, CurrentMousePosition.Y))
+    {
+        return false;
+    }
+
+    // 创建一个空的二维包围盒
+    OutBox = FBox2D(ForceInit);
+
+    // 将起点和终点加入包围盒
+    OutBox += SelectionStart;
+    OutBox += CurrentMousePosition;
+
+    return true;
+}
+
+void ARTSPlayerController::OnLeftMouseReleased()
+{
+    FBox2D SelectionBox(ForceInit);
+
+    // 读取最终矩形
+    const bool bHasBox =
+        GetSelectionBox(SelectionBox);
+
+    // 结束拖拽状态
+    bIsSelecting = false;
+
+    if (!bHasBox)
+    {
+        return;
+    }
+
+    // 获取矩形对角线长度
+    const double DragDistance = SelectionBox.GetSize().Size();
+
+    // 移动距离较小，按普通单击处理
+    if (DragDistance < DragThreshold)
+    {
+        OnLeftClick();
+        return;
+    }
+
+    // 判断松开时是否按住 Shift
+    const bool bShiftPressed =
+        IsInputKeyDown(EKeys::LeftShift) ||
+        IsInputKeyDown(EKeys::RightShift);
+
+    // 执行框选
+    BoxSelectUnits(SelectionBox, bShiftPressed);
+}
+
+void ARTSPlayerController::CancelSelectionDrag()
+{
+    bIsSelecting = false;
+}
+
+void ARTSPlayerController::BoxSelectUnits(const FBox2D &SelectionBox, bool bShiftPressed)
+{
+    // 清除失效引用
+    CleanupInvalidUnits();
+
+    // 普通框选替换已有选择
+    if (!bShiftPressed)
+    {
+        ClearSelection();
+    }
+
+    // 遍历当前世界中所有 RTS 单位
+    for (TActorIterator<ARTSUnit> It(GetWorld()); It; ++It)
+    {
+        ARTSUnit *Unit = *It;
+
+        if (!IsValid(Unit))
+        {
+            continue;
         }
-    );
+
+        // 获取单位的世界坐标
+        const FVector WorldLocation =
+            Unit->GetActorLocation();
+
+        // 保存投影后的屏幕坐标
+        FVector2D ScreenLocation;
+
+        const bool bProjected = ProjectWorldLocationToScreen(WorldLocation, ScreenLocation, false);
+
+        // 投影失败时跳过
+        if (!bProjected)
+        {
+            continue;
+        }
+
+        // 判断单位中心是否在矩形内
+        if (!SelectionBox.IsInsideOrOn(ScreenLocation))
+        {
+            continue;
+        }
+
+        // 加入选择集合，避免重复
+        const TWeakObjectPtr<ARTSUnit> UnitPtr(Unit);
+
+        SelectedUnits.AddUnique(UnitPtr);
+
+        // 显示选中圆环
+        Unit->SetUnitSelected(true);
+    }
+
+    UE_LOG(LogTemp, Display,
+           TEXT("RTS Box Selected Count: %d"),
+           SelectedUnits.Num());
 }
