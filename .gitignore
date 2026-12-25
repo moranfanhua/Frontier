@@ -26,3 +26,6 @@ Saved/
 # Windows
 Thumbs.db
 Desktop.ini
+
+# self_use
+/docs
