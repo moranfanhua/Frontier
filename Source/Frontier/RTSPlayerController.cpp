@@ -11,6 +11,7 @@
 #include "InputCoreTypes.h"
 #include "EngineUtils.h"
 #include "Math/Box2D.h"
+#include "NavigationSystem.h"
 
 void ARTSPlayerController::BeginPlay()
 {
@@ -238,13 +239,139 @@ void ARTSPlayerController::OnRightClick()
     const float Spacing = 150.f;
 
     // 计算编队列数
-    const int32 Columns =FMath::CeilToInt(FMath::Sqrt(static_cast<float>(UnitCount)));
+    const int32 Columns = FMath::CeilToInt(FMath::Sqrt(static_cast<float>(UnitCount)));
 
     // 计算编队行数
     const int32 Rows =
         (UnitCount + Columns - 1) / Columns;
 
+    TArray<FVector> FormationLocations;
+    FormationLocations.Reserve(UnitCount);
+
     // 遍历所有选中的单位
+    // 计算所有单位的编队目标位置
+    for (int32 i = 0; i < UnitCount; ++i)
+    {
+        // 计算行列索引
+        const int32 Row = i / Columns;
+        const int32 Column = i % Columns;
+
+        // 当前行的实际单位数量
+        const int32 UnitsInRow =
+            FMath::Min(Columns, UnitCount - Row * Columns);
+
+        // 计算编队偏移
+        const float OffsetX =
+            (Row - (Rows - 1) * 0.5f) * Spacing;
+
+        const float OffsetY =
+            (Column - (UnitsInRow - 1) * 0.5f) * Spacing;
+
+        // 计算目标世界坐标
+        const FVector UnitTargetLocation =
+            TargetLocation + FVector(OffsetX, OffsetY, 0.f);
+
+        // 保存目标位置
+        FormationLocations.Add(UnitTargetLocation);
+    }
+    // 获取当前世界的导航系统
+    UNavigationSystemV1 *NavSystem =
+        FNavigationSystem::GetCurrent<UNavigationSystemV1>(
+            GetWorld());
+
+    if (!NavSystem)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("RTS Navigation System missing!"));
+
+        return;
+    }
+
+    // 编队整体平移的候选偏移
+    const TArray<FVector> CandidateOffsets =
+        {
+            FVector::ZeroVector,
+
+            FVector(Spacing, 0.f, 0.f),
+            FVector(-Spacing, 0.f, 0.f),
+
+            FVector(0.f, Spacing, 0.f),
+            FVector(0.f, -Spacing, 0.f),
+
+            FVector(Spacing, Spacing, 0.f),
+            FVector(Spacing, -Spacing, 0.f),
+
+            FVector(-Spacing, Spacing, 0.f),
+            FVector(-Spacing, -Spacing, 0.f)};
+
+    // 保存最终合法的导航位置
+    TArray<FVector> ValidLocations;
+
+    // 导航投影搜索范围
+    const FVector QueryExtent(25.f, 25.f, 100.f);
+
+    // 依次尝试不同的编队中心
+    for (const FVector &Offset : CandidateOffsets)
+    {
+        // 清空上一次尝试的结果
+        ValidLocations.Reset();
+
+        bool bAllValid = true;
+
+        // 检查每一个单位的目标位置
+        for (const FVector &Location : FormationLocations)
+        {
+            // 应用整个编队的平移偏移
+            const FVector CandidateLocation =
+                Location + Offset;
+
+            FNavLocation ProjectedLocation;
+
+            // 尝试投影到导航网格
+            const bool bSuccess =
+                NavSystem->ProjectPointToNavigation(
+                    CandidateLocation,
+                    ProjectedLocation,
+                    QueryExtent);
+
+            // 有一个位置不合法，放弃本次候选方案
+            if (!bSuccess)
+            {
+                bAllValid = false;
+                break;
+            }
+
+            // 保存成功投影的位置
+            ValidLocations.Add(ProjectedLocation.Location);
+        }
+
+        // 所有位置均投影成功
+        if (bAllValid)
+        {
+            UE_LOG(
+                LogTemp,
+                Display,
+                TEXT("RTS Formation Valid: Offset = %s"),
+                *Offset.ToString());
+
+            break;
+        }
+    }
+
+    // 所有候选编队都无法完整放下
+    if (ValidLocations.Num() != UnitCount)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("RTS Formation: No valid formation found!"));
+
+        return;
+    }
+
+    // 向所有选中的单位下达移动指令
     for (int32 i = 0; i < UnitCount; ++i)
     {
         ARTSUnit *Unit = SelectedUnits[i].Get();
@@ -254,37 +381,8 @@ void ARTSPlayerController::OnRightClick()
             continue;
         }
 
-        // 根据数组索引计算行和列
-        const int32 Row = i / Columns;
-        const int32 Column = i % Columns;
-
-        // 计算当前行实际拥有的单位数量
-        const int32 UnitsInRow =
-            FMath::Min(Columns, UnitCount - Row * Columns);
-
-        // 计算前后方向的偏移量
-        const float OffsetX =
-            (Row - (Rows - 1) * 0.5f) * Spacing;
-
-        // 计算左右方向的偏移量
-        const float OffsetY =
-            (Column - (UnitsInRow - 1) * 0.5f) * Spacing;
-
-        // 计算每个单位最终的目标位置
-        const FVector UnitTargetLocation =
-            TargetLocation + FVector(OffsetX, OffsetY, 0.f);
-
-        // 输出编队调试信息
-        UE_LOG(
-            LogTemp,
-            Display,
-            TEXT("RTS Formation: Index=%d Row=%d Column=%d"),
-            i,
-            Row,
-            Column);
-
-        // 向单位下达移动指令
-        Unit->MoveToLocationCommand(UnitTargetLocation);
+        Unit->MoveToLocationCommand(
+            ValidLocations[i]);
     }
 }
 
