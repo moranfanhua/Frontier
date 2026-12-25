@@ -18,6 +18,8 @@ Saved/
 
 # VS Code
 .vscode/
+*.code-workspace
+.ignore
 
 # Generated files
 *.log
