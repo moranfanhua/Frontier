@@ -9,14 +9,13 @@ class UInputAction;
 class ARTSUnit;
 
 UCLASS()
-class FRONTIER_API ARTSPlayerController
-	: public APlayerController
+class FRONTIER_API ARTSPlayerController : public APlayerController
 {
 	GENERATED_BODY()
 
 public:
 	// 获取当前鼠标拖拽矩形，供 HUD 绘制
-	bool GetSelectionBox(FBox2D &OutBox) const;
+	bool GetSelectionBox(FBox2D& OutBox) const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -44,6 +43,9 @@ private:
 	// 处理可选择对象
 	void SelectActor(AActor* NewActor, bool bShiftPressed);
 
+	// 判断当前玩家是否拥有该对象的控制权
+	bool CanControlActor(const AActor* TargetActor) const;
+
 	// 清除全部选择
 	void ClearSelection();
 
@@ -64,8 +66,7 @@ private:
 	FVector2D SelectionStart = FVector2D::ZeroVector;
 
 	// 区分点击与拖动的最小像素距离
-	UPROPERTY(EditDefaultsOnly, Category = "RTS|Selection",
-			  meta = (ClampMin = "1.0"))
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Selection", meta = (ClampMin = "1.0"))
 	float DragThreshold = 8.f;
 
 	// 鼠标左键按下
@@ -78,5 +79,5 @@ private:
 	void CancelSelectionDrag();
 
 	// 执行框选
-	void BoxSelectUnits(const FBox2D &SelectionBox, bool bShiftPressed);
+	void BoxSelectUnits(const FBox2D& SelectionBox, bool bShiftPressed);
 };

@@ -1,6 +1,8 @@
 #include "RTSPlayerController.h"
 #include "RTSUnit.h"
 #include "RTSSelectable.h"
+#include "RTSOwnershipComponent.h"
+#include "RTSPlayerState.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -120,6 +122,20 @@ void ARTSPlayerController::SelectActor(AActor* NewActor, bool bShiftPressed)
 			ClearSelection();
 
 			UE_LOG(LogTemp, Display, TEXT("RTS Selection Cleared"));
+		}
+
+		return;
+	}
+
+	// 检查当前玩家是否具有控制权
+	if (!CanControlActor(NewActor))
+	{
+		UE_LOG(LogTemp, Display, TEXT("RTS Selection Denied: %s"), *GetNameSafe(NewActor));
+
+		// 普通点击不可控制对象时清空选择
+		if (!bShiftPressed)
+		{
+			ClearSelection();
 		}
 
 		return;
@@ -327,7 +343,8 @@ void ARTSPlayerController::OnRightClick()
 	{
 		ARTSUnit* Unit = SelectedUnits[i].Get();
 
-		if (!Unit)
+		// 再次检查单位及控制权限
+		if (!CanControlActor(Unit))
 		{
 			continue;
 		}
@@ -363,7 +380,39 @@ void ARTSPlayerController::ClearSelection()
 
 void ARTSPlayerController::CleanupInvalidUnits()
 {
-	SelectedUnits.RemoveAll([](const TWeakObjectPtr<ARTSUnit>& UnitPtr) { return !UnitPtr.IsValid(); });
+	// 倒序遍历，允许安全移除数组元素
+	for (int32 i = SelectedUnits.Num() - 1; i >= 0; --i)
+	{
+		ARTSUnit* Unit = SelectedUnits[i].Get();
+
+		// 移除已经销毁的单位
+		if (!Unit)
+		{
+			SelectedUnits.RemoveAt(i);
+			continue;
+		}
+
+		// 移除已经失去控制权的单位
+		if (!CanControlActor(Unit))
+		{
+			Unit->SetRTSSelected(false);
+
+			SelectedUnits.RemoveAt(i);
+		}
+	}
+
+	// 检查基地等非单位对象
+	if (AActor* Actor = SelectedNonUnit.Get())
+	{
+		if (!CanControlActor(Actor))
+		{
+			ClearSelection();
+		}
+	}
+	else
+	{
+		SelectedNonUnit.Reset();
+	}
 }
 
 void ARTSPlayerController::OnLeftMousePressed()
@@ -372,7 +421,7 @@ void ARTSPlayerController::OnLeftMousePressed()
 	bIsSelecting = GetMousePosition(SelectionStart.X, SelectionStart.Y);
 }
 
-bool ARTSPlayerController::GetSelectionBox(FBox2D &OutBox) const
+bool ARTSPlayerController::GetSelectionBox(FBox2D& OutBox) const
 {
 	if (!bIsSelecting)
 	{
@@ -434,7 +483,7 @@ void ARTSPlayerController::CancelSelectionDrag()
 	bIsSelecting = false;
 }
 
-void ARTSPlayerController::BoxSelectUnits(const FBox2D &SelectionBox, bool bShiftPressed)
+void ARTSPlayerController::BoxSelectUnits(const FBox2D& SelectionBox, bool bShiftPressed)
 {
 	// 清除失效引用
 	CleanupInvalidUnits();
@@ -456,7 +505,8 @@ void ARTSPlayerController::BoxSelectUnits(const FBox2D &SelectionBox, bool bShif
 	{
 		ARTSUnit* Unit = *It;
 
-		if (!IsValid(Unit))
+		// 只允许框选自己拥有的单位
+		if (!CanControlActor(Unit))
 		{
 			continue;
 		}
@@ -491,4 +541,33 @@ void ARTSPlayerController::BoxSelectUnits(const FBox2D &SelectionBox, bool bShif
 	}
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Box Selected Count: %d"), SelectedUnits.Num());
+}
+
+bool ARTSPlayerController::CanControlActor(const AActor* TargetActor) const
+{
+	// 检查目标对象是否有效
+	if (!IsValid(TargetActor))
+	{
+		return false;
+	}
+
+	// 获取当前玩家自己的 PlayerState
+	const ARTSPlayerState* MyPlayerState = GetPlayerState<ARTSPlayerState>();
+
+	if (!IsValid(MyPlayerState) || !MyPlayerState->HasValidIdentity())
+	{
+		return false;
+	}
+
+	// 查找目标对象的归属组件
+	const URTSOwnershipComponent* Ownership = TargetActor->FindComponentByClass<URTSOwnershipComponent>();
+
+	// 没有归属组件的对象不可控制
+	if (!Ownership)
+	{
+		return false;
+	}
+
+	// 判断对象是否属于当前玩家
+	return Ownership->IsOwnedByPlayer(MyPlayerState);
 }
