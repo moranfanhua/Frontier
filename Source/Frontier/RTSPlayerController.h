@@ -31,11 +31,17 @@ private:
 	// 处理左键点击
 	void OnLeftClick();
 
-	// 当前选中的单位
-	TWeakObjectPtr<ARTSUnit> SelectedUnit;
+	// 当前选中的所有单位
+	TArray<TWeakObjectPtr<ARTSUnit>> SelectedUnits;
 
-	// 切换选中单位
-	void SelectUnit(ARTSUnit *NewUnit);
+	// 处理单位选择
+	void SelectUnit(ARTSUnit *NewUnit, bool bShiftPressed);
+
+	// 清除全部选择
+	void ClearSelection();
+
+	// 清理已经失效的单位引用
+	void CleanupInvalidUnits();
 
 	// 右键移动动作
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")

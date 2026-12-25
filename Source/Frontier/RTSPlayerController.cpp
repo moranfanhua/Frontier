@@ -8,6 +8,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/HitResult.h"
+#include "InputCoreTypes.h"
 
 void ARTSPlayerController::BeginPlay()
 {
@@ -91,6 +92,11 @@ void ARTSPlayerController::SetupInputComponent()
 
 void ARTSPlayerController::OnLeftClick()
 {
+    // 检查左右 Shift 是否按下
+    const bool bShiftPressed =
+        IsInputKeyDown(EKeys::LeftShift) ||
+        IsInputKeyDown(EKeys::RightShift);
+
     FHitResult HitResult;
 
     const ETraceTypeQuery TraceChannel =
@@ -99,73 +105,90 @@ void ARTSPlayerController::OnLeftClick()
     const bool bHit = GetHitResultUnderCursorByChannel(
         TraceChannel,
         false,
-        HitResult);
+        HitResult
+    );
 
     // 没有命中任何物体
     if (!bHit)
     {
-        SelectUnit(nullptr);
+        SelectUnit(nullptr, bShiftPressed);
         return;
     }
 
-    // 获取命中的单位
-    ARTSUnit *HitUnit =
+    // 获取被点击的单位
+    ARTSUnit* HitUnit =
         Cast<ARTSUnit>(HitResult.GetActor());
 
-    // 单位则选中，其他物体则取消选择
-    SelectUnit(HitUnit);
+    // 根据 Shift 状态进行选择
+    SelectUnit(HitUnit, bShiftPressed);
 }
 
-void ARTSPlayerController::SelectUnit(ARTSUnit *NewUnit)
+void ARTSPlayerController::SelectUnit(ARTSUnit* NewUnit,bool bShiftPressed)
 {
-    // 获取之前选中的单位
-    ARTSUnit *OldUnit = SelectedUnit.Get();
+    // 清理失效单位
+    CleanupInvalidUnits();
 
-    // 重复点击同一个有效单位
-    if (OldUnit && OldUnit == NewUnit)
+    // 点击空地或其他非单位物体
+    if (!IsValid(NewUnit))
     {
+        if (!bShiftPressed)
+        {
+            ClearSelection();
+
+            UE_LOG(LogTemp, Display,
+                TEXT("RTS Selection Cleared"));
+        }
+
         return;
     }
 
-    // 取消旧单位的选中状态
-    if (OldUnit)
-    {
-        OldUnit->SetUnitSelected(false);
-    }
+    // 将目标转换为弱指针
+    const TWeakObjectPtr<ARTSUnit> UnitPtr(NewUnit);
 
-    // 清空旧引用
-    SelectedUnit.Reset();
-
-    // 选中新单位
-    if (IsValid(NewUnit))
+    // 普通左键：替换当前选择
+    if (!bShiftPressed)
     {
-        SelectedUnit = NewUnit;
+        ClearSelection();
+
+        SelectedUnits.Add(UnitPtr);
 
         NewUnit->SetUnitSelected(true);
-
-        UE_LOG(LogTemp, Display,
-               TEXT("RTS Selected: %s"),
-               *NewUnit->GetName());
     }
     else
     {
-        UE_LOG(LogTemp, Display,
-               TEXT("RTS Selection Cleared"));
+        // Shift + 左键：切换该单位的选择状态
+        if (SelectedUnits.Contains(UnitPtr))
+        {
+            SelectedUnits.Remove(UnitPtr);
+
+            NewUnit->SetUnitSelected(false);
+        }
+        else
+        {
+            SelectedUnits.Add(UnitPtr);
+
+            NewUnit->SetUnitSelected(true);
+        }
     }
+
+    // 输出当前选择数量
+    UE_LOG(LogTemp, Display,
+        TEXT("RTS Selected Count: %d"),
+        SelectedUnits.Num()
+    );
 }
 
 void ARTSPlayerController::OnRightClick()
 {
-    // 获取当前选中的单位
-    ARTSUnit *Unit = SelectedUnit.Get();
+    // 清理失效单位
+    CleanupInvalidUnits();
 
-    // 没有选中单位或单位已经失效
-    if (!Unit)
+    // 没有选中任何单位
+    if (SelectedUnits.IsEmpty())
     {
         return;
     }
 
-    // 保存射线检测结果
     FHitResult HitResult;
 
     const ETraceTypeQuery TraceChannel =
@@ -174,28 +197,82 @@ void ARTSPlayerController::OnRightClick()
     const bool bHit = GetHitResultUnderCursorByChannel(
         TraceChannel,
         false,
-        HitResult);
+        HitResult
+    );
 
-    // 没有命中物体
     if (!bHit)
     {
         return;
     }
 
-    // 获取命中的 Actor
-    AActor *HitActor = HitResult.GetActor();
+    AActor* HitActor = HitResult.GetActor();
 
-    // 只有点击地面时才允许移动
+    // 只允许向地面下达移动命令
     if (!IsValid(HitActor) ||
         !HitActor->ActorHasTag(TEXT("RTSGround")))
     {
         return;
     }
 
-    // 获取鼠标点击的世界坐标
+    // 获取点击位置
     const FVector TargetLocation =
         HitResult.ImpactPoint;
 
-    // 向选中的单位发送移动指令
-    Unit->MoveToLocationCommand(TargetLocation);
+    // 单位数量
+    const int32 UnitCount = SelectedUnits.Num();
+
+    // 单位之间的间距，单位为厘米
+    const float Spacing = 150.f;
+
+    // 计算队伍中心索引
+    const float CenterIndex =
+        (UnitCount - 1) * 0.5f;
+
+    // 分别下达移动指令
+    for (int32 i = 0; i < UnitCount; ++i)
+    {
+        ARTSUnit* Unit = SelectedUnits[i].Get();
+
+        if (!Unit)
+        {
+            continue;
+        }
+
+        // 计算当前单位的横向偏移
+        const float OffsetY =
+            (i - CenterIndex) * Spacing;
+
+        // 得到每个单位自己的目标坐标
+        const FVector UnitTargetLocation =
+            TargetLocation + FVector(0.f, OffsetY, 0.f);
+
+        // 下达移动命令
+        Unit->MoveToLocationCommand(UnitTargetLocation);
+    }
+}
+
+void ARTSPlayerController::ClearSelection()
+{
+    // 遍历所有已选中的单位
+    for (const TWeakObjectPtr<ARTSUnit>& UnitPtr
+         : SelectedUnits)
+    {
+        if (ARTSUnit* Unit = UnitPtr.Get())
+        {
+            Unit->SetUnitSelected(false);
+        }
+    }
+
+    // 清空选择集合
+    SelectedUnits.Reset();
+}
+
+void ARTSPlayerController::CleanupInvalidUnits()
+{
+    SelectedUnits.RemoveAll(
+        [](const TWeakObjectPtr<ARTSUnit>& UnitPtr)
+        {
+            return !UnitPtr.IsValid();
+        }
+    );
 }
