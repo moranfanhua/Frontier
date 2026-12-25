@@ -4,12 +4,26 @@
 #include "GameFramework/PlayerState.h"
 #include "RTSPlayerState.generated.h"
 
+// 资源发生变化时触发
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnRTSResourcesChanged, int32);
+
+// 人口发生变化时触发
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnRTSPopulationChanged, int32, int32, int32);
+
 UCLASS()
 class FRONTIER_API ARTSPlayerState : public APlayerState
 {
 	GENERATED_BODY()
 
 public:
+	// ==================== 事件通知 ====================
+
+	// 资源变化事件
+	FOnRTSResourcesChanged OnResourcesChanged;
+
+	// 人口变化事件
+	FOnRTSPopulationChanged OnPopulationChanged;
+
 	// ==================== 资源系统 ====================
 
 	// 获取当前资源

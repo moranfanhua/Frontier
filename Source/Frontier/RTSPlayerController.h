@@ -7,6 +7,7 @@
 class UInputMappingContext;
 class UInputAction;
 class ARTSUnit;
+class URTSResourceWidget;
 
 UCLASS()
 class FRONTIER_API ARTSPlayerController : public APlayerController
@@ -22,7 +23,23 @@ protected:
 
 	virtual void SetupInputComponent() override;
 
+	// 玩家状态通过网络更新后重新绑定 UI
+	virtual void OnRep_PlayerState() override;
+
 private:
+	// ==================== 玩家界面 ====================
+
+	// 资源界面蓝图类
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|UI")
+	TSubclassOf<URTSResourceWidget> ResourceWidgetClass;
+
+	// 运行时创建的资源界面实例
+	UPROPERTY(Transient)
+	TObjectPtr<URTSResourceWidget> ResourceWidget;
+
+	// 创建资源界面
+	void CreateResourceWidget();
+
 	// RTS 指令输入映射
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
 	TObjectPtr<UInputMappingContext> CommandMappingContext;

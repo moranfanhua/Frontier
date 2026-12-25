@@ -59,6 +59,9 @@ void ARTSPlayerState::AddResources(int32 Amount)
 	Resources += Amount;
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Resources +%d, Total: %d"), Amount, Resources);
+
+	// 通知所有资源变化监听者
+	OnResourcesChanged.Broadcast(Resources);
 }
 
 bool ARTSPlayerState::TrySpendResources(int32 Cost)
@@ -81,6 +84,9 @@ bool ARTSPlayerState::TrySpendResources(int32 Cost)
 	Resources -= Cost;
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Resources -%d, Total: %d"), Cost, Resources);
+
+	// 通知所有资源变化监听者
+	OnResourcesChanged.Broadcast(Resources);
 
 	return true;
 }

@@ -3,6 +3,7 @@
 #include "RTSSelectable.h"
 #include "RTSOwnershipComponent.h"
 #include "RTSPlayerState.h"
+#include "RTSResourceWidget.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -51,6 +52,9 @@ void ARTSPlayerController::BeginPlay()
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Command Mapping Context missing!"));
 	}
+
+	// 创建玩家资源界面
+	CreateResourceWidget();
 }
 
 void ARTSPlayerController::SetupInputComponent()
@@ -570,4 +574,63 @@ bool ARTSPlayerController::CanControlActor(const AActor* TargetActor) const
 
 	// 判断对象是否属于当前玩家
 	return Ownership->IsOwnedByPlayer(MyPlayerState);
+}
+
+void ARTSPlayerController::CreateResourceWidget()
+{
+	// 只为本地玩家创建 UI
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	// 防止重复创建
+	if (IsValid(ResourceWidget))
+	{
+		return;
+	}
+
+	// 检查蓝图类是否已经配置
+	if (!ResourceWidgetClass)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS ResourceWidgetClass missing!"));
+
+		return;
+	}
+
+	// 创建资源界面实例
+	ResourceWidget = CreateWidget<URTSResourceWidget>(this, ResourceWidgetClass);
+
+	if (!IsValid(ResourceWidget))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Resource Widget creation failed!"));
+
+		return;
+	}
+
+	// 允许鼠标穿透资源栏及其子控件
+	ResourceWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+
+	// 添加到当前玩家的屏幕
+	if (!ResourceWidget->AddToPlayerScreen(0))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Resource Widget display failed!"));
+
+		ResourceWidget = nullptr;
+
+		return;
+	}
+
+	UE_LOG(LogTemp, Display, TEXT("RTS Resource Widget added to screen"));
+}
+
+void ARTSPlayerController::OnRep_PlayerState()
+{
+	Super::OnRep_PlayerState();
+
+	// 玩家状态更新后重新绑定资源界面
+	if (IsLocalController() && IsValid(ResourceWidget))
+	{
+		ResourceWidget->SetObservedPlayerState(GetPlayerState<ARTSPlayerState>());
+	}
 }
