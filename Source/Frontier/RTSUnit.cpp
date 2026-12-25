@@ -10,155 +10,160 @@
 
 ARTSUnit::ARTSUnit()
 {
-    // 暂时关闭单位自身的 Tick
-    PrimaryActorTick.bCanEverTick = false;
+	// 暂时关闭单位自身的 Tick
+	PrimaryActorTick.bCanEverTick = false;
 
-    // 设置 AI 控制器
-    AIControllerClass = AAIController::StaticClass();
+	// 设置 AI 控制器
+	AIControllerClass = AAIController::StaticClass();
 
-    // 无论手动放置还是运行时生成，都自动由 AI 控制
-    AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	// 无论手动放置还是运行时生成，都自动由 AI 控制
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
-    // 禁止玩家自动接管这个单位
-    AutoPossessPlayer = EAutoReceiveInput::Disabled;
+	// 禁止玩家自动接管这个单位
+	AutoPossessPlayer = EAutoReceiveInput::Disabled;
 
-    // 设置胶囊体碰撞
-    GetCapsuleComponent()->InitCapsuleSize(34.f, 88.f);
+	// 设置胶囊体碰撞
+	GetCapsuleComponent()->InitCapsuleSize(34.f, 88.f);
 
-    // 关闭控制器直接控制角色朝向
-    bUseControllerRotationYaw = false;
+	// 关闭控制器直接控制角色朝向
+	bUseControllerRotationYaw = false;
 
-    // 设置角色移动参数
-    GetCharacterMovement()->MaxWalkSpeed = 400.f;
+	// 设置角色移动参数
+	GetCharacterMovement()->MaxWalkSpeed = 400.f;
 
-    // 让角色朝向移动方向
-    GetCharacterMovement()->bOrientRotationToMovement = true;
+	// 让角色朝向移动方向
+	GetCharacterMovement()->bOrientRotationToMovement = true;
 
-    // 设置旋转速度
-    GetCharacterMovement()->RotationRate =
-        FRotator(0.f, 540.f, 0.f);
+	// 设置旋转速度
+	GetCharacterMovement()->RotationRate =
+		FRotator(0.f, 540.f, 0.f);
 
-    // 创建选中圆环组件
-    SelectionRing = CreateDefaultSubobject<UStaticMeshComponent>(
-        TEXT("SelectionRing"));
+	// 开启 RVO 动态避让
+	GetCharacterMovement()->bUseRVOAvoidance = true;
 
-    // 挂接到胶囊体
-    SelectionRing->SetupAttachment(GetCapsuleComponent());
+	// 设置避让检测范围
+	GetCharacterMovement()->AvoidanceConsiderationRadius = 300.f;
 
-    // 设置在单位脚下
-    SelectionRing->SetRelativeLocation(
-        FVector(0.f, 0.f, -85.f));
+	// 设置避让权重
+	GetCharacterMovement()->AvoidanceWeight = 0.5f;
 
-    // 设置圆环大小
-    SelectionRing->SetRelativeScale3D(
-        FVector(1.3f, 1.3f, 1.f));
+	// 创建选中圆环组件
+	SelectionRing = CreateDefaultSubobject<UStaticMeshComponent>(
+		TEXT("SelectionRing"));
 
-    // 禁用碰撞
-    SelectionRing->SetCollisionEnabled(
-        ECollisionEnabled::NoCollision);
+	// 挂接到胶囊体
+	SelectionRing->SetupAttachment(GetCapsuleComponent());
 
-    // 不影响导航网格
-    SelectionRing->SetCanEverAffectNavigation(false);
+	// 设置在单位脚下
+	SelectionRing->SetRelativeLocation(
+		FVector(0.f, 0.f, -85.f));
 
-    // 关闭阴影
-    SelectionRing->SetCastShadow(false);
+	// 设置圆环大小
+	SelectionRing->SetRelativeScale3D(
+		FVector(1.3f, 1.3f, 1.f));
 
-    // 游戏开始时默认隐藏
-    SelectionRing->SetHiddenInGame(true);
+	// 禁用碰撞
+	SelectionRing->SetCollisionEnabled(
+		ECollisionEnabled::NoCollision);
+
+	// 不影响导航网格
+	SelectionRing->SetCanEverAffectNavigation(false);
+
+	// 关闭阴影
+	SelectionRing->SetCastShadow(false);
+
+	// 游戏开始时默认隐藏
+	SelectionRing->SetHiddenInGame(true);
 }
 
 void ARTSUnit::BeginPlay()
 {
-    Super::BeginPlay();
+	Super::BeginPlay();
 
-    // 检查 AIController 是否正常接管单位
-    if (AAIController *AIController =
-            Cast<AAIController>(GetController()))
-    {
-        UE_LOG(
-            LogTemp,
-            Display,
-            TEXT("RTS Unit [%s] controlled by [%s]"),
-            *GetName(),
-            *AIController->GetName());
-    }
-    else
-    {
-        UE_LOG(
-            LogTemp,
-            Warning,
-            TEXT("RTS Unit [%s] has no AIController!"),
-            *GetName());
-    }
+	// 检查 AIController 是否正常接管单位
+	if (AAIController *AIController =
+			Cast<AAIController>(GetController()))
+	{
+		UE_LOG(
+			LogTemp,
+			Display,
+			TEXT("RTS Unit [%s] controlled by [%s]"),
+			*GetName(),
+			*AIController->GetName());
+	}
+	else
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("RTS Unit [%s] has no AIController!"),
+			*GetName());
+	}
 }
 
 void ARTSUnit::SetUnitSelected(bool bSelected)
 {
-    if (SelectionRing)
-    {
-        SelectionRing->SetHiddenInGame(!bSelected);
-    }
+	if (SelectionRing)
+	{
+		SelectionRing->SetHiddenInGame(!bSelected);
+	}
 }
 
 void ARTSUnit::MoveToLocationCommand(
-    const FVector& TargetLocation)
+	const FVector &TargetLocation)
 {
-    // 获取当前单位的 AI 控制器
-    AAIController* AIController =
-        Cast<AAIController>(GetController());
+	// 获取当前单位的 AI 控制器
+	AAIController *AIController =
+		Cast<AAIController>(GetController());
 
-    if (!AIController)
-    {
-        UE_LOG(LogTemp, Warning,
-            TEXT("RTS Move: %s has no AIController"),
-            *GetName()
-        );
+	if (!AIController)
+	{
+		UE_LOG(LogTemp, Warning,
+			   TEXT("RTS Move: %s has no AIController"),
+			   *GetName());
 
-        return;
-    }
+		return;
+	}
 
-    // 发起寻路请求
-    const EPathFollowingRequestResult::Type Result =
-        AIController->MoveToLocation(
-            TargetLocation,
-            30.f,       // 接受半径
-            false,      // 不额外计入单位碰撞半径
-            true,       // 使用寻路
-            true,       // 将目标投影到导航网格
-            false,      // 不允许侧向移动
-            nullptr,    // 使用默认导航过滤器
-            false       // 不接受不完整路径
-        );
+	// 发起寻路请求
+	const EPathFollowingRequestResult::Type Result =
+		AIController->MoveToLocation(
+			TargetLocation,
+			30.f,	 // 接受半径
+			false,	 // 不额外计入单位碰撞半径
+			true,	 // 使用寻路
+			true,	 // 将目标投影到导航网格
+			false,	 // 不允许侧向移动
+			nullptr, // 使用默认导航过滤器
+			false	 // 不接受不完整路径
+		);
 
-    // 检查移动请求结果
-    switch (Result)
-    {
-        case EPathFollowingRequestResult::Failed:
+	// 检查移动请求结果
+	switch (Result)
+	{
+	case EPathFollowingRequestResult::Failed:
 
-            UE_LOG(LogTemp, Warning,
-                TEXT("RTS Move Failed: %s"),
-                *GetName()
-            );
+		UE_LOG(LogTemp, Warning,
+			   TEXT("RTS Move Failed: %s"),
+			   *GetName());
 
-            break;
+		break;
 
-        case EPathFollowingRequestResult::AlreadyAtGoal:
+	case EPathFollowingRequestResult::AlreadyAtGoal:
 
-            UE_LOG(LogTemp, Display,
-                TEXT("RTS Already At Goal: %s"),
-                *GetName()
-            );
+		UE_LOG(LogTemp, Display,
+			   TEXT("RTS Already At Goal: %s"),
+			   *GetName());
 
-            break;
+		break;
 
-        case EPathFollowingRequestResult::RequestSuccessful:
+	case EPathFollowingRequestResult::RequestSuccessful:
 
-            UE_LOG(LogTemp, Display,
-                TEXT("RTS Move Requested: %s -> %s"),
-                *GetName(),
-                *TargetLocation.ToString()
-            );
+		UE_LOG(LogTemp, Display,
+			   TEXT("RTS Move Requested: %s -> %s"),
+			   *GetName(),
+			   *TargetLocation.ToString());
 
-            break;
-    }
+		break;
+	}
 }
