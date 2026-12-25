@@ -231,17 +231,20 @@ void ARTSPlayerController::OnRightClick()
     const FVector TargetLocation =
         HitResult.ImpactPoint;
 
-    // 单位数量
+    // 获取选中的单位数量
     const int32 UnitCount = SelectedUnits.Num();
 
     // 单位之间的间距，单位为厘米
     const float Spacing = 150.f;
 
-    // 计算队伍中心索引
-    const float CenterIndex =
-        (UnitCount - 1) * 0.5f;
+    // 计算编队列数
+    const int32 Columns =FMath::CeilToInt(FMath::Sqrt(static_cast<float>(UnitCount)));
 
-    // 分别下达移动指令
+    // 计算编队行数
+    const int32 Rows =
+        (UnitCount + Columns - 1) / Columns;
+
+    // 遍历所有选中的单位
     for (int32 i = 0; i < UnitCount; ++i)
     {
         ARTSUnit *Unit = SelectedUnits[i].Get();
@@ -251,15 +254,36 @@ void ARTSPlayerController::OnRightClick()
             continue;
         }
 
-        // 计算当前单位的横向偏移
+        // 根据数组索引计算行和列
+        const int32 Row = i / Columns;
+        const int32 Column = i % Columns;
+
+        // 计算当前行实际拥有的单位数量
+        const int32 UnitsInRow =
+            FMath::Min(Columns, UnitCount - Row * Columns);
+
+        // 计算前后方向的偏移量
+        const float OffsetX =
+            (Row - (Rows - 1) * 0.5f) * Spacing;
+
+        // 计算左右方向的偏移量
         const float OffsetY =
-            (i - CenterIndex) * Spacing;
+            (Column - (UnitsInRow - 1) * 0.5f) * Spacing;
 
-        // 得到每个单位自己的目标坐标
+        // 计算每个单位最终的目标位置
         const FVector UnitTargetLocation =
-            TargetLocation + FVector(0.f, OffsetY, 0.f);
+            TargetLocation + FVector(OffsetX, OffsetY, 0.f);
 
-        // 下达移动命令
+        // 输出编队调试信息
+        UE_LOG(
+            LogTemp,
+            Display,
+            TEXT("RTS Formation: Index=%d Row=%d Column=%d"),
+            i,
+            Row,
+            Column);
+
+        // 向单位下达移动指令
         Unit->MoveToLocationCommand(UnitTargetLocation);
     }
 }
