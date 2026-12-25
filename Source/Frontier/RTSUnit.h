@@ -4,16 +4,25 @@
 #include "GameFramework/Character.h"
 #include "RTSUnit.generated.h"
 
+class UStaticMeshComponent;
+
 UCLASS()
 class FRONTIER_API ARTSUnit : public ACharacter
 {
     GENERATED_BODY()
 
 public:
-
     ARTSUnit();
 
-protected:
+    // 设置单位选中状态
+    void SetUnitSelected(bool bSelected);
 
+protected:
     virtual void BeginPlay() override;
+
+private:
+
+    // 单位脚下的选中圆环
+    UPROPERTY(VisibleAnywhere, Category = "RTS|Selection")
+    TObjectPtr<UStaticMeshComponent> SelectionRing;
 };

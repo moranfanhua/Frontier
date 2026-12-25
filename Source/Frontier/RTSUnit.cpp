@@ -3,6 +3,8 @@
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
+#include "Components/StaticMeshComponent.h"
+
 ARTSUnit::ARTSUnit()
 {
     // 暂时关闭单位自身的 Tick
@@ -32,6 +34,34 @@ ARTSUnit::ARTSUnit()
     // 设置旋转速度
     GetCharacterMovement()->RotationRate =
         FRotator(0.f, 540.f, 0.f);
+
+    // 创建选中圆环组件
+    SelectionRing = CreateDefaultSubobject<UStaticMeshComponent>(
+        TEXT("SelectionRing"));
+
+    // 挂接到胶囊体
+    SelectionRing->SetupAttachment(GetCapsuleComponent());
+
+    // 设置在单位脚下
+    SelectionRing->SetRelativeLocation(
+        FVector(0.f, 0.f, -85.f));
+
+    // 设置圆环大小
+    SelectionRing->SetRelativeScale3D(
+        FVector(1.3f, 1.3f, 1.f));
+
+    // 禁用碰撞
+    SelectionRing->SetCollisionEnabled(
+        ECollisionEnabled::NoCollision);
+
+    // 不影响导航网格
+    SelectionRing->SetCanEverAffectNavigation(false);
+
+    // 关闭阴影
+    SelectionRing->SetCastShadow(false);
+
+    // 游戏开始时默认隐藏
+    SelectionRing->SetHiddenInGame(true);
 }
 
 void ARTSUnit::BeginPlay()
@@ -39,16 +69,15 @@ void ARTSUnit::BeginPlay()
     Super::BeginPlay();
 
     // 检查 AIController 是否正常接管单位
-    if (AAIController* AIController =
-        Cast<AAIController>(GetController()))
+    if (AAIController *AIController =
+            Cast<AAIController>(GetController()))
     {
         UE_LOG(
             LogTemp,
             Display,
             TEXT("RTS Unit [%s] controlled by [%s]"),
             *GetName(),
-            *AIController->GetName()
-        );
+            *AIController->GetName());
     }
     else
     {
@@ -56,7 +85,14 @@ void ARTSUnit::BeginPlay()
             LogTemp,
             Warning,
             TEXT("RTS Unit [%s] has no AIController!"),
-            *GetName()
-        );
+            *GetName());
+    }
+}
+
+void ARTSUnit::SetUnitSelected(bool bSelected)
+{
+    if (SelectionRing)
+    {
+        SelectionRing->SetHiddenInGame(!bSelected);
     }
 }

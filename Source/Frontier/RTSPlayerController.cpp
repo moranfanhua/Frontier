@@ -79,47 +79,68 @@ void ARTSPlayerController::SetupInputComponent()
 
 void ARTSPlayerController::OnLeftClick()
 {
-    // 保存射线检测结果
     FHitResult HitResult;
 
-    // 将碰撞通道转换为射线检测通道
     const ETraceTypeQuery TraceChannel =
         UEngineTypes::ConvertToTraceType(ECC_Visibility);
 
-    // 从鼠标位置执行射线检测
     const bool bHit = GetHitResultUnderCursorByChannel(
         TraceChannel,
         false,
         HitResult
     );
 
-    // 没有命中任何阻挡物体
+    // 没有命中任何物体
     if (!bHit)
     {
-        UE_LOG(LogTemp, Display,
-            TEXT("RTS Click: Nothing"));
-
+        SelectUnit(nullptr);
         return;
     }
 
-    // 获取命中的 Actor
-    AActor* HitActor = HitResult.GetActor();
+    // 获取命中的单位
+    ARTSUnit* HitUnit =
+        Cast<ARTSUnit>(HitResult.GetActor());
 
-    // 尝试转换为 RTS 单位
-    ARTSUnit* HitUnit = Cast<ARTSUnit>(HitActor);
+    // 单位则选中，其他物体则取消选择
+    SelectUnit(HitUnit);
+}
 
-    if (HitUnit)
+void ARTSPlayerController::SelectUnit(ARTSUnit* NewUnit)
+{
+    // 获取之前选中的单位
+    ARTSUnit* OldUnit = SelectedUnit.Get();
+
+    // 重复点击同一个有效单位
+    if (OldUnit && OldUnit == NewUnit)
     {
+        return;
+    }
+
+    // 取消旧单位的选中状态
+    if (OldUnit)
+    {
+        OldUnit->SetUnitSelected(false);
+    }
+
+    // 清空旧引用
+    SelectedUnit.Reset();
+
+    // 选中新单位
+    if (IsValid(NewUnit))
+    {
+        SelectedUnit = NewUnit;
+
+        NewUnit->SetUnitSelected(true);
+
         UE_LOG(LogTemp, Display,
-            TEXT("RTS Click: Unit [%s]"),
-            *HitUnit->GetName()
+            TEXT("RTS Selected: %s"),
+            *NewUnit->GetName()
         );
     }
     else
     {
         UE_LOG(LogTemp, Display,
-            TEXT("RTS Click: Other Actor [%s]"),
-            *GetNameSafe(HitActor)
+            TEXT("RTS Selection Cleared")
         );
     }
 }
