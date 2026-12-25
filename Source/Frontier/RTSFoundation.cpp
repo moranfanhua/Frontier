@@ -546,6 +546,29 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
 
+	// ==================== 出生点搜索统计 ====================
+
+	// 总尝试次数
+	int32 AttemptCount = 0;
+
+	// 导航投影失败次数
+	int32 NavigationFailedCount = 0;
+
+	// 导航投影偏移过远次数
+	int32 ProjectionTooFarCount = 0;
+
+	// 地面射线检测失败次数
+	int32 GroundTraceFailedCount = 0;
+
+	// 地面对象不合法次数
+	int32 InvalidGroundCount = 0;
+
+	// 存在碰撞阻挡次数
+	int32 CollisionBlockedCount = 0;
+
+	// 实际生成失败次数
+	int32 SpawnFailedCount = 0;
+
 	// 从中心开始，逐层向外搜索
 	for (int32 Ring = 0; Ring <= MaxRings; ++Ring)
 	{
@@ -556,6 +579,9 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 		// 遍历当前层的所有候选位置
 		for (int32 Index = 0; Index < PointCount; ++Index)
 		{
+			// 记录本次位置尝试
+			++AttemptCount;
+
 			// 计算当前候选点的角度
 			const float Angle = SpawnRotation.Yaw + 360.f * Index / PointCount;
 
@@ -570,12 +596,14 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 
 			if (!NavSystem->ProjectPointToNavigation(CandidateLocation, ProjectedLocation, QueryExtent))
 			{
+				++NavigationFailedCount;
 				continue;
 			}
 
 			// 防止导航投影偏离候选位置太远
 			if (FVector::Dist2D(CandidateLocation, ProjectedLocation.Location) > 20.f)
 			{
+				++ProjectionTooFarCount;
 				continue;
 			}
 
@@ -588,6 +616,7 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 
 			if (!World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_Visibility))
 			{
+				++GroundTraceFailedCount;
 				continue;
 			}
 
@@ -596,6 +625,7 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 			// 必须命中带有地面标签的对象
 			if (!IsValid(GroundActor) || !GroundActor->ActorHasTag(TEXT("RTSGround")))
 			{
+				++InvalidGroundCount;
 				continue;
 			}
 
@@ -609,6 +639,7 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 
 			if (bBlocked)
 			{
+				++CollisionBlockedCount;
 				continue;
 			}
 
@@ -617,13 +648,14 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 
 			if (!IsValid(NewUnit))
 			{
+				++SpawnFailedCount;
 				continue;
 			}
 
 			UE_LOG(LogTemp, Display,
 			       TEXT("RTS Spawn Search Success: "
-			            "Ring=%d, Index=%d, Location=%s"),
-			       Ring, Index, *SpawnLocation.ToString());
+			            "Attempts=%d, Ring=%d, Index=%d, Location=%s"),
+			       AttemptCount, Ring, Index, *SpawnLocation.ToString());
 
 			// 已成功生成士兵，结束搜索
 			return NewUnit;
@@ -631,7 +663,20 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 	}
 
 	// 所有候选位置都失败
-	UE_LOG(LogTemp, Warning, TEXT("RTS Spawn Search Failed: No available location"));
+	// 所有候选位置都失败
+	// 所有候选位置都失败，输出详细统计
+	UE_LOG(LogTemp, Warning,
+	       TEXT("RTS Spawn Search Failed: "
+	            "Foundation=%s, "
+	            "Attempts=%d, "
+	            "NavigationFailed=%d, "
+	            "ProjectionTooFar=%d, "
+	            "GroundTraceFailed=%d, "
+	            "InvalidGround=%d, "
+	            "CollisionBlocked=%d, "
+	            "SpawnFailed=%d"),
+	       *GetName(), AttemptCount, NavigationFailedCount, ProjectionTooFarCount, GroundTraceFailedCount,
+	       InvalidGroundCount, CollisionBlockedCount, SpawnFailedCount);
 
 	return nullptr;
 }
