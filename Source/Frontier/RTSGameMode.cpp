@@ -2,6 +2,9 @@
 #include "RTSPlayerState.h"
 
 #include "GameFramework/PlayerController.h"
+#include "RTSOwnershipComponent.h"
+#include "EngineUtils.h"
+#include "GameFramework/Actor.h"
 
 ARTSGameMode::ARTSGameMode()
 {
@@ -62,5 +65,63 @@ void ARTSGameMode::AssignPlayerIdentity(APlayerController* NewPlayer)
 	if (RTSPlayerState->HasValidIdentity())
 	{
 		++NextPlayerSlot;
+		// 分配初始单位和建筑的归属
+		AssignInitialOwnership(RTSPlayerState);
 	}
+}
+
+void ARTSGameMode::AssignInitialOwnership(ARTSPlayerState* PlayerState)
+{
+	if (!IsValid(PlayerState) || !PlayerState->HasValidIdentity())
+	{
+		return;
+	}
+
+	// 获取当前玩家的席位
+	const int32 PlayerSlot = PlayerState->GetPlayerSlot();
+
+	// 统计成功分配的对象数量
+	int32 AssignedCount = 0;
+
+	// 遍历当前世界中的 Actor
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Actor = *It;
+
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+
+		// 查找归属组件
+		URTSOwnershipComponent* Ownership = Actor->FindComponentByClass<URTSOwnershipComponent>();
+
+		// 没有归属组件则跳过
+		if (!Ownership)
+		{
+			continue;
+		}
+
+		// 检查初始玩家席位
+		if (Ownership->GetInitialPlayerSlot() != PlayerSlot)
+		{
+			continue;
+		}
+
+		// 已有有效归属则跳过
+		if (Ownership->HasValidPlayer())
+		{
+			continue;
+		}
+
+		// 为该对象分配玩家
+		Ownership->AssignToPlayer(PlayerState);
+
+		if (Ownership->IsOwnedByPlayer(PlayerState))
+		{
+			++AssignedCount;
+		}
+	}
+
+	UE_LOG(LogTemp, Display, TEXT("RTS Initial Ownership: Slot=%d, Assigned=%d"), PlayerSlot, AssignedCount);
 }

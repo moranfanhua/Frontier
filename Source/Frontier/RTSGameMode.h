@@ -4,6 +4,8 @@
 #include "GameFramework/GameModeBase.h"
 #include "RTSGameMode.generated.h"
 
+class ARTSPlayerState;
+
 UCLASS()
 class FRONTIER_API ARTSGameMode : public AGameModeBase
 {
@@ -21,4 +23,7 @@ private:
 
 	// 为新玩家分配身份
 	void AssignPlayerIdentity(APlayerController* NewPlayer);
+
+	// 分配地图中预先放置的单位和建筑
+	void AssignInitialOwnership(ARTSPlayerState* PlayerState);
 };
