@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Git runs pre-commit at the project root, with the index for this commit.
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+git diff --cached --name-only -z --diff-filter=ACMR -- Source/ > "$tmp/files"
+formatter=$(git config --local --get frontier.clangFormat || echo clang-format)
+sync=()
+
+while IFS= read -r -d '' path; do
+    case "$path" in
+        *.cpp|*.h|*.hpp|*.inl|*.cc|*.cxx) ;;
+        *) continue ;;
+    esac
+    # Use the new side of each hunk. A pure deletion has no lines to format.
+    git diff --cached --no-ext-diff --no-textconv --no-color -U0 -- "$path" |
+        awk '/^@@ / {split(substr($3,2), a, ","); n=($3 ~ /,/ ? a[2] : 1);
+                      if (n>0) print "--lines=" a[1] ":" a[1]+n-1}' > "$tmp/ranges"
+    mapfile -t ranges < "$tmp/ranges"
+    (( ${#ranges[@]} )) || continue
+    if ! command -v "$formatter" >/dev/null; then
+        echo 'Missing clang-format. Set git config --local frontier.clangFormat "C:/path/to/clang-format.exe"' >&2
+        exit 1
+    fi
+
+    mkdir -p "$tmp/old/${path%/*}" "$tmp/new/${path%/*}"
+    git cat-file blob ":$path" > "$tmp/old/$path"
+    "$formatter" --style=file:.clang-format --assume-filename="$path" "${ranges[@]}" \
+        < "$tmp/old/$path" > "$tmp/new/$path"
+    cmp -s "$tmp/old/$path" "$tmp/new/$path" && continue
+    echo "clang-format: $path"
+    if git diff --quiet -- "$path"; then
+        sync+=("--include=$path")
+    else
+        echo "  Partial staging: leaving working copy untouched."
+    fi
+done < "$tmp/files"
+
+[[ -d "$tmp/old" ]] || exit 0
+# Build one patch before changing the index. Never git add a working copy.
+(
+    cd "$tmp"
+    git -c core.autocrlf=false diff --no-index --no-prefix --no-color --no-ext-diff old new > format.patch || test $? = 1
+)
+[[ -s "$tmp/format.patch" ]] || exit 0
+git apply --cached --whitespace=nowarn "$tmp/format.patch"
+if (( ${#sync[@]} )); then
+    git apply --whitespace=nowarn "${sync[@]}" "$tmp/format.patch" ||
+        echo 'Index formatted. Working copy changed, please review git diff.' >&2
+fi
