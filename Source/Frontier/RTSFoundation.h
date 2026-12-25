@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "RTSSelectable.h"
+#include "TimerManager.h"
 #include "RTSFoundation.generated.h"
 
 class USceneComponent;
@@ -25,6 +26,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	// 根组件
@@ -42,4 +44,20 @@ private:
 	// 基地选中圆环
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Selection")
 	TObjectPtr<UStaticMeshComponent> SelectionRing;
+
+	// ==================== 资源生产系统 ====================
+
+	// 每次生产的资源数量
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Economy", meta = (ClampMin = "1"))
+	int32 IncomeAmount = 1;
+
+	// 资源生产间隔（秒）
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Economy", meta = (ClampMin = "0.1"))
+	float IncomeInterval = 5.f;
+
+	// 资源生产定时器句柄
+	FTimerHandle IncomeTimerHandle;
+
+	// 执行一次资源生产
+	void GenerateIncome();
 };
