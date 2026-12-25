@@ -23,7 +23,9 @@ public class Frontier : ModuleRules
 			"Slate"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"PhysicsCore"
+		});
 
 		PublicIncludePaths.AddRange(new string[] {
 			"Frontier",

@@ -102,6 +102,9 @@ private:
 	// 尝试生成训练完成的士兵
 	bool TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer);
 
+	// 在出生点附近搜索合法位置并生成士兵
+	ARTSUnit* SpawnSoldierNearExit();
+
 	// 取消本次训练并退还费用
 	void CancelTrainingAndRefund();
 };

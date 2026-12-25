@@ -8,6 +8,11 @@
 #include "Components/ArrowComponent.h"
 #include "Engine/World.h"
 #include "AIController.h"
+#include "NavigationSystem.h"
+#include "Components/CapsuleComponent.h"
+#include "CollisionShape.h"
+#include "CollisionQueryParams.h"
+#include "Engine/HitResult.h"
 
 ARTSFoundation::ARTSFoundation()
 {
@@ -369,33 +374,11 @@ bool ARTSFoundation::TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer)
 		return false;
 	}
 
-	// 获取当前游戏世界
-	UWorld* World = GetWorld();
+	// 在出生点附近搜索合法位置并生成士兵
+	ARTSUnit* NewUnit = SpawnSoldierNearExit();
 
-	if (!World)
-	{
-		return false;
-	}
-
-	// 获取出生位置和朝向
-	const FVector SpawnLocation = GetUnitSpawnLocation();
-
-	const FRotator SpawnRotation = UnitSpawnPoint->GetComponentRotation();
-
-	// 配置 Actor 生成参数
-	FActorSpawnParameters SpawnParams;
-
-	// 出生点存在阻挡时，拒绝生成
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
-
-	// 动态生成士兵
-	ARTSUnit* NewUnit = World->SpawnActor<ARTSUnit>(SoldierClass, SpawnLocation, SpawnRotation, SpawnParams);
-
-	// 检查生成结果
 	if (!IsValid(NewUnit))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Spawn Failed: Location=%s"), *SpawnLocation.ToString());
-
 		return false;
 	}
 
@@ -487,4 +470,168 @@ void ARTSFoundation::CancelTrainingAndRefund()
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Train Refund Requested: Player=%s, Amount=%d"), *PayingPlayer->GetName(),
 	       RefundAmount);
+}
+
+ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
+{
+	// 只允许权威端生成士兵
+	if (GetNetMode() == NM_Client || !HasAuthority())
+	{
+		return nullptr;
+	}
+
+	UWorld* World = GetWorld();
+
+	if (!World || !SoldierClass || !IsValid(UnitSpawnPoint))
+	{
+		return nullptr;
+	}
+
+	// 获取导航系统
+	UNavigationSystemV1* NavSystem = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+
+	if (!NavSystem)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Spawn: Navigation system missing"));
+
+		return nullptr;
+	}
+
+	// 获取士兵类默认对象
+	const ARTSUnit* DefaultUnit = SoldierClass.GetDefaultObject();
+
+	if (!DefaultUnit)
+	{
+		return nullptr;
+	}
+
+	// 获取士兵默认胶囊体
+	const UCapsuleComponent* Capsule = DefaultUnit->GetCapsuleComponent();
+
+	if (!Capsule)
+	{
+		return nullptr;
+	}
+
+	// 获取胶囊体尺寸
+	float CapsuleRadius = 0.f;
+	float CapsuleHalfHeight = 0.f;
+
+	Capsule->GetScaledCapsuleSize(CapsuleRadius, CapsuleHalfHeight);
+
+	// 创建用于碰撞检测的胶囊体
+	const FCollisionShape CapsuleShape = FCollisionShape::MakeCapsule(CapsuleRadius, CapsuleHalfHeight);
+
+	// 使用士兵自身的碰撞响应配置
+	const FCollisionResponseParams ResponseParams(Capsule->GetCollisionResponseToChannels());
+
+	// 获取出生点位置和朝向
+	FVector SearchCenter = GetUnitSpawnLocation();
+
+	const FRotator SpawnRotation(0.f, UnitSpawnPoint->GetComponentRotation().Yaw, 0.f);
+
+	// 当前测试地图中，基地原点位于地面
+	SearchCenter.Z = GetActorLocation().Z;
+
+	// 搜索参数
+	constexpr int32 MaxRings = 3;
+	constexpr int32 PointsPerRing = 8;
+	constexpr float RingSpacing = 100.f;
+
+	// 导航投影范围
+	const FVector QueryExtent(25.f, 25.f, 60.f);
+
+	// 配置生成参数
+	FActorSpawnParameters SpawnParams;
+
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
+
+	// 从中心开始，逐层向外搜索
+	for (int32 Ring = 0; Ring <= MaxRings; ++Ring)
+	{
+		const int32 PointCount = Ring == 0 ? 1 : Ring * PointsPerRing;
+
+		const float SearchRadius = Ring * RingSpacing;
+
+		// 遍历当前层的所有候选位置
+		for (int32 Index = 0; Index < PointCount; ++Index)
+		{
+			// 计算当前候选点的角度
+			const float Angle = SpawnRotation.Yaw + 360.f * Index / PointCount;
+
+			// 将角度转换成方向向量
+			const FVector Direction = FRotator(0.f, Angle, 0.f).Vector();
+
+			// 计算候选位置
+			const FVector CandidateLocation = SearchCenter + Direction * SearchRadius;
+
+			// 第一步：检查导航网格
+			FNavLocation ProjectedLocation;
+
+			if (!NavSystem->ProjectPointToNavigation(CandidateLocation, ProjectedLocation, QueryExtent))
+			{
+				continue;
+			}
+
+			// 防止导航投影偏离候选位置太远
+			if (FVector::Dist2D(CandidateLocation, ProjectedLocation.Location) > 20.f)
+			{
+				continue;
+			}
+
+			// 第二步：向下检测实际地面
+			FHitResult GroundHit;
+
+			const FVector TraceStart = ProjectedLocation.Location + FVector(0.f, 0.f, 50.f);
+
+			const FVector TraceEnd = ProjectedLocation.Location - FVector(0.f, 0.f, 100.f);
+
+			if (!World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_Visibility))
+			{
+				continue;
+			}
+
+			AActor* GroundActor = GroundHit.GetActor();
+
+			// 必须命中带有地面标签的对象
+			if (!IsValid(GroundActor) || !GroundActor->ActorHasTag(TEXT("RTSGround")))
+			{
+				continue;
+			}
+
+			// 第三步：计算士兵胶囊体中心位置
+			const FVector SpawnLocation = GroundHit.ImpactPoint + FVector(0.f, 0.f, CapsuleHalfHeight + 2.f);
+
+			// 第四步：检查该位置是否存在阻挡
+			const bool bBlocked = World->OverlapBlockingTestByChannel(
+			    SpawnLocation, FQuat::Identity, Capsule->GetCollisionObjectType(), CapsuleShape,
+			    FCollisionQueryParams::DefaultQueryParam, ResponseParams);
+
+			if (bBlocked)
+			{
+				continue;
+			}
+
+			// 第五步：尝试实际生成士兵
+			ARTSUnit* NewUnit = World->SpawnActor<ARTSUnit>(SoldierClass, SpawnLocation, SpawnRotation, SpawnParams);
+
+			if (!IsValid(NewUnit))
+			{
+				continue;
+			}
+
+			UE_LOG(LogTemp, Display,
+			       TEXT("RTS Spawn Search Success: "
+			            "Ring=%d, Index=%d, Location=%s"),
+			       Ring, Index, *SpawnLocation.ToString());
+
+			// 已成功生成士兵，结束搜索
+			return NewUnit;
+		}
+	}
+
+	// 所有候选位置都失败
+	UE_LOG(LogTemp, Warning, TEXT("RTS Spawn Search Failed: No available location"));
+
+	return nullptr;
 }
