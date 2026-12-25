@@ -158,11 +158,8 @@ void ARTSCameraPawn::MoveCamera(const FInputActionValue &Value)
 	const float DeltaTime = GetWorld()->GetDeltaSeconds();
 
 	// 计算这一帧的位移
-	const FVector Offset =
-		MoveDirection * CameraMoveSpeed * DeltaTime;
-
-	// 移动摄像机 Pawn
-	AddActorWorldOffset(Offset);
+	const FVector Offset =MoveDirection * CameraMoveSpeed * DeltaTime;
+	
 	// 计算移动后的世界坐标
 	FVector NewLocation = GetActorLocation() + Offset;
 
