@@ -192,6 +192,20 @@ void ARTSFoundation::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+URTSUnitDefinition* ARTSFoundation::FindTrainableUnit(ERTSUnitType Type) const
+{
+	// 根据兵种查找数据资产
+	URTSUnitDefinition* Def = TrainableUnits.FindRef(Type).Get();
+
+	// 检查数据资产是否合法
+	if (!IsValid(Def) || Def->UnitType != Type || !Def->IsConfigured())
+	{
+		return nullptr;
+	}
+
+	return Def;
+}
+
 bool ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitType UnitType)
 {
 	if (GetNetMode() == NM_Client || !HasAuthority() || bUpdatingQueue || IsActorBeingDestroyed() ||
@@ -219,14 +233,12 @@ bool ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitTyp
 		return false;
 	}
 
-	// 根据请求的兵种查找数据资产
-	URTSUnitDefinition* Definition = TrainableUnits.FindRef(UnitType).Get();
+	// 获取合法的兵种配置
+	URTSUnitDefinition* Definition = FindTrainableUnit(UnitType);
 
-	// 检查兵种配置
-	if (!IsValid(Definition) || Definition->UnitType != UnitType || !Definition->IsConfigured())
+	if (!Definition)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Queue: Invalid definition for %s"), *UEnum::GetValueAsString(UnitType));
-
 		return false;
 	}
 
@@ -234,7 +246,6 @@ bool ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitTyp
 	if (!RequestingPlayer->CanAfford(Definition->TrainingCost))
 	{
 		UE_LOG(LogTemp, Display, TEXT("RTS Queue: Not enough resources"));
-
 		return false;
 	}
 

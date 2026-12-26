@@ -5,6 +5,7 @@
 #include "RTSPlayerState.h"
 #include "RTSResourceWidget.h"
 #include "RTSFoundation.h"
+#include "RTSTrainingWidget.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -144,7 +145,6 @@ void ARTSPlayerController::SelectActor(AActor* NewActor, bool bShiftPressed)
 		if (!bShiftPressed)
 		{
 			ClearSelection();
-
 			UE_LOG(LogTemp, Display, TEXT("RTS Selection Cleared"));
 		}
 
@@ -203,6 +203,9 @@ void ARTSPlayerController::SelectActor(AActor* NewActor, bool bShiftPressed)
 		else
 		{
 			SelectedNonUnit = NewActor;
+
+			// 选中基地时刷新训练面板
+			RefreshTrainingPanel();
 		}
 
 		// 通过接口通知对象被选中
@@ -406,7 +409,7 @@ void ARTSPlayerController::OnRightClick()
 
 void ARTSPlayerController::ClearSelection()
 {
-	// 取消所有士兵的选中状态
+	// 取消所有单位的选中状态
 	for (const TWeakObjectPtr<ARTSUnit>& UnitPtr : SelectedUnits)
 	{
 		if (ARTSUnit* Unit = UnitPtr.Get())
@@ -420,6 +423,9 @@ void ARTSPlayerController::ClearSelection()
 	// 取消非单位对象的选中状态
 	if (AActor* Actor = SelectedNonUnit.Get())
 	{
+		// 解除基地退出事件监听
+		Actor->OnEndPlay.RemoveDynamic(this, &ARTSPlayerController::OnSelectedFoundationEnded);
+
 		if (IRTSSelectable* Selectable = Cast<IRTSSelectable>(Actor))
 		{
 			Selectable->SetRTSSelected(false);
@@ -427,6 +433,9 @@ void ARTSPlayerController::ClearSelection()
 	}
 
 	SelectedNonUnit.Reset();
+
+	// 隐藏训练面板
+	RefreshTrainingPanel();
 }
 
 void ARTSPlayerController::CleanupInvalidUnits()
@@ -463,6 +472,7 @@ void ARTSPlayerController::CleanupInvalidUnits()
 	else
 	{
 		SelectedNonUnit.Reset();
+		RefreshTrainingPanel();
 	}
 }
 
@@ -718,4 +728,75 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 
 	// 向基地发送指定兵种的训练请求
 	Foundation->TryTrainUnit(RequestingPlayer, UnitType);
+}
+
+void ARTSPlayerController::RefreshTrainingPanel()
+{
+	// 只有本地玩家需要创建 UI
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	// 获取当前选中的基地
+	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+
+	// 没有选中自己的基地时隐藏面板
+	if (!CanControlActor(Foundation))
+	{
+		if (IsValid(TrainingWidget))
+		{
+			TrainingWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+
+		return;
+	}
+
+	// 首次选中基地时创建训练界面
+	if (!IsValid(TrainingWidget))
+	{
+		// 检查是否配置了蓝图类
+		if (!TrainingWidgetClass)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("RTS TrainingWidgetClass missing"));
+
+			return;
+		}
+
+		// 创建训练面板
+		TrainingWidget = CreateWidget<URTSTrainingWidget>(this, TrainingWidgetClass);
+
+		// 添加到当前玩家屏幕
+		if (!TrainingWidget || !TrainingWidget->AddToPlayerScreen(10))
+		{
+			TrainingWidget = nullptr;
+
+			UE_LOG(LogTemp, Warning, TEXT("RTS Training widget creation failed"));
+
+			return;
+		}
+
+		// 将 UI 请求绑定到已有的训练函数
+		TrainingWidget->OnTrainRequested.BindUObject(this, &ARTSPlayerController::OnTrainUnit);
+	}
+
+	// 监听基地退出游戏的事件
+	Foundation->OnEndPlay.AddUniqueDynamic(this, &ARTSPlayerController::OnSelectedFoundationEnded);
+
+	// 根据当前基地刷新按钮内容
+	TrainingWidget->RefreshOptions(Foundation);
+
+	// 显示训练面板，并允许子控件接收鼠标输入
+	TrainingWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+}
+
+void ARTSPlayerController::OnSelectedFoundationEnded(AActor* Actor, EEndPlayReason::Type Reason)
+{
+	// 确认退出的是当前选中的基地
+	if (!SelectedNonUnit.IsValid() || SelectedNonUnit.Get() == Actor)
+	{
+		SelectedNonUnit.Reset();
+
+		RefreshTrainingPanel();
+	}
 }

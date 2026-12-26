@@ -70,6 +70,9 @@ public:
 	// 实现可选择接口
 	virtual void SetRTSSelected(bool bSelected) override;
 
+	// 查询当前基地可以训练的兵种
+	URTSUnitDefinition* FindTrainableUnit(ERTSUnitType Type) const;
+
 	// 尝试训练指定单位
 	bool TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitType UnitType);
 

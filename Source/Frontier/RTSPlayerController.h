@@ -9,6 +9,7 @@ class UInputMappingContext;
 class UInputAction;
 class ARTSUnit;
 class URTSResourceWidget;
+class URTSTrainingWidget;
 
 UCLASS()
 class FRONTIER_API ARTSPlayerController : public APlayerController
@@ -40,6 +41,21 @@ private:
 
 	// 创建资源界面
 	void CreateResourceWidget();
+
+	// 训练界面蓝图类
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|UI")
+	TSubclassOf<URTSTrainingWidget> TrainingWidgetClass;
+
+	// 运行时创建的训练界面实例
+	UPROPERTY(Transient)
+	TObjectPtr<URTSTrainingWidget> TrainingWidget;
+
+	// 刷新训练面板
+	void RefreshTrainingPanel();
+
+	// 当前选中的基地退出游戏时触发
+	UFUNCTION()
+	void OnSelectedFoundationEnded(AActor* Actor, EEndPlayReason::Type Reason);
 
 	// RTS 指令输入映射
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
