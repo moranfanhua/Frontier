@@ -10,6 +10,7 @@ class UInputAction;
 class ARTSUnit;
 class URTSResourceWidget;
 class URTSTrainingWidget;
+class URTSSelectionWidget;
 
 UCLASS()
 class FRONTIER_API ARTSPlayerController : public APlayerController
@@ -50,8 +51,24 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<URTSTrainingWidget> TrainingWidget;
 
-	// 刷新训练面板
-	void RefreshTrainingPanel();
+	// ==================== 战场快捷面板 ====================
+
+	// 快捷面板蓝图类
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|UI")
+	TSubclassOf<URTSSelectionWidget> SelectionWidgetClass;
+
+	// 快捷面板运行时实例
+	UPROPERTY(Transient)
+	TObjectPtr<URTSSelectionWidget> SelectionWidget;
+
+	// 选择发生变化时刷新快捷面板
+	void RefreshSelectionPanel();
+
+	// 生产状态变化时刷新摘要
+	void RefreshProductionSummary();
+
+	// 打开或收起训练页面
+	void ToggleTrainingPage();
 
 	// 当前选中的基地退出游戏时触发
 	UFUNCTION()

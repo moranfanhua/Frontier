@@ -6,6 +6,7 @@
 #include "RTSResourceWidget.h"
 #include "RTSFoundation.h"
 #include "RTSTrainingWidget.h"
+#include "RTSSelectionWidget.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -205,7 +206,7 @@ void ARTSPlayerController::SelectActor(AActor* NewActor, bool bShiftPressed)
 			SelectedNonUnit = NewActor;
 
 			// 选中基地时刷新训练面板
-			RefreshTrainingPanel();
+			RefreshSelectionPanel();
 		}
 
 		// 通过接口通知对象被选中
@@ -423,6 +424,12 @@ void ARTSPlayerController::ClearSelection()
 	// 取消非单位对象的选中状态
 	if (AActor* Actor = SelectedNonUnit.Get())
 	{
+		// 解除生产状态监听
+		if (ARTSFoundation* Foundation = Cast<ARTSFoundation>(Actor))
+		{
+			Foundation->OnProductionChanged.RemoveAll(this);
+		}
+
 		// 解除基地退出事件监听
 		Actor->OnEndPlay.RemoveDynamic(this, &ARTSPlayerController::OnSelectedFoundationEnded);
 
@@ -435,7 +442,7 @@ void ARTSPlayerController::ClearSelection()
 	SelectedNonUnit.Reset();
 
 	// 隐藏训练面板
-	RefreshTrainingPanel();
+	RefreshSelectionPanel();
 }
 
 void ARTSPlayerController::CleanupInvalidUnits()
@@ -472,7 +479,7 @@ void ARTSPlayerController::CleanupInvalidUnits()
 	else
 	{
 		SelectedNonUnit.Reset();
-		RefreshTrainingPanel();
+		RefreshSelectionPanel();
 	}
 }
 
@@ -730,32 +737,120 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 	Foundation->TryTrainUnit(RequestingPlayer, UnitType);
 }
 
-void ARTSPlayerController::RefreshTrainingPanel()
+void ARTSPlayerController::RefreshSelectionPanel()
 {
-	// 只有本地玩家需要创建 UI
+	// 只有本地玩家需要显示 UI
 	if (!IsLocalController())
 	{
 		return;
 	}
 
+	// 选择发生变化时，先收起训练页
+	if (IsValid(TrainingWidget))
+	{
+		TrainingWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
 	// 获取当前选中的基地
 	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
 
-	// 没有选中自己的基地时隐藏面板
+	// 没有选中己方基地
 	if (!CanControlActor(Foundation))
 	{
-		if (IsValid(TrainingWidget))
+		if (IsValid(SelectionWidget))
 		{
-			TrainingWidget->SetVisibility(ESlateVisibility::Collapsed);
+			SelectionWidget->SetVisibility(ESlateVisibility::Collapsed);
 		}
 
 		return;
 	}
 
-	// 首次选中基地时创建训练界面
+	// 监听基地退出事件
+	Foundation->OnEndPlay.AddUniqueDynamic(this, &ARTSPlayerController::OnSelectedFoundationEnded);
+
+	// 第一次选中基地时创建快捷面板
+	if (!IsValid(SelectionWidget))
+	{
+		if (!SelectionWidgetClass)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("RTS SelectionWidgetClass missing"));
+
+			return;
+		}
+
+		SelectionWidget = CreateWidget<URTSSelectionWidget>(this, SelectionWidgetClass);
+
+		if (!SelectionWidget || !SelectionWidget->AddToPlayerScreen(5))
+		{
+			SelectionWidget = nullptr;
+
+			return;
+		}
+
+		// 绑定管理基地按钮
+		SelectionWidget->OnManageRequested.BindUObject(this, &ARTSPlayerController::ToggleTrainingPage);
+	}
+
+	// 防止重复监听生产事件
+	Foundation->OnProductionChanged.RemoveAll(this);
+
+	// 监听当前基地的生产状态
+	Foundation->OnProductionChanged.AddUObject(this, &ARTSPlayerController::RefreshProductionSummary);
+
+	// 初始化生产摘要
+	RefreshProductionSummary();
+
+	// 默认处于收起状态
+	SelectionWidget->SetExpanded(false);
+
+	// 显示快捷面板
+	SelectionWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+}
+
+void ARTSPlayerController::RefreshProductionSummary()
+{
+	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+
+	// 基地已经失效或失去控制权
+	if (!CanControlActor(Foundation))
+	{
+		ClearSelection();
+
+		return;
+	}
+
+	// 刷新快捷面板文字
+	if (IsValid(SelectionWidget))
+	{
+		SelectionWidget->RefreshSummary(Foundation);
+	}
+}
+
+void ARTSPlayerController::ToggleTrainingPage()
+{
+	// 清理失效选择
+	CleanupInvalidUnits();
+
+	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+
+	if (!CanControlActor(Foundation) || !IsValid(SelectionWidget))
+	{
+		return;
+	}
+
+	// 如果已经打开，则收起
+	if (IsValid(TrainingWidget) && TrainingWidget->IsVisible())
+	{
+		TrainingWidget->SetVisibility(ESlateVisibility::Collapsed);
+
+		SelectionWidget->SetExpanded(false);
+
+		return;
+	}
+
+	// 第一次打开时创建训练页
 	if (!IsValid(TrainingWidget))
 	{
-		// 检查是否配置了蓝图类
 		if (!TrainingWidgetClass)
 		{
 			UE_LOG(LogTemp, Warning, TEXT("RTS TrainingWidgetClass missing"));
@@ -763,10 +858,8 @@ void ARTSPlayerController::RefreshTrainingPanel()
 			return;
 		}
 
-		// 创建训练面板
 		TrainingWidget = CreateWidget<URTSTrainingWidget>(this, TrainingWidgetClass);
 
-		// 添加到当前玩家屏幕
 		if (!TrainingWidget || !TrainingWidget->AddToPlayerScreen(10))
 		{
 			TrainingWidget = nullptr;
@@ -776,18 +869,18 @@ void ARTSPlayerController::RefreshTrainingPanel()
 			return;
 		}
 
-		// 将 UI 请求绑定到已有的训练函数
+		// 继续复用原有训练逻辑
 		TrainingWidget->OnTrainRequested.BindUObject(this, &ARTSPlayerController::OnTrainUnit);
 	}
 
-	// 监听基地退出游戏的事件
-	Foundation->OnEndPlay.AddUniqueDynamic(this, &ARTSPlayerController::OnSelectedFoundationEnded);
-
-	// 根据当前基地刷新按钮内容
+	// 刷新训练按钮数据
 	TrainingWidget->RefreshOptions(Foundation);
 
-	// 显示训练面板，并允许子控件接收鼠标输入
+	// 显示训练页
 	TrainingWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+
+	// 更新快捷面板按钮文字
+	SelectionWidget->SetExpanded(true);
 }
 
 void ARTSPlayerController::OnSelectedFoundationEnded(AActor* Actor, EEndPlayReason::Type Reason)
@@ -797,6 +890,6 @@ void ARTSPlayerController::OnSelectedFoundationEnded(AActor* Actor, EEndPlayReas
 	{
 		SelectedNonUnit.Reset();
 
-		RefreshTrainingPanel();
+		RefreshSelectionPanel();
 	}
 }

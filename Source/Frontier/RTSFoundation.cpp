@@ -292,27 +292,47 @@ bool ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitTyp
 	UE_LOG(LogTemp, Display, TEXT("RTS Queue Added: Foundation=%s Id=%s Asset=%s Cost=%d Count=%d"), *GetName(),
 	       *Order.OrderId.ToString(), *GetNameSafe(Order.Definition.Get()), Order.PaidCost, TrainingQueue.Num());
 
-	// 只有空队列刚加入第一单时才启动计时
+	// 第一张订单需要启动计时器
 	if (TrainingQueue.Num() == 1)
 	{
 		StartFrontOrder();
 	}
+	else
+	{
+		// 后续订单入队，只需要通知 UI 刷新
+		OnProductionChanged.Broadcast();
+	}
+
 	return true;
 }
 
 void ARTSFoundation::StartFrontOrder()
 {
+	// 队列为空，恢复空闲
 	if (TrainingQueue.IsEmpty())
 	{
 		ProductionState = ERTSProductionState::Idle;
+
+		// 通知 UI 当前已经空闲
+		OnProductionChanged.Broadcast();
+
 		return;
 	}
 
+	// 获取队首订单
 	const FRTSTrainingOrder& Front = TrainingQueue[0];
+
+	// 设置训练状态
 	ProductionState = ERTSProductionState::Training;
+
+	// 启动训练计时器
 	GetWorldTimerManager().SetTimer(TrainingTimerHandle, this, &ARTSFoundation::FinishFrontOrder, Front.Duration,
 	                                false);
+
 	UE_LOG(LogTemp, Display, TEXT("RTS Queue Started: Id=%s Duration=%.1f"), *Front.OrderId.ToString(), Front.Duration);
+
+	// 通知 UI 当前训练项目发生变化
+	OnProductionChanged.Broadcast();
 }
 
 void ARTSFoundation::FinishFrontOrder()
@@ -342,13 +362,20 @@ void ARTSFoundation::FinishFrontOrder()
 
 	if (!bDelivered && bNoSpace)
 	{
+		// 首次进入等待状态
 		if (ProductionState != ERTSProductionState::WaitingForSpace)
 		{
+			ProductionState = ERTSProductionState::WaitingForSpace;
+
+			// 通知 UI 出口被堵塞
+			OnProductionChanged.Broadcast();
+
 			UE_LOG(LogTemp, Display, TEXT("RTS Queue Waiting: Id=%s"), *Front.OrderId.ToString());
 		}
-		ProductionState = ERTSProductionState::WaitingForSpace;
-		// 只重试交付，不再扣费、占人口或重新训练
+
+		// 只重试交付，不重复训练或扣费
 		GetWorldTimerManager().SetTimer(TrainingTimerHandle, this, &ARTSFoundation::FinishFrontOrder, 1.f, false);
+
 		return;
 	}
 
@@ -388,6 +415,7 @@ void ARTSFoundation::ClearTrainingQueue(bool bRefund)
 			       Order.PaidCost);
 		}
 	}
+	OnProductionChanged.Broadcast();
 }
 
 bool ARTSFoundation::TrySpawnTrainedUnit(const FRTSTrainingOrder& Order, bool& bOutNoSpace)

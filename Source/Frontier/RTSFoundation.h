@@ -64,6 +64,29 @@ class FRONTIER_API ARTSFoundation : public AActor, public IRTSSelectable
 public:
 	ARTSFoundation();
 
+	// ==================== 生产状态查询 ====================
+
+	// 生产队列发生变化时通知监听者
+	FSimpleMulticastDelegate OnProductionChanged;
+
+	// 获取当前训练队列数量（包含正在训练的单位）
+	int32 GetTrainingCount() const
+	{
+		return TrainingQueue.Num();
+	}
+
+	// 获取当前生产状态
+	ERTSProductionState GetProductionState() const
+	{
+		return ProductionState;
+	}
+
+	// 获取当前队首订单的兵种数据资产
+	const URTSUnitDefinition* GetFrontDefinition() const
+	{
+		return TrainingQueue.IsEmpty() ? nullptr : TrainingQueue[0].Definition.Get();
+	}
+
 	// 获取单位出生位置
 	FVector GetUnitSpawnLocation() const;
 
