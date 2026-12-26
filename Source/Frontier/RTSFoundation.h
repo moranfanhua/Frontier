@@ -13,6 +13,38 @@ class ARTSPlayerState;
 class ARTSUnit;
 class UInstancedStaticMeshComponent;
 
+UENUM()
+enum class ERTSProductionState : uint8
+{
+	Idle,
+	Training,
+	WaitingForSpace
+};
+
+USTRUCT()
+struct FRTSTrainingOrder
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere)
+	FGuid OrderId;
+
+	UPROPERTY(VisibleAnywhere)
+	TWeakObjectPtr<ARTSPlayerState> Payer;
+
+	UPROPERTY(VisibleAnywhere)
+	TSubclassOf<ARTSUnit> UnitClass;
+
+	UPROPERTY(VisibleAnywhere)
+	int32 PaidCost = 0;
+
+	UPROPERTY(VisibleAnywhere)
+	float Duration = 0.f;
+
+	UPROPERTY(VisibleAnywhere)
+	int32 ReservedPopulation = 1;
+};
+
 UCLASS()
 class FRONTIER_API ARTSFoundation : public AActor, public IRTSSelectable
 {
@@ -84,33 +116,26 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production", meta = (ClampMin = "0.1"))
 	float SoldierTrainingTime = 12.f;
 
-	// 当前是否正在训练士兵
-	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Production")
-	bool bIsTraining = false;
+	// 队首也占一个位置
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production", meta = (ClampMin = "1"))
+	int32 MaxQueueSize = 5;
 
-	// 士兵训练定时器句柄
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Production")
+	TArray<FRTSTrainingOrder> TrainingQueue;
+
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Production")
+	ERTSProductionState ProductionState = ERTSProductionState::Idle;
+
+	// 训练与重试不会同时发生，共用一个定时器
 	FTimerHandle TrainingTimerHandle;
+	bool bUpdatingQueue = false;
 
-	// 当前训练请求所属的玩家
-	TWeakObjectPtr<ARTSPlayerState> TrainingPlayer;
-
-	// 当前训练实际扣除的资源
-	int32 PaidTrainingCost = 0;
-
-	// 完成士兵训练
+	void StartFrontOrder();
 	void FinishTrainSoldier();
+	void ClearTrainingQueue(bool bRefund);
 
-	// 重置训练状态
-	void ResetTrainingState();
-
-	// 尝试生成训练完成的士兵
-	bool TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer);
-
-	// 在出生点附近搜索合法位置并生成士兵
-	ARTSUnit* SpawnSoldierNearExit();
-
-	// 取消本次训练并退还费用
-	void CancelTrainingAndRefund();
+	bool TrySpawnTrainedSoldier(const FRTSTrainingOrder& Order, bool& bOutNoSpace);
+	ARTSUnit* SpawnSoldierNearExit(TSubclassOf<ARTSUnit> UnitClass, bool& bOutNoSpace);
 
 	// ==================== 基地集结点系统 ====================
 

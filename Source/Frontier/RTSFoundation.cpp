@@ -185,214 +185,190 @@ void ARTSFoundation::GenerateIncome()
 
 void ARTSFoundation::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	// 清除资源生产定时器
 	GetWorldTimerManager().ClearTimer(IncomeTimerHandle);
-
-	// 基地被明确摧毁时取消训练并退款
-	if (EndPlayReason == EEndPlayReason::Destroyed && bIsTraining)
-	{
-		CancelTrainingAndRefund();
-	}
-	else
-	{
-		// 退出游戏、切换关卡等情况只清理状态
-		ResetTrainingState();
-	}
-
+	bUpdatingQueue = true;
+	ClearTrainingQueue(EndPlayReason == EEndPlayReason::Destroyed);
 	Super::EndPlay(EndPlayReason);
 }
 
 bool ARTSFoundation::TryTrainSoldier(ARTSPlayerState* RequestingPlayer)
 {
-	// 只允许权威端处理生产请求
-	if (GetNetMode() == NM_Client || !HasAuthority())
+	if (GetNetMode() == NM_Client || !HasAuthority() || bUpdatingQueue || IsActorBeingDestroyed() ||
+	    !IsValid(RequestingPlayer))
 	{
 		return false;
 	}
 
-	// 检查请求者是否有效
-	if (!IsValid(RequestingPlayer))
-	{
-		return false;
-	}
-
-	// 获取基地归属组件
-	const URTSOwnershipComponent* Ownership = FindComponentByClass<URTSOwnershipComponent>();
-
-	// 检查基地是否属于请求者
+	const auto* Ownership = FindComponentByClass<URTSOwnershipComponent>();
 	if (!Ownership || !Ownership->IsOwnedByPlayer(RequestingPlayer))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Invalid ownership"));
-
 		return false;
 	}
 
-	// 检查基地是否正在训练
-	if (bIsTraining)
+	// 资源和人口通知是同步的，防止回调中再次下单
+	TGuardValue<bool> Guard(bUpdatingQueue, true);
+	if (!TrainingQueue.IsEmpty() && TrainingQueue[0].Payer.Get() != RequestingPlayer)
 	{
-		UE_LOG(LogTemp, Display, TEXT("RTS Train: Already training"));
-
-		return false;
+		ClearTrainingQueue(true);
 	}
 
-	// 检查士兵蓝图是否配置
-	if (!SoldierClass)
+	if (TrainingQueue.Num() >= MaxQueueSize)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Train: SoldierClass missing!"));
-
+		UE_LOG(LogTemp, Display, TEXT("RTS Queue: Full"));
 		return false;
 	}
-
-	// 检查生产参数
-	if (SoldierCost <= 0 || SoldierTrainingTime <= 0.f)
+	if (!SoldierClass || SoldierCost <= 0 || !FMath::IsFinite(SoldierTrainingTime) || SoldierTrainingTime <= 0.f)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Invalid production settings"));
-
+		UE_LOG(LogTemp, Warning, TEXT("RTS Queue: Invalid production settings"));
 		return false;
 	}
-
-	// 检查资源是否足够
 	if (!RequestingPlayer->CanAfford(SoldierCost))
 	{
-		UE_LOG(LogTemp, Display, TEXT("RTS Train: Not enough resources"));
-
+		UE_LOG(LogTemp, Display, TEXT("RTS Queue: Not enough resources"));
 		return false;
 	}
 
-	// 锁定训练状态
-	bIsTraining = true;
+	FRTSTrainingOrder Order;
+	Order.OrderId = FGuid::NewGuid();
+	Order.Payer = RequestingPlayer;
+	Order.UnitClass = SoldierClass;
+	Order.Duration = SoldierTrainingTime;
+	Order.PaidCost = SoldierCost;
 
-	// 保存本次训练玩家
-	TrainingPlayer = RequestingPlayer;
-
-	// 尝试预留人口
-	if (!RequestingPlayer->TryReservePopulation(this))
+	if (!RequestingPlayer->TryReservePopulation(this, Order.OrderId))
 	{
-		// 本次没有成功取得预留名额
-		TrainingPlayer.Reset();
-		bIsTraining = false;
-
-		UE_LOG(LogTemp, Display, TEXT("RTS Train: Population reservation failed"));
-
 		return false;
 	}
-
-	// 正式扣除训练费用
-	if (!RequestingPlayer->TrySpendResources(SoldierCost))
+	if (!IsValid(this) || !IsValid(RequestingPlayer) || !RequestingPlayer->TrySpendResources(Order.PaidCost))
 	{
-		// 清理训练状态并释放预留人口
-		ResetTrainingState();
-
-		UE_LOG(LogTemp, Display, TEXT("RTS Train: Resource payment failed"));
-
+		if (IsValid(RequestingPlayer))
+		{
+			RequestingPlayer->ReleasePopulationReservation(this, Order.OrderId);
+		}
 		return false;
 	}
 
-	// 保存实际支付费用
-	PaidTrainingCost = SoldierCost;
+	// 支付通知期间若发生销毁或换主，本单还没进队，单独退回
+	if (!IsValid(this) || !IsValid(Ownership) || !Ownership->IsOwnedByPlayer(RequestingPlayer))
+	{
+		if (IsValid(RequestingPlayer) && RequestingPlayer->ReleasePopulationReservation(this, Order.OrderId))
+		{
+			RequestingPlayer->AddResources(Order.PaidCost);
+		}
+		return false;
+	}
 
-	// 启动一次性训练定时器
-	GetWorldTimerManager().SetTimer(TrainingTimerHandle, this, &ARTSFoundation::FinishTrainSoldier, SoldierTrainingTime,
-	                                false);
+	TrainingQueue.Add(Order);
+	UE_LOG(LogTemp, Display, TEXT("RTS Queue Added: Foundation=%s Id=%s Count=%d"), *GetName(),
+	       *Order.OrderId.ToString(), TrainingQueue.Num());
 
-	UE_LOG(LogTemp, Display,
-	       TEXT("RTS Train Started: Foundation=%s, "
-	            "Player=%s, Cost=%d, Time=%.1f"),
-	       *GetName(), *RequestingPlayer->GetName(), PaidTrainingCost, SoldierTrainingTime);
-
+	// 只有空队列刚加入第一单时才启动计时
+	if (TrainingQueue.Num() == 1)
+	{
+		StartFrontOrder();
+	}
 	return true;
+}
+
+void ARTSFoundation::StartFrontOrder()
+{
+	if (TrainingQueue.IsEmpty())
+	{
+		ProductionState = ERTSProductionState::Idle;
+		return;
+	}
+
+	const FRTSTrainingOrder& Front = TrainingQueue[0];
+	ProductionState = ERTSProductionState::Training;
+	GetWorldTimerManager().SetTimer(TrainingTimerHandle, this, &ARTSFoundation::FinishTrainSoldier, Front.Duration,
+	                                false);
+	UE_LOG(LogTemp, Display, TEXT("RTS Queue Started: Id=%s Duration=%.1f"), *Front.OrderId.ToString(), Front.Duration);
 }
 
 void ARTSFoundation::FinishTrainSoldier()
 {
-	// 检查是否正在训练
-	if (!bIsTraining)
+	if (GetNetMode() == NM_Client || !HasAuthority() || TrainingQueue.IsEmpty())
 	{
 		return;
 	}
 
-	// 检查权威端
-	if (GetNetMode() == NM_Client || !HasAuthority())
+	TGuardValue<bool> Guard(bUpdatingQueue, true);
+	// 生成和登记会触发回调，保留副本，避免数组变化导致引用失效
+	const FRTSTrainingOrder Front = TrainingQueue[0];
+	const auto* Ownership = FindComponentByClass<URTSOwnershipComponent>();
+	if (!Ownership || !Ownership->IsOwnedByPlayer(Front.Payer.Get()))
 	{
-		ResetTrainingState();
-
+		UE_LOG(LogTemp, Warning, TEXT("RTS Queue: Owner changed or payer lost"));
+		ClearTrainingQueue(true);
 		return;
 	}
 
-	// 获取本次训练的原付款玩家
-	ARTSPlayerState* RequestingPlayer = TrainingPlayer.Get();
-
-	if (!IsValid(RequestingPlayer))
+	bool bNoSpace = false;
+	const bool bDelivered = TrySpawnTrainedSoldier(Front, bNoSpace);
+	if (!IsValid(this) || TrainingQueue.IsEmpty() || TrainingQueue[0].OrderId != Front.OrderId)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Training player invalid"));
-
-		ResetTrainingState();
-
 		return;
 	}
 
-	// 重新获取基地归属组件
-	const URTSOwnershipComponent* Ownership = FindComponentByClass<URTSOwnershipComponent>();
-
-	// 检查训练期间基地归属是否发生变化
-	if (!Ownership || !Ownership->IsOwnedByPlayer(RequestingPlayer))
+	if (!bDelivered && bNoSpace)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Foundation ownership changed"));
-
-		CancelTrainingAndRefund();
-
+		if (ProductionState != ERTSProductionState::WaitingForSpace)
+		{
+			UE_LOG(LogTemp, Display, TEXT("RTS Queue Waiting: Id=%s"), *Front.OrderId.ToString());
+		}
+		ProductionState = ERTSProductionState::WaitingForSpace;
+		// 只重试交付，不再扣费、占人口或重新训练
+		GetWorldTimerManager().SetTimer(TrainingTimerHandle, this, &ARTSFoundation::FinishTrainSoldier, 1.f, false);
 		return;
 	}
 
-	// 尝试生成士兵
-	if (!TrySpawnTrainedSoldier(RequestingPlayer))
+	if (!bDelivered)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Spawn failed, refunding"));
-
-		CancelTrainingAndRefund();
-
+		UE_LOG(LogTemp, Warning, TEXT("RTS Queue: Delivery failed, cancelling remaining orders"));
+		ClearTrainingQueue(true);
 		return;
 	}
 
-	// 训练成功
-	UE_LOG(LogTemp, Display, TEXT("RTS Train Completed: Foundation=%s, Player=%s"), *GetName(),
-	       *RequestingPlayer->GetName());
-
-	// 恢复空闲状态
-	ResetTrainingState();
+	TrainingQueue.RemoveAt(0);
+	UE_LOG(LogTemp, Display, TEXT("RTS Queue Delivered: Id=%s Remaining=%d"), *Front.OrderId.ToString(),
+	       TrainingQueue.Num());
+	StartFrontOrder();
 }
 
-void ARTSFoundation::ResetTrainingState()
+void ARTSFoundation::ClearTrainingQueue(bool bRefund)
 {
-	// 清除训练定时器
 	GetWorldTimerManager().ClearTimer(TrainingTimerHandle);
+	ProductionState = ERTSProductionState::Idle;
+	TArray<FRTSTrainingOrder> Pending = MoveTemp(TrainingQueue);
 
-	// 保存原训练玩家
-	ARTSPlayerState* PreviousPlayer = TrainingPlayer.Get();
-
-	// 恢复空闲状态
-	bIsTraining = false;
-
-	// 清除训练玩家引用
-	TrainingPlayer.Reset();
-
-	// 清除已支付费用记录
-	PaidTrainingCost = 0;
-
-	// 释放尚未使用的预留人口
-	if (IsValid(PreviousPlayer))
+	for (const FRTSTrainingOrder& Order : Pending)
 	{
-		PreviousPlayer->ReleasePopulationReservation(this);
+		ARTSPlayerState* Payer = Order.Payer.Get();
+		if (!IsValid(Payer))
+		{
+			continue;
+		}
+
+		// 已经转为正式人口的订单不会再次释放或退款
+		const bool bReleased = Payer->ReleasePopulationReservation(this, Order.OrderId);
+		if (bReleased && bRefund && IsValid(Payer))
+		{
+			Payer->AddResources(Order.PaidCost);
+			UE_LOG(LogTemp, Display, TEXT("RTS Queue Refunded: Id=%s Amount=%d"), *Order.OrderId.ToString(),
+			       Order.PaidCost);
+		}
 	}
 }
 
-bool ARTSFoundation::TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer)
+bool ARTSFoundation::TrySpawnTrainedSoldier(const FRTSTrainingOrder& Order, bool& bOutNoSpace)
 {
-	// 只允许权威端生成单位
+	bOutNoSpace = false;
 	if (GetNetMode() == NM_Client || !HasAuthority())
 	{
 		return false;
 	}
+
+	ARTSPlayerState* RequestingPlayer = Order.Payer.Get();
 
 	// 检查玩家状态
 	if (!IsValid(RequestingPlayer))
@@ -401,16 +377,13 @@ bool ARTSFoundation::TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer)
 	}
 
 	// 检查士兵类和出生点
-	if (!SoldierClass || !IsValid(UnitSpawnPoint))
+	if (!Order.UnitClass || !IsValid(UnitSpawnPoint))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Spawn: Invalid class or spawn point"));
-
 		return false;
 	}
 
-	// 在出生点附近搜索合法位置并生成士兵
-	ARTSUnit* NewUnit = SpawnSoldierNearExit();
-
+	ARTSUnit* NewUnit = SpawnSoldierNearExit(Order.UnitClass, bOutNoSpace);
 	if (!IsValid(NewUnit))
 	{
 		return false;
@@ -452,12 +425,13 @@ bool ARTSFoundation::TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer)
 	}
 
 	// 登记新生成单位的人口
-	if (!RequestingPlayer->RegisterPopulationUnit(NewUnit, this))
+	const auto* CurrentOwner = FindComponentByClass<URTSOwnershipComponent>();
+	if (!IsValid(this) || !IsValid(RequestingPlayer) || !CurrentOwner ||
+	    !CurrentOwner->IsOwnedByPlayer(RequestingPlayer) ||
+	    !RequestingPlayer->RegisterPopulationUnit(NewUnit, this, Order.OrderId))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Spawn: Population registration failed"));
-
+		UE_LOG(LogTemp, Warning, TEXT("RTS Spawn: Ownership or population registration failed"));
 		NewUnit->Destroy();
-
 		return false;
 	}
 
@@ -472,58 +446,14 @@ bool ARTSFoundation::TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer)
 	return true;
 }
 
-void ARTSFoundation::CancelTrainingAndRefund()
+ARTSUnit* ARTSFoundation::SpawnSoldierNearExit(TSubclassOf<ARTSUnit> UnitClass, bool& bOutNoSpace)
 {
-	// 没有正在进行的训练
-	if (!bIsTraining)
-	{
-		return;
-	}
-
-	// 保存原付款玩家和实际支付费用
-	ARTSPlayerState* PayingPlayer = TrainingPlayer.Get();
-
-	const int32 RefundAmount = PaidTrainingCost;
-
-	// 清理训练状态，防止重复退款
-	ResetTrainingState();
-
-	// 只允许权威端退款
-	if (GetNetMode() == NM_Client || !HasAuthority())
-	{
-		return;
-	}
-
-	// 检查退款条件
-	if (!IsValid(PayingPlayer) || RefundAmount <= 0)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Unable to refund"));
-
-		return;
-	}
-
-	// 将资源退还给原付款玩家
-	PayingPlayer->AddResources(RefundAmount);
-
-	UE_LOG(LogTemp, Display, TEXT("RTS Train Refund Requested: Player=%s, Amount=%d"), *PayingPlayer->GetName(),
-	       RefundAmount);
-}
-
-ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
-{
-	// 只允许权威端生成士兵
-	if (GetNetMode() == NM_Client || !HasAuthority())
-	{
-		return nullptr;
-	}
-
+	bOutNoSpace = false;
 	UWorld* World = GetWorld();
-
-	if (!World || !SoldierClass || !IsValid(UnitSpawnPoint))
+	if (GetNetMode() == NM_Client || !HasAuthority() || !World || !UnitClass || !IsValid(UnitSpawnPoint))
 	{
 		return nullptr;
 	}
-
 	// 获取导航系统
 	UNavigationSystemV1* NavSystem = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 
@@ -535,7 +465,7 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 	}
 
 	// 获取士兵类默认对象
-	const ARTSUnit* DefaultUnit = SoldierClass.GetDefaultObject();
+	const ARTSUnit* DefaultUnit = UnitClass.GetDefaultObject();
 
 	if (!DefaultUnit)
 	{
@@ -681,7 +611,7 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 			}
 
 			// 第五步：尝试实际生成士兵
-			ARTSUnit* NewUnit = World->SpawnActor<ARTSUnit>(SoldierClass, SpawnLocation, SpawnRotation, SpawnParams);
+			ARTSUnit* NewUnit = World->SpawnActor<ARTSUnit>(UnitClass, SpawnLocation, SpawnRotation, SpawnParams);
 
 			if (!IsValid(NewUnit))
 			{
@@ -699,22 +629,18 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 		}
 	}
 
-	// 所有候选位置都失败
-	// 所有候选位置都失败
-	// 所有候选位置都失败，输出详细统计
-	UE_LOG(LogTemp, Warning,
-	       TEXT("RTS Spawn Search Failed: "
-	            "Foundation=%s, "
-	            "Attempts=%d, "
-	            "NavigationFailed=%d, "
-	            "ProjectionTooFar=%d, "
-	            "GroundTraceFailed=%d, "
-	            "InvalidGround=%d, "
-	            "CollisionBlocked=%d, "
-	            "SpawnFailed=%d"),
-	       *GetName(), AttemptCount, NavigationFailedCount, ProjectionTooFarCount, GroundTraceFailedCount,
-	       InvalidGroundCount, CollisionBlockedCount, SpawnFailedCount);
+	// 未找到合适的落点时等待。若已有通过预检的点但实际生成全失败，按生成异常处理。
+	bOutNoSpace = (SpawnFailedCount == 0);
 
+	if (ProductionState != ERTSProductionState::WaitingForSpace || !bOutNoSpace)
+	{
+		UE_LOG(LogTemp, Warning,
+		       TEXT("RTS Spawn Search Failed: Foundation=%s, Attempts=%d, NavigationFailed=%d, ")
+		           TEXT("ProjectionTooFar=%d, GroundTraceFailed=%d, InvalidGround=%d, ")
+		               TEXT("CollisionBlocked=%d, SpawnFailed=%d"),
+		       *GetName(), AttemptCount, NavigationFailedCount, ProjectionTooFarCount, GroundTraceFailedCount,
+		       InvalidGroundCount, CollisionBlockedCount, SpawnFailedCount);
+	}
 	return nullptr;
 }
 

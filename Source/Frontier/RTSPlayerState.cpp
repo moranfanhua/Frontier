@@ -141,89 +141,50 @@ void ARTSPlayerState::RefreshPopulation()
 	OnPopulationChanged.Broadcast(CurrentPopulation, ReservedPopulation, PopulationCap);
 }
 
-bool ARTSPlayerState::TryReservePopulation(ARTSFoundation* Foundation)
+bool ARTSPlayerState::TryReservePopulation(ARTSFoundation* Foundation, const FGuid& OrderId)
 {
-	// 只允许权威端修改人口
-	if (GetNetMode() == NM_Client || !HasAuthority())
+	if (GetNetMode() == NM_Client || !HasAuthority() || !IsValid(Foundation) || !OrderId.IsValid())
 	{
 		return false;
 	}
 
-	// 检查基地是否有效
-	if (!IsValid(Foundation))
+	const auto* Ownership = Foundation->FindComponentByClass<URTSOwnershipComponent>();
+	if (!Ownership || !Ownership->IsOwnedByPlayer(this) || PopulationReservations.Contains(OrderId))
 	{
 		return false;
 	}
 
-	// 获取基地归属
-	const URTSOwnershipComponent* Ownership = Foundation->FindComponentByClass<URTSOwnershipComponent>();
-
-	// 只能为自己的基地预留人口
-	if (!Ownership || !Ownership->IsOwnedByPlayer(this))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Population: Invalid foundation ownership"));
-
-		return false;
-	}
-
-	const FObjectKey FoundationKey(Foundation);
-
-	// 防止同一个基地重复预留
-	if (PopulationReservations.Contains(FoundationKey))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Population: Already reserved"));
-
-		return false;
-	}
-
-	// 检查剩余人口
 	if (!HasPopulationSpace(1))
 	{
-		UE_LOG(LogTemp, Display, TEXT("RTS Population: Population cap reached"));
-
+		UE_LOG(LogTemp, Display, TEXT("RTS Queue: Population cap reached"));
 		return false;
 	}
 
-	// 添加预留记录
-	PopulationReservations.Add(FoundationKey);
-
-	UE_LOG(LogTemp, Display, TEXT("RTS Population Reserved: %s"), *Foundation->GetName());
-
+	PopulationReservations.Add(OrderId, FObjectKey(Foundation));
 	RefreshPopulation();
-
 	return true;
 }
 
-void ARTSPlayerState::ReleasePopulationReservation(ARTSFoundation* Foundation)
+bool ARTSPlayerState::ReleasePopulationReservation(ARTSFoundation* Foundation, const FGuid& OrderId)
 {
-	// 只允许权威端修改人口
-	if (GetNetMode() == NM_Client || !HasAuthority())
+	// EndPlay 期间基地可能已在销毁中，仍需用它的对象键清账。
+	if (GetNetMode() == NM_Client || !HasAuthority() || !Foundation)
 	{
-		return;
+		return false;
 	}
 
-	if (!Foundation)
+	const FObjectKey* SourceKey = PopulationReservations.Find(OrderId);
+	if (!SourceKey || *SourceKey != FObjectKey(Foundation))
 	{
-		return;
+		return false;
 	}
 
-	const FObjectKey FoundationKey(Foundation);
-
-	// 尝试移除预留记录
-	const int32 RemovedCount = PopulationReservations.Remove(FoundationKey);
-
-	// 没有对应的预留记录
-	if (RemovedCount == 0)
-	{
-		return;
-	}
-
-	UE_LOG(LogTemp, Display, TEXT("RTS Population Reservation Released: %s"), *Foundation->GetName());
-
+	PopulationReservations.Remove(OrderId);
 	RefreshPopulation();
+	return true;
 }
 
-bool ARTSPlayerState::RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* TrainingSource)
+bool ARTSPlayerState::RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* TrainingSource, FGuid OrderId)
 {
 	// 只允许权威端登记人口
 	if (GetNetMode() == NM_Client || !HasAuthority())
@@ -250,42 +211,27 @@ bool ARTSPlayerState::RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* Tra
 
 	const FObjectKey UnitKey(Unit);
 
-	// 防止重复登记
 	if (PopulationUnits.Contains(UnitKey))
 	{
-		return true;
+		// 不能让已有单位核销另一张订单
+		return TrainingSource == nullptr && !OrderId.IsValid();
 	}
 
-	// 情况一：基地训练完成的单位
-	if (TrainingSource)
+	if (TrainingSource || OrderId.IsValid())
 	{
-		if (!IsValid(TrainingSource))
+		const FObjectKey* SourceKey = PopulationReservations.Find(OrderId);
+		if (!IsValid(TrainingSource) || !SourceKey || *SourceKey != FObjectKey(TrainingSource))
 		{
+			UE_LOG(LogTemp, Warning, TEXT("RTS Queue: Reservation mismatch"));
 			return false;
 		}
 
-		const FObjectKey FoundationKey(TrainingSource);
-
-		// 必须存在对应的预留记录
-		if (!PopulationReservations.Contains(FoundationKey))
-		{
-			UE_LOG(LogTemp, Warning, TEXT("RTS Population: Reservation missing"));
-
-			return false;
-		}
-
-		// 消耗该基地的预留名额
-		PopulationReservations.Remove(FoundationKey);
+		// 先移除预留，增加已用后只广播一次
+		PopulationReservations.Remove(OrderId);
 	}
-	// 情况二：开局预放等未预留人口的单位
-	else
+	else if (!HasPopulationSpace(1))
 	{
-		if (!HasPopulationSpace(1))
-		{
-			UE_LOG(LogTemp, Display, TEXT("RTS Population: Population cap reached"));
-
-			return false;
-		}
+		return false;
 	}
 
 	// 登记正式人口

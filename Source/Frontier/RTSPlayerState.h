@@ -59,14 +59,12 @@ public:
 	// 检查人口是否足够
 	bool HasPopulationSpace(int32 Amount) const;
 
-	// 尝试为一座基地预留人口
-	bool TryReservePopulation(ARTSFoundation* Foundation);
+	// 一个订单对应一个人口名额
+	bool TryReservePopulation(ARTSFoundation* Foundation, const FGuid& OrderId);
+	bool ReleasePopulationReservation(ARTSFoundation* Foundation, const FGuid& OrderId);
 
-	// 释放指定基地预留的人口
-	void ReleasePopulationReservation(ARTSFoundation* Foundation);
-
-	// 登记单位，可同时消耗指定基地的预留名额
-	bool RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* TrainingSource = nullptr);
+	// 预放单位沿用单参数调用。训练单位必须同时提供基地和订单号。
+	bool RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* TrainingSource = nullptr, FGuid OrderId = FGuid());
 
 	// 注销一个已登记的单位
 	void UnregisterPopulationUnit(ARTSUnit* Unit);
@@ -111,8 +109,8 @@ private:
 	// 当前已经登记人口的单位集合
 	TSet<FObjectKey> PopulationUnits;
 
-	// 正在预留人口的基地集合
-	TSet<FObjectKey> PopulationReservations;
+	// 订单号 → 下单基地。允许同一基地同时持有多个名额。
+	TMap<FGuid, FObjectKey> PopulationReservations;
 
 	// 单位退出游戏世界时的回调
 	UFUNCTION()
