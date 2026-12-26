@@ -29,6 +29,9 @@ public:
 	// 尝试训练一名士兵
 	bool TryTrainSoldier(ARTSPlayerState* RequestingPlayer);
 
+	// 尝试设置基地集结点
+	bool TrySetRallyPoint(ARTSPlayerState* RequestingPlayer, const FVector& TargetLocation);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -107,4 +110,20 @@ private:
 
 	// 取消本次训练并退还费用
 	void CancelTrainingAndRefund();
+
+	// ==================== 基地集结点系统 ====================
+
+	// 是否已经设置集结点
+	UPROPERTY(VisibleInstanceOnly, Category = "RTS|RallyPoint")
+	bool bHasRallyPoint = false;
+
+	// 集结点世界坐标
+	UPROPERTY(VisibleInstanceOnly, Category = "RTS|RallyPoint")
+	FVector RallyPointLocation = FVector::ZeroVector;
+
+	// 设置集结点的玩家
+	TWeakObjectPtr<ARTSPlayerState> RallyPointPlayer;
+
+	// 向新生成的士兵下达集结命令
+	void SendUnitToRallyPoint(ARTSUnit* Unit, ARTSPlayerState* RequestingPlayer);
 };

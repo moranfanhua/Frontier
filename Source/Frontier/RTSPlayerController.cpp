@@ -207,11 +207,14 @@ void ARTSPlayerController::SelectActor(AActor* NewActor, bool bShiftPressed)
 
 void ARTSPlayerController::OnRightClick()
 {
-	// 清理失效单位
+	// 清理失效或失去控制权的选择
 	CleanupInvalidUnits();
 
-	// 没有选中任何单位
-	if (SelectedUnits.IsEmpty())
+	// 获取当前选中的基地
+	ARTSFoundation* SelectedFoundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+
+	// 既没有选中士兵，也没有选中基地
+	if (SelectedUnits.IsEmpty() && !IsValid(SelectedFoundation))
 	{
 		return;
 	}
@@ -237,6 +240,30 @@ void ARTSPlayerController::OnRightClick()
 
 	// 获取点击位置
 	const FVector TargetLocation = HitResult.ImpactPoint;
+
+	// 如果当前选中的是基地，设置集结点
+	if (IsValid(SelectedFoundation))
+	{
+		// 检查控制权限
+		if (!CanControlActor(SelectedFoundation))
+		{
+			return;
+		}
+
+		// 获取当前玩家状态
+		ARTSPlayerState* RequestingPlayer = GetPlayerState<ARTSPlayerState>();
+
+		if (!IsValid(RequestingPlayer))
+		{
+			return;
+		}
+
+		// 向基地发送设置集结点的请求
+		SelectedFoundation->TrySetRallyPoint(RequestingPlayer, TargetLocation);
+
+		// 基地指令处理结束
+		return;
+	}
 
 	// 获取选中的单位数量
 	const int32 UnitCount = SelectedUnits.Num();

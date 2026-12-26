@@ -13,6 +13,7 @@
 #include "CollisionShape.h"
 #include "CollisionQueryParams.h"
 #include "Engine/HitResult.h"
+#include "DrawDebugHelpers.h"
 
 ARTSFoundation::ARTSFoundation()
 {
@@ -432,6 +433,9 @@ bool ARTSFoundation::TrySpawnTrainedSoldier(ARTSPlayerState* RequestingPlayer)
 	            "Player=%s, Location=%s"),
 	       *NewUnit->GetName(), *RequestingPlayer->GetName(), *NewUnit->GetActorLocation().ToString());
 
+	// 向新兵下达集结命令
+	SendUnitToRallyPoint(NewUnit, RequestingPlayer);
+
 	return true;
 }
 
@@ -679,4 +683,127 @@ ARTSUnit* ARTSFoundation::SpawnSoldierNearExit()
 	       InvalidGroundCount, CollisionBlockedCount, SpawnFailedCount);
 
 	return nullptr;
+}
+
+bool ARTSFoundation::TrySetRallyPoint(ARTSPlayerState* RequestingPlayer, const FVector& TargetLocation)
+{
+	// 只允许权威端修改基地集结点
+	if (GetNetMode() == NM_Client || !HasAuthority())
+	{
+		return false;
+	}
+
+	// 检查请求玩家
+	if (!IsValid(RequestingPlayer))
+	{
+		return false;
+	}
+
+	// 检查目标坐标是否合法
+	if (TargetLocation.ContainsNaN())
+	{
+		return false;
+	}
+
+	// 获取基地归属组件
+	const URTSOwnershipComponent* Ownership = FindComponentByClass<URTSOwnershipComponent>();
+
+	// 检查玩家是否拥有该基地
+	if (!Ownership || !Ownership->IsOwnedByPlayer(RequestingPlayer))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Rally: Permission denied"));
+
+		return false;
+	}
+
+	// 获取导航系统
+	UNavigationSystemV1* NavSystem = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+
+	if (!NavSystem)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Rally: Navigation system missing"));
+
+		return false;
+	}
+
+	// 将集结位置投影到导航网格
+	FNavLocation ProjectedLocation;
+
+	const FVector QueryExtent(25.f, 25.f, 100.f);
+
+	if (!NavSystem->ProjectPointToNavigation(TargetLocation, ProjectedLocation, QueryExtent))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Rally: Invalid navigation location"));
+
+		return false;
+	}
+
+	// 保存集结点信息
+	RallyPointLocation = ProjectedLocation.Location;
+
+	RallyPointPlayer = RequestingPlayer;
+
+	bHasRallyPoint = true;
+
+	UE_LOG(LogTemp, Display,
+	       TEXT("RTS Rally Point Set: "
+	            "Foundation=%s, Player=%s, Location=%s"),
+	       *GetName(), *RequestingPlayer->GetName(), *RallyPointLocation.ToString());
+
+	// 临时绘制黄色调试球，显示集结点
+	DrawDebugSphere(GetWorld(), RallyPointLocation + FVector(0.f, 0.f, 40.f), 40.f, 16, FColor::Yellow, false, 3.f, 0,
+	                3.f);
+
+	return true;
+}
+
+void ARTSFoundation::SendUnitToRallyPoint(ARTSUnit* Unit, ARTSPlayerState* RequestingPlayer)
+{
+	// 只允许权威端下达集结指令
+	if (GetNetMode() == NM_Client || !HasAuthority())
+	{
+		return;
+	}
+
+	// 没有设置集结点
+	if (!bHasRallyPoint)
+	{
+		return;
+	}
+
+	// 检查单位和玩家
+	if (!IsValid(Unit) || !IsValid(RequestingPlayer))
+	{
+		return;
+	}
+
+	// 防止执行其他玩家设置的集结命令
+	if (RallyPointPlayer.Get() != RequestingPlayer)
+	{
+		return;
+	}
+
+	// 检查基地归属
+	const URTSOwnershipComponent* FoundationOwnership = FindComponentByClass<URTSOwnershipComponent>();
+
+	if (!FoundationOwnership || !FoundationOwnership->IsOwnedByPlayer(RequestingPlayer))
+	{
+		return;
+	}
+
+	// 检查士兵归属
+	const URTSOwnershipComponent* UnitOwnership = Unit->FindComponentByClass<URTSOwnershipComponent>();
+
+	if (!UnitOwnership || !UnitOwnership->IsOwnedByPlayer(RequestingPlayer))
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Display,
+	       TEXT("RTS Rally Command: "
+	            "Unit=%s, Location=%s"),
+	       *Unit->GetName(), *RallyPointLocation.ToString());
+
+	// 复用现有单位移动接口
+	Unit->MoveToLocationCommand(RallyPointLocation);
 }
