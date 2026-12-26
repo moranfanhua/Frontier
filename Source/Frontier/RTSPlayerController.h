@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RTSUnitDefinition.h"
 #include "GameFramework/PlayerController.h"
 #include "RTSPlayerController.generated.h"
 
@@ -78,12 +79,20 @@ private:
 
 	// ==================== 单位生产指令 ====================
 
+	// 训练工人输入动作
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
+	TObjectPtr<UInputAction> TrainWorkerAction;
+
+	// 训练侦察兵输入动作
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
+	TObjectPtr<UInputAction> TrainScoutAction;
+
 	// 训练士兵输入动作
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
 	TObjectPtr<UInputAction> TrainSoldierAction;
 
-	// 处理训练士兵指令
-	void OnTrainSoldier();
+	// 统一处理训练指令
+	void OnTrainUnit(ERTSUnitType UnitType);
 
 	// 鼠标左键是否处于按下状态
 	bool bIsSelecting = false;

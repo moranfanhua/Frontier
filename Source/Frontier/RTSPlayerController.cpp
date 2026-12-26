@@ -93,16 +93,24 @@ void ARTSPlayerController::SetupInputComponent()
 		UE_LOG(LogTemp, Warning, TEXT("RTS MoveCommandAction missing!"));
 	}
 
-	// 绑定训练士兵快捷键
-	if (TrainSoldierAction)
+	// 创建统一的训练输入绑定逻辑
+	auto BindTraining = [this, EnhancedInput](UInputAction* Action, ERTSUnitType Type)
 	{
-		EnhancedInput->BindAction(TrainSoldierAction, ETriggerEvent::Started, this,
-		                          &ARTSPlayerController::OnTrainSoldier);
-	}
-	else
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS TrainSoldierAction missing!"));
-	}
+		if (!Action)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("RTS Train: Missing action for %s"), *UEnum::GetValueAsString(Type));
+			return;
+		}
+
+		EnhancedInput->BindAction(Action, ETriggerEvent::Started, this, &ARTSPlayerController::OnTrainUnit, Type);
+	};
+
+	// 绑定三个兵种的训练快捷键
+	BindTraining(TrainWorkerAction.Get(), ERTSUnitType::Worker);
+
+	BindTraining(TrainScoutAction.Get(), ERTSUnitType::Scout);
+
+	BindTraining(TrainSoldierAction.Get(), ERTSUnitType::Soldier);
 }
 
 void ARTSPlayerController::OnLeftClick()
@@ -674,7 +682,7 @@ void ARTSPlayerController::OnRep_PlayerState()
 	}
 }
 
-void ARTSPlayerController::OnTrainSoldier()
+void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 {
 	// 清理失效或已经失去控制权的选择
 	CleanupInvalidUnits();
@@ -690,7 +698,7 @@ void ARTSPlayerController::OnTrainSoldier()
 		return;
 	}
 
-	// 检查当前玩家是否拥有这个基地
+	// 检查当前玩家是否拥有该基地
 	if (!CanControlActor(Foundation))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Permission denied"));
@@ -708,6 +716,6 @@ void ARTSPlayerController::OnTrainSoldier()
 		return;
 	}
 
-	// 向基地发送训练请求
-	Foundation->TryTrainSoldier(RequestingPlayer);
+	// 向基地发送指定兵种的训练请求
+	Foundation->TryTrainUnit(RequestingPlayer, UnitType);
 }

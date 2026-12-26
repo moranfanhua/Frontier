@@ -192,7 +192,7 @@ void ARTSFoundation::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-bool ARTSFoundation::TryTrainSoldier(ARTSPlayerState* RequestingPlayer)
+bool ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitType UnitType)
 {
 	if (GetNetMode() == NM_Client || !HasAuthority() || bUpdatingQueue || IsActorBeingDestroyed() ||
 	    !IsValid(RequestingPlayer))
@@ -218,13 +218,14 @@ bool ARTSFoundation::TryTrainSoldier(ARTSPlayerState* RequestingPlayer)
 		UE_LOG(LogTemp, Display, TEXT("RTS Queue: Full"));
 		return false;
 	}
-	// 获取士兵数据资产
-	URTSUnitDefinition* Definition = SoldierDefinition.Get();
+
+	// 根据请求的兵种查找数据资产
+	URTSUnitDefinition* Definition = TrainableUnits.FindRef(UnitType).Get();
 
 	// 检查兵种配置
-	if (!IsValid(Definition) || Definition->UnitType != ERTSUnitType::Soldier || !Definition->IsConfigured())
+	if (!IsValid(Definition) || Definition->UnitType != UnitType || !Definition->IsConfigured())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Queue: Invalid SoldierDefinition"));
+		UE_LOG(LogTemp, Warning, TEXT("RTS Queue: Invalid definition for %s"), *UEnum::GetValueAsString(UnitType));
 
 		return false;
 	}
@@ -276,8 +277,9 @@ bool ARTSFoundation::TryTrainSoldier(ARTSPlayerState* RequestingPlayer)
 	}
 
 	TrainingQueue.Add(Order);
-	UE_LOG(LogTemp, Display, TEXT("RTS Queue Added: Foundation=%s Id=%s Count=%d"), *GetName(),
-	       *Order.OrderId.ToString(), TrainingQueue.Num());
+
+	UE_LOG(LogTemp, Display, TEXT("RTS Queue Added: Foundation=%s Id=%s Asset=%s Cost=%d Count=%d"), *GetName(),
+	       *Order.OrderId.ToString(), *GetNameSafe(Order.Definition.Get()), Order.PaidCost, TrainingQueue.Num());
 
 	// 只有空队列刚加入第一单时才启动计时
 	if (TrainingQueue.Num() == 1)
@@ -297,12 +299,12 @@ void ARTSFoundation::StartFrontOrder()
 
 	const FRTSTrainingOrder& Front = TrainingQueue[0];
 	ProductionState = ERTSProductionState::Training;
-	GetWorldTimerManager().SetTimer(TrainingTimerHandle, this, &ARTSFoundation::FinishTrainSoldier, Front.Duration,
+	GetWorldTimerManager().SetTimer(TrainingTimerHandle, this, &ARTSFoundation::FinishFrontOrder, Front.Duration,
 	                                false);
 	UE_LOG(LogTemp, Display, TEXT("RTS Queue Started: Id=%s Duration=%.1f"), *Front.OrderId.ToString(), Front.Duration);
 }
 
-void ARTSFoundation::FinishTrainSoldier()
+void ARTSFoundation::FinishFrontOrder()
 {
 	if (GetNetMode() == NM_Client || !HasAuthority() || TrainingQueue.IsEmpty())
 	{
@@ -321,7 +323,7 @@ void ARTSFoundation::FinishTrainSoldier()
 	}
 
 	bool bNoSpace = false;
-	const bool bDelivered = TrySpawnTrainedSoldier(Front, bNoSpace);
+	const bool bDelivered = TrySpawnTrainedUnit(Front, bNoSpace);
 	if (!IsValid(this) || TrainingQueue.IsEmpty() || TrainingQueue[0].OrderId != Front.OrderId)
 	{
 		return;
@@ -335,7 +337,7 @@ void ARTSFoundation::FinishTrainSoldier()
 		}
 		ProductionState = ERTSProductionState::WaitingForSpace;
 		// 只重试交付，不再扣费、占人口或重新训练
-		GetWorldTimerManager().SetTimer(TrainingTimerHandle, this, &ARTSFoundation::FinishTrainSoldier, 1.f, false);
+		GetWorldTimerManager().SetTimer(TrainingTimerHandle, this, &ARTSFoundation::FinishFrontOrder, 1.f, false);
 		return;
 	}
 
@@ -377,7 +379,7 @@ void ARTSFoundation::ClearTrainingQueue(bool bRefund)
 	}
 }
 
-bool ARTSFoundation::TrySpawnTrainedSoldier(const FRTSTrainingOrder& Order, bool& bOutNoSpace)
+bool ARTSFoundation::TrySpawnTrainedUnit(const FRTSTrainingOrder& Order, bool& bOutNoSpace)
 {
 	bOutNoSpace = false;
 	if (GetNetMode() == NM_Client || !HasAuthority())
@@ -400,7 +402,7 @@ bool ARTSFoundation::TrySpawnTrainedSoldier(const FRTSTrainingOrder& Order, bool
 		return false;
 	}
 
-	ARTSUnit* NewUnit = SpawnSoldierNearExit(Order.UnitClass, bOutNoSpace);
+	ARTSUnit* NewUnit = SpawnUnitNearExit(Order.UnitClass, bOutNoSpace);
 	if (!IsValid(NewUnit))
 	{
 		return false;
@@ -471,7 +473,7 @@ bool ARTSFoundation::TrySpawnTrainedSoldier(const FRTSTrainingOrder& Order, bool
 	return true;
 }
 
-ARTSUnit* ARTSFoundation::SpawnSoldierNearExit(TSubclassOf<ARTSUnit> UnitClass, bool& bOutNoSpace)
+ARTSUnit* ARTSFoundation::SpawnUnitNearExit(TSubclassOf<ARTSUnit> UnitClass, bool& bOutNoSpace)
 {
 	bOutNoSpace = false;
 	UWorld* World = GetWorld();

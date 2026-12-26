@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "RTSSelectable.h"
 #include "TimerManager.h"
+#include "RTSUnitDefinition.h"
 #include "RTSFoundation.generated.h"
 
 class USceneComponent;
@@ -12,7 +13,6 @@ class UArrowComponent;
 class ARTSPlayerState;
 class ARTSUnit;
 class UInstancedStaticMeshComponent;
-class URTSUnitDefinition;
 
 UENUM()
 enum class ERTSProductionState : uint8
@@ -70,8 +70,8 @@ public:
 	// 实现可选择接口
 	virtual void SetRTSSelected(bool bSelected) override;
 
-	// 尝试训练一名士兵
-	bool TryTrainSoldier(ARTSPlayerState* RequestingPlayer);
+	// 尝试训练指定单位
+	bool TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitType UnitType);
 
 	// 尝试设置基地集结点
 	bool TrySetRallyPoint(ARTSPlayerState* RequestingPlayer, const FVector& TargetLocation);
@@ -115,9 +115,9 @@ private:
 
 	// ==================== 士兵生产系统 ====================
 
-	// 士兵数据资产
+	// 本基地可训练的兵种
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production")
-	TObjectPtr<URTSUnitDefinition> SoldierDefinition;
+	TMap<ERTSUnitType, TObjectPtr<URTSUnitDefinition>> TrainableUnits;
 
 	// 队首也占一个位置
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production", meta = (ClampMin = "1"))
@@ -134,11 +134,11 @@ private:
 	bool bUpdatingQueue = false;
 
 	void StartFrontOrder();
-	void FinishTrainSoldier();
+	void FinishFrontOrder();
 	void ClearTrainingQueue(bool bRefund);
 
-	bool TrySpawnTrainedSoldier(const FRTSTrainingOrder& Order, bool& bOutNoSpace);
-	ARTSUnit* SpawnSoldierNearExit(TSubclassOf<ARTSUnit> UnitClass, bool& bOutNoSpace);
+	bool TrySpawnTrainedUnit(const FRTSTrainingOrder& Order, bool& bOutNoSpace);
+	ARTSUnit* SpawnUnitNearExit(TSubclassOf<ARTSUnit> UnitClass, bool& bOutNoSpace);
 
 	// ==================== 基地集结点系统 ====================
 
