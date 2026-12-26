@@ -20,9 +20,6 @@ public:
 	// 刷新基地生产摘要
 	void RefreshSummary(const ARTSFoundation* Foundation);
 
-	// 更新管理按钮的文字
-	void SetExpanded(bool bExpanded);
-
 protected:
 	virtual void NativeOnInitialized() override;
 

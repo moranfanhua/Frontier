@@ -9,6 +9,9 @@ void URTSSelectionWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
+	// 设置管理按钮文字
+	ManageLabel->SetText(NSLOCTEXT("RTS", "ManageFoundation", "管理基地"));
+
 	// 绑定管理按钮
 	ManageButton->OnClicked.AddUniqueDynamic(this, &URTSSelectionWidget::HandleManageClicked);
 }
@@ -17,13 +20,6 @@ void URTSSelectionWidget::HandleManageClicked()
 {
 	// 通知玩家控制器
 	OnManageRequested.ExecuteIfBound();
-}
-
-void URTSSelectionWidget::SetExpanded(bool bExpanded)
-{
-	// 根据当前展开状态修改按钮文字
-	ManageLabel->SetText(bExpanded ? NSLOCTEXT("RTS", "HideTraining", "收起训练页")
-	                               : NSLOCTEXT("RTS", "ManageFoundation", "管理基地"));
 }
 
 void URTSSelectionWidget::RefreshSummary(const ARTSFoundation* Foundation)

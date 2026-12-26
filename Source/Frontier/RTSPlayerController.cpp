@@ -5,6 +5,7 @@
 #include "RTSPlayerState.h"
 #include "RTSResourceWidget.h"
 #include "RTSFoundation.h"
+#include "RTSFoundationWidget.h"
 #include "RTSTrainingWidget.h"
 #include "RTSSelectionWidget.h"
 
@@ -745,10 +746,10 @@ void ARTSPlayerController::RefreshSelectionPanel()
 		return;
 	}
 
-	// 选择发生变化时，先收起训练页
-	if (IsValid(TrainingWidget))
+	// 选择发生变化时，先收起管理窗口
+	if (IsValid(FoundationWidget))
 	{
-		TrainingWidget->SetVisibility(ESlateVisibility::Collapsed);
+		FoundationWidget->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
 	// 获取当前选中的基地
@@ -788,7 +789,7 @@ void ARTSPlayerController::RefreshSelectionPanel()
 		}
 
 		// 绑定管理基地按钮
-		SelectionWidget->OnManageRequested.BindUObject(this, &ARTSPlayerController::ToggleTrainingPage);
+		SelectionWidget->OnManageRequested.BindUObject(this, &ARTSPlayerController::OpenFoundationWindow);
 	}
 
 	// 防止重复监听生产事件
@@ -800,15 +801,13 @@ void ARTSPlayerController::RefreshSelectionPanel()
 	// 初始化生产摘要
 	RefreshProductionSummary();
 
-	// 默认处于收起状态
-	SelectionWidget->SetExpanded(false);
-
 	// 显示快捷面板
 	SelectionWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 }
 
 void ARTSPlayerController::RefreshProductionSummary()
 {
+	// 获取当前选中的基地
 	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
 
 	// 基地已经失效或失去控制权
@@ -819,68 +818,87 @@ void ARTSPlayerController::RefreshProductionSummary()
 		return;
 	}
 
-	// 刷新快捷面板文字
+	// 刷新战场快捷面板
 	if (IsValid(SelectionWidget))
 	{
 		SelectionWidget->RefreshSummary(Foundation);
 	}
+
+	// 管理窗口打开时，同步刷新生产摘要
+	if (IsValid(FoundationWidget) && FoundationWidget->IsVisible())
+	{
+		FoundationWidget->RefreshSummary(Foundation);
+	}
 }
 
-void ARTSPlayerController::ToggleTrainingPage()
+void ARTSPlayerController::OpenFoundationWindow()
 {
+	// 只允许本地玩家打开 UI
+	if (!IsLocalController())
+	{
+		return;
+	}
+
 	// 清理失效选择
 	CleanupInvalidUnits();
 
+	// 获取当前选中的基地
 	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
 
+	// 检查基地归属和快捷面板
 	if (!CanControlActor(Foundation) || !IsValid(SelectionWidget))
 	{
 		return;
 	}
 
-	// 如果已经打开，则收起
-	if (IsValid(TrainingWidget) && TrainingWidget->IsVisible())
+	// 第一次打开时创建管理窗口
+	if (!IsValid(FoundationWidget))
 	{
-		TrainingWidget->SetVisibility(ESlateVisibility::Collapsed);
-
-		SelectionWidget->SetExpanded(false);
-
-		return;
-	}
-
-	// 第一次打开时创建训练页
-	if (!IsValid(TrainingWidget))
-	{
-		if (!TrainingWidgetClass)
+		// 检查蓝图类是否已经配置
+		if (!FoundationWidgetClass)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("RTS TrainingWidgetClass missing"));
+			UE_LOG(LogTemp, Warning, TEXT("RTS FoundationWidgetClass missing"));
 
 			return;
 		}
 
-		TrainingWidget = CreateWidget<URTSTrainingWidget>(this, TrainingWidgetClass);
+		// 创建基地管理窗口
+		FoundationWidget = CreateWidget<URTSFoundationWidget>(this, FoundationWidgetClass);
 
-		if (!TrainingWidget || !TrainingWidget->AddToPlayerScreen(10))
+		// 添加到当前玩家的屏幕
+		if (!FoundationWidget || !FoundationWidget->AddToPlayerScreen(10))
 		{
-			TrainingWidget = nullptr;
+			FoundationWidget = nullptr;
 
-			UE_LOG(LogTemp, Warning, TEXT("RTS Training widget creation failed"));
+			UE_LOG(LogTemp, Warning, TEXT("RTS Foundation window creation failed"));
 
 			return;
 		}
 
-		// 继续复用原有训练逻辑
-		TrainingWidget->OnTrainRequested.BindUObject(this, &ARTSPlayerController::OnTrainUnit);
+		// 绑定关闭请求
+		FoundationWidget->OnCloseRequested.BindUObject(this, &ARTSPlayerController::CloseFoundationWindow);
+
+		// 绑定训练请求
+		FoundationWidget->OnTrainRequested.BindUObject(this, &ARTSPlayerController::OnTrainUnit);
 	}
 
-	// 刷新训练按钮数据
-	TrainingWidget->RefreshOptions(Foundation);
+	// 初始化当前基地的数据
+	FoundationWidget->ShowFoundation(Foundation);
 
-	// 显示训练页
-	TrainingWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	// 隐藏右下角快捷面板
+	SelectionWidget->SetVisibility(ESlateVisibility::Collapsed);
 
-	// 更新快捷面板按钮文字
-	SelectionWidget->SetExpanded(true);
+	// 显示基地管理窗口
+	FoundationWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+}
+
+void ARTSPlayerController::CloseFoundationWindow()
+{
+	// 检查当前选择是否仍然有效
+	CleanupInvalidUnits();
+
+	// 隐藏管理窗口，并恢复快捷面板
+	RefreshSelectionPanel();
 }
 
 void ARTSPlayerController::OnSelectedFoundationEnded(AActor* Actor, EEndPlayReason::Type Reason)

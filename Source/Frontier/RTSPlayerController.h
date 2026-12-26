@@ -9,7 +9,7 @@ class UInputMappingContext;
 class UInputAction;
 class ARTSUnit;
 class URTSResourceWidget;
-class URTSTrainingWidget;
+class URTSFoundationWidget;
 class URTSSelectionWidget;
 
 UCLASS()
@@ -43,13 +43,13 @@ private:
 	// 创建资源界面
 	void CreateResourceWidget();
 
-	// 训练界面蓝图类
+	// 基地管理窗口蓝图类
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|UI")
-	TSubclassOf<URTSTrainingWidget> TrainingWidgetClass;
+	TSubclassOf<URTSFoundationWidget> FoundationWidgetClass;
 
-	// 运行时创建的训练界面实例
+	// 运行时创建的基地管理窗口实例
 	UPROPERTY(Transient)
-	TObjectPtr<URTSTrainingWidget> TrainingWidget;
+	TObjectPtr<URTSFoundationWidget> FoundationWidget;
 
 	// ==================== 战场快捷面板 ====================
 
@@ -67,8 +67,11 @@ private:
 	// 生产状态变化时刷新摘要
 	void RefreshProductionSummary();
 
-	// 打开或收起训练页面
-	void ToggleTrainingPage();
+	// 打开基地管理窗口
+	void OpenFoundationWindow();
+
+	// 关闭基地管理窗口
+	void CloseFoundationWindow();
 
 	// 当前选中的基地退出游戏时触发
 	UFUNCTION()

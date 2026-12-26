@@ -1,0 +1,76 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RTSTrainingWidget.h"
+#include "RTSFoundationWidget.generated.h"
+
+class ARTSFoundation;
+class UButton;
+class UTextBlock;
+class UWidgetSwitcher;
+
+UCLASS(Abstract)
+class FRONTIER_API URTSFoundationWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	// 请求关闭基地管理窗口
+	FSimpleDelegate OnCloseRequested;
+
+	// 向玩家控制器转发训练请求
+	FRTSTrainRequested OnTrainRequested;
+
+	// 打开指定基地的管理界面
+	void ShowFoundation(const ARTSFoundation* Foundation);
+
+	// 刷新生产摘要
+	void RefreshSummary(const ARTSFoundation* Foundation);
+
+protected:
+	// 控件初始化
+	virtual void NativeOnInitialized() override;
+
+	// 处理管理窗口内部的鼠标事件
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
+
+private:
+	// ==================== 顶部区域 ====================
+
+	// 关闭窗口按钮
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> CloseButton;
+
+	// ==================== 左侧导航栏 ====================
+
+	// 单位训练分页按钮
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> TrainingTabButton;
+
+	// ==================== 中间功能区 ====================
+
+	// 页面切换容器
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UWidgetSwitcher> PageSwitcher;
+
+	// 已有的训练页面
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<URTSTrainingWidget> TrainingPage;
+
+	// ==================== 右侧生产信息 ====================
+
+	// 当前生产摘要
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> QueueSummaryText;
+
+	// ==================== 按钮回调 ====================
+
+	UFUNCTION()
+	void HandleClose();
+
+	UFUNCTION()
+	void ShowTrainingPage();
+
+	// 转发子页面的训练请求
+	void ForwardTrainRequest(ERTSUnitType UnitType);
+};
