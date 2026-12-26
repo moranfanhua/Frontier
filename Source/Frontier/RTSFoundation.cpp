@@ -13,7 +13,7 @@
 #include "CollisionShape.h"
 #include "CollisionQueryParams.h"
 #include "Engine/HitResult.h"
-#include "DrawDebugHelpers.h"
+#include "Components/InstancedStaticMeshComponent.h"
 
 ARTSFoundation::ARTSFoundation()
 {
@@ -75,6 +75,32 @@ ARTSFoundation::ARTSFoundation()
 
 	// 默认隐藏
 	SelectionRing->SetHiddenInGame(true);
+
+	// ==================== 集结点可视化 ====================
+
+	// 创建实例化静态网格体组件
+	RallyVisual = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("RallyVisual"));
+
+	// 挂接到基地根组件
+	RallyVisual->SetupAttachment(SceneRoot);
+
+	// 允许运行时更新实例
+	RallyVisual->SetMobility(EComponentMobility::Movable);
+
+	// 禁止碰撞
+	RallyVisual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	// 不生成重叠事件
+	RallyVisual->SetGenerateOverlapEvents(false);
+
+	// 不影响导航网格
+	RallyVisual->SetCanEverAffectNavigation(false);
+
+	// 不投射阴影
+	RallyVisual->SetCastShadow(false);
+
+	// 默认隐藏
+	RallyVisual->SetHiddenInGame(true);
 }
 
 void ARTSFoundation::BeginPlay()
@@ -113,10 +139,17 @@ FVector ARTSFoundation::GetUnitSpawnLocation() const
 
 void ARTSFoundation::SetRTSSelected(bool bSelected)
 {
+	// 保存基地选中状态
+	bIsRTSSelected = bSelected;
+
+	// 更新选择圆环
 	if (SelectionRing)
 	{
 		SelectionRing->SetHiddenInGame(!bSelected);
 	}
+
+	// 更新集结点显示
+	RefreshRallyVisual();
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Foundation Selected: %s"), bSelected ? TEXT("True") : TEXT("False"));
 }
@@ -750,9 +783,8 @@ bool ARTSFoundation::TrySetRallyPoint(ARTSPlayerState* RequestingPlayer, const F
 	            "Foundation=%s, Player=%s, Location=%s"),
 	       *GetName(), *RequestingPlayer->GetName(), *RallyPointLocation.ToString());
 
-	// 临时绘制黄色调试球，显示集结点
-	DrawDebugSphere(GetWorld(), RallyPointLocation + FVector(0.f, 0.f, 40.f), 40.f, 16, FColor::Yellow, false, 3.f, 0,
-	                3.f);
+	// 更新集结点可视化
+	RefreshRallyVisual();
 
 	return true;
 }
@@ -806,4 +838,136 @@ void ARTSFoundation::SendUnitToRallyPoint(ARTSUnit* Unit, ARTSPlayerState* Reque
 
 	// 复用现有单位移动接口
 	Unit->MoveToLocationCommand(RallyPointLocation);
+}
+
+void ARTSFoundation::RefreshRallyVisual()
+{
+	// 检查组件是否有效
+	if (!IsValid(RallyVisual))
+	{
+		return;
+	}
+
+	// 清除上一次生成的所有实例
+	RallyVisual->ClearInstances();
+
+	// 默认隐藏
+	RallyVisual->SetHiddenInGame(true);
+
+	// 未选中基地或者没有集结点
+	if (!bIsRTSSelected || !bHasRallyPoint)
+	{
+		return;
+	}
+
+	// 确认集结点设置者仍然拥有基地
+	const URTSOwnershipComponent* Ownership = FindComponentByClass<URTSOwnershipComponent>();
+
+	if (!Ownership || !Ownership->IsOwnedByPlayer(RallyPointPlayer.Get()))
+	{
+		return;
+	}
+
+	// 检查蓝图中是否配置了静态网格体
+	if (!RallyVisual->GetStaticMesh())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Rally Visual: Static mesh missing"));
+
+		return;
+	}
+
+	// 保存所有实例的变换信息
+	TArray<FTransform> Instances;
+
+	// ==================== 计算起点和终点 ====================
+
+	// 出生点作为虚线起点
+	FVector StartLocation = GetUnitSpawnLocation();
+
+	// 集结点作为虚线终点
+	FVector EndLocation = RallyPointLocation;
+
+	// 当前测试地图为平地
+	// 让标记略高于地面，避免闪烁
+	const double VisualHeight = GetActorLocation().Z + 6.0;
+
+	StartLocation.Z = VisualHeight;
+	EndLocation.Z = VisualHeight;
+
+	// ==================== 创建旗杆 ====================
+
+	const FVector PoleLocation = EndLocation + FVector(0.f, 0.f, 90.f);
+
+	const FVector PoleScale(0.08f, 0.08f, 1.8f);
+
+	Instances.Emplace(FRotator::ZeroRotator, PoleLocation, PoleScale);
+
+	// ==================== 创建旗面 ====================
+
+	const FVector FlagLocation = EndLocation + FVector(0.f, 50.f, 145.f);
+
+	const FVector FlagScale(0.06f, 1.f, 0.65f);
+
+	Instances.Emplace(FRotator::ZeroRotator, FlagLocation, FlagScale);
+
+	// ==================== 创建旗帜底座 ====================
+
+	const FVector BaseScale(0.45f, 0.45f, 0.06f);
+
+	Instances.Emplace(FRotator(0.f, 45.f, 0.f), EndLocation, BaseScale);
+
+	// ==================== 创建集结虚线 ====================
+
+	// 起点指向终点的向量
+	const FVector Delta = EndLocation - StartLocation;
+
+	// 两点之间的距离
+	const double Distance = Delta.Size();
+
+	// 距离太近时仅显示旗帜
+	if (Distance > 30.0)
+	{
+		// 计算单位方向向量
+		const FVector Direction = Delta.GetSafeNormal();
+
+		// 计算虚线的旋转方向
+		const FRotator DashRotation = Direction.Rotation();
+
+		// 每段虚线的目标间距
+		constexpr double DashSpacing = 85.0;
+
+		// 计算虚线数量，限制最大实例数
+		const int32 DashCount = FMath::Clamp(FMath::RoundToInt(Distance / DashSpacing), 1, 128);
+
+		// 根据实际距离重新分配间距
+		const double ActualSpacing = Distance / DashCount;
+
+		// 每段虚线占间距的 55%
+		const double DashLength = ActualSpacing * 0.55;
+
+		// 生成所有虚线实例
+		for (int32 Index = 0; Index < DashCount; ++Index)
+		{
+			// 当前虚线中心距离起点的距离
+			const double Offset = (Index + 0.5) * ActualSpacing;
+
+			// 当前虚线世界位置
+			const FVector DashLocation = StartLocation + Direction * Offset;
+
+			// Cube 默认边长为 100 cm
+			const FVector DashScale(DashLength / 100.0, 0.09f, 0.035f);
+
+			Instances.Emplace(DashRotation, DashLocation, DashScale);
+		}
+	}
+
+	// ==================== 批量创建实例 ====================
+
+	RallyVisual->AddInstances(Instances,
+	                          false,  // 不需要返回实例索引
+	                          true,   // 使用世界坐标
+	                          false); // 不更新导航
+
+	// 显示集结点
+	RallyVisual->SetHiddenInGame(false);
 }

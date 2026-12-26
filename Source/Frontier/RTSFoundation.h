@@ -11,6 +11,7 @@ class UStaticMeshComponent;
 class UArrowComponent;
 class ARTSPlayerState;
 class ARTSUnit;
+class UInstancedStaticMeshComponent;
 
 UCLASS()
 class FRONTIER_API ARTSFoundation : public AActor, public IRTSSelectable
@@ -126,4 +127,16 @@ private:
 
 	// 向新生成的士兵下达集结命令
 	void SendUnitToRallyPoint(ARTSUnit* Unit, ARTSPlayerState* RequestingPlayer);
+
+	// ==================== 集结点可视化 ====================
+
+	// 集结点可视化组件
+	UPROPERTY(VisibleAnywhere, Category = "RTS|RallyPoint")
+	TObjectPtr<UInstancedStaticMeshComponent> RallyVisual;
+
+	// 当前基地是否被选中
+	bool bIsRTSSelected = false;
+
+	// 刷新集结点可视化
+	void RefreshRallyVisual();
 };
