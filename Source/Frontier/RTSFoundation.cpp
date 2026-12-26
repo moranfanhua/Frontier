@@ -2,6 +2,7 @@
 #include "RTSOwnershipComponent.h"
 #include "RTSPlayerState.h"
 #include "RTSUnit.h"
+#include "RTSUnitDefinition.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -217,23 +218,39 @@ bool ARTSFoundation::TryTrainSoldier(ARTSPlayerState* RequestingPlayer)
 		UE_LOG(LogTemp, Display, TEXT("RTS Queue: Full"));
 		return false;
 	}
-	if (!SoldierClass || SoldierCost <= 0 || !FMath::IsFinite(SoldierTrainingTime) || SoldierTrainingTime <= 0.f)
+	// 获取士兵数据资产
+	URTSUnitDefinition* Definition = SoldierDefinition.Get();
+
+	// 检查兵种配置
+	if (!IsValid(Definition) || Definition->UnitType != ERTSUnitType::Soldier || !Definition->IsConfigured())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Queue: Invalid production settings"));
-		return false;
-	}
-	if (!RequestingPlayer->CanAfford(SoldierCost))
-	{
-		UE_LOG(LogTemp, Display, TEXT("RTS Queue: Not enough resources"));
+		UE_LOG(LogTemp, Warning, TEXT("RTS Queue: Invalid SoldierDefinition"));
+
 		return false;
 	}
 
+	// 检查资源是否充足
+	if (!RequestingPlayer->CanAfford(Definition->TrainingCost))
+	{
+		UE_LOG(LogTemp, Display, TEXT("RTS Queue: Not enough resources"));
+
+		return false;
+	}
+
+	// 创建生产订单
 	FRTSTrainingOrder Order;
+
 	Order.OrderId = FGuid::NewGuid();
 	Order.Payer = RequestingPlayer;
-	Order.UnitClass = SoldierClass;
-	Order.Duration = SoldierTrainingTime;
-	Order.PaidCost = SoldierCost;
+
+	// 保存兵种配置
+	Order.Definition = Definition;
+
+	// 保存下单时的数据快照
+	Order.UnitClass = Definition->UnitClass;
+	Order.Duration = Definition->TrainingTime;
+	Order.PaidCost = Definition->TrainingCost;
+	Order.ReservedPopulation = Definition->PopulationCost;
 
 	if (!RequestingPlayer->TryReservePopulation(this, Order.OrderId))
 	{
@@ -386,6 +403,14 @@ bool ARTSFoundation::TrySpawnTrainedSoldier(const FRTSTrainingOrder& Order, bool
 	ARTSUnit* NewUnit = SpawnSoldierNearExit(Order.UnitClass, bOutNoSpace);
 	if (!IsValid(NewUnit))
 	{
+		return false;
+	}
+
+	// 应用兵种数据资产
+	if (!NewUnit->ApplyUnitDefinition(Order.Definition.Get()))
+	{
+		NewUnit->Destroy();
+
 		return false;
 	}
 

@@ -12,6 +12,7 @@ class UArrowComponent;
 class ARTSPlayerState;
 class ARTSUnit;
 class UInstancedStaticMeshComponent;
+class URTSUnitDefinition;
 
 UENUM()
 enum class ERTSProductionState : uint8
@@ -26,21 +27,31 @@ struct FRTSTrainingOrder
 {
 	GENERATED_BODY()
 
+	// 订单唯一编号
 	UPROPERTY(VisibleAnywhere)
 	FGuid OrderId;
 
+	// 付款玩家
 	UPROPERTY(VisibleAnywhere)
 	TWeakObjectPtr<ARTSPlayerState> Payer;
 
+	// 兵种数据资产
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<URTSUnitDefinition> Definition;
+
+	// 生成的单位蓝图类
 	UPROPERTY(VisibleAnywhere)
 	TSubclassOf<ARTSUnit> UnitClass;
 
+	// 实际支付费用
 	UPROPERTY(VisibleAnywhere)
 	int32 PaidCost = 0;
 
+	// 训练持续时间
 	UPROPERTY(VisibleAnywhere)
 	float Duration = 0.f;
 
+	// 预留人口数量
 	UPROPERTY(VisibleAnywhere)
 	int32 ReservedPopulation = 1;
 };
@@ -104,17 +115,9 @@ private:
 
 	// ==================== 士兵生产系统 ====================
 
-	// 士兵蓝图类
+	// 士兵数据资产
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production")
-	TSubclassOf<ARTSUnit> SoldierClass;
-
-	// 士兵训练所需资源
-	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production", meta = (ClampMin = "1"))
-	int32 SoldierCost = 35;
-
-	// 士兵训练时间（秒）
-	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production", meta = (ClampMin = "0.1"))
-	float SoldierTrainingTime = 12.f;
+	TObjectPtr<URTSUnitDefinition> SoldierDefinition;
 
 	// 队首也占一个位置
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production", meta = (ClampMin = "1"))

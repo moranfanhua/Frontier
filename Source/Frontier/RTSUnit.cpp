@@ -1,10 +1,10 @@
 #include "RTSUnit.h"
+#include "RTSUnitDefinition.h"
+
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
-
 #include "Components/StaticMeshComponent.h"
-
 #include "Navigation/PathFollowingComponent.h"
 #include "NavFilters/NavigationQueryFilter.h"
 
@@ -35,8 +35,7 @@ ARTSUnit::ARTSUnit()
 	GetCharacterMovement()->bOrientRotationToMovement = true;
 
 	// 设置旋转速度
-	GetCharacterMovement()->RotationRate =
-		FRotator(0.f, 540.f, 0.f);
+	GetCharacterMovement()->RotationRate = FRotator(0.f, 540.f, 0.f);
 
 	// 开启 RVO 动态避让
 	GetCharacterMovement()->bUseRVOAvoidance = true;
@@ -48,23 +47,19 @@ ARTSUnit::ARTSUnit()
 	GetCharacterMovement()->AvoidanceWeight = 0.5f;
 
 	// 创建选中圆环组件
-	SelectionRing = CreateDefaultSubobject<UStaticMeshComponent>(
-		TEXT("SelectionRing"));
+	SelectionRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SelectionRing"));
 
 	// 挂接到胶囊体
 	SelectionRing->SetupAttachment(GetCapsuleComponent());
 
 	// 设置在单位脚下
-	SelectionRing->SetRelativeLocation(
-		FVector(0.f, 0.f, -85.f));
+	SelectionRing->SetRelativeLocation(FVector(0.f, 0.f, -85.f));
 
 	// 设置圆环大小
-	SelectionRing->SetRelativeScale3D(
-		FVector(1.3f, 1.3f, 1.f));
+	SelectionRing->SetRelativeScale3D(FVector(1.3f, 1.3f, 1.f));
 
 	// 禁用碰撞
-	SelectionRing->SetCollisionEnabled(
-		ECollisionEnabled::NoCollision);
+	SelectionRing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	// 不影响导航网格
 	SelectionRing->SetCanEverAffectNavigation(false);
@@ -76,28 +71,45 @@ ARTSUnit::ARTSUnit()
 	SelectionRing->SetHiddenInGame(true);
 }
 
+bool ARTSUnit::ApplyUnitDefinition(URTSUnitDefinition* InDefinition)
+{
+	// 检查数据资产是否合法
+	if (!IsValid(InDefinition) || !InDefinition->IsConfigured() || !IsA(InDefinition->UnitClass.Get()))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Definition invalid: Unit=%s"), *GetName());
+		return false;
+	}
+
+	// 保存当前兵种配置
+	UnitDefinition = InDefinition;
+
+	// 应用移动速度
+	GetCharacterMovement()->MaxWalkSpeed = UnitDefinition->MoveSpeed;
+
+	// 输出调试信息
+	UE_LOG(LogTemp, Display, TEXT("RTS Definition: Unit=%s Asset=%s Speed=%.0f"), *GetName(),
+	       *UnitDefinition->GetName(), UnitDefinition->MoveSpeed);
+	return true;
+}
+
 void ARTSUnit::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// 检查 AIController 是否正常接管单位
-	if (AAIController *AIController =
-			Cast<AAIController>(GetController()))
+	// 应用关卡中预先配置的兵种数据
+	if (UnitDefinition)
 	{
-		UE_LOG(
-			LogTemp,
-			Display,
-			TEXT("RTS Unit [%s] controlled by [%s]"),
-			*GetName(),
-			*AIController->GetName());
+		ApplyUnitDefinition(UnitDefinition);
+	}
+
+	// 检查 AIController 是否正常接管单位
+	if (AAIController* AIController = Cast<AAIController>(GetController()))
+	{
+		UE_LOG(LogTemp, Display, TEXT("RTS Unit [%s] controlled by [%s]"), *GetName(), *AIController->GetName());
 	}
 	else
 	{
-		UE_LOG(
-			LogTemp,
-			Warning,
-			TEXT("RTS Unit [%s] has no AIController!"),
-			*GetName());
+		UE_LOG(LogTemp, Warning, TEXT("RTS Unit [%s] has no AIController!"), *GetName());
 	}
 }
 
@@ -109,60 +121,47 @@ void ARTSUnit::SetRTSSelected(bool bSelected)
 	}
 }
 
-void ARTSUnit::MoveToLocationCommand(
-	const FVector &TargetLocation)
+void ARTSUnit::MoveToLocationCommand(const FVector& TargetLocation)
 {
 	// 获取当前单位的 AI 控制器
-	AAIController *AIController =
-		Cast<AAIController>(GetController());
+	AAIController* AIController = Cast<AAIController>(GetController());
 
 	if (!AIController)
 	{
-		UE_LOG(LogTemp, Warning,
-			   TEXT("RTS Move: %s has no AIController"),
-			   *GetName());
+		UE_LOG(LogTemp, Warning, TEXT("RTS Move: %s has no AIController"), *GetName());
 
 		return;
 	}
 
 	// 发起寻路请求
-	const EPathFollowingRequestResult::Type Result =
-		AIController->MoveToLocation(
-			TargetLocation,
-			30.f,	 // 接受半径
-			false,	 // 不额外计入单位碰撞半径
-			true,	 // 使用寻路
-			true,	 // 将目标投影到导航网格
-			false,	 // 不允许侧向移动
-			nullptr, // 使用默认导航过滤器
-			false	 // 不接受不完整路径
-		);
+	const EPathFollowingRequestResult::Type Result = AIController->MoveToLocation(TargetLocation,
+	                                                                              30.f,    // 接受半径
+	                                                                              false,   // 不额外计入单位碰撞半径
+	                                                                              true,    // 使用寻路
+	                                                                              true,    // 将目标投影到导航网格
+	                                                                              false,   // 不允许侧向移动
+	                                                                              nullptr, // 使用默认导航过滤器
+	                                                                              false    // 不接受不完整路径
+	);
 
 	// 检查移动请求结果
 	switch (Result)
 	{
 	case EPathFollowingRequestResult::Failed:
 
-		UE_LOG(LogTemp, Warning,
-			   TEXT("RTS Move Failed: %s"),
-			   *GetName());
+		UE_LOG(LogTemp, Warning, TEXT("RTS Move Failed: %s"), *GetName());
 
 		break;
 
 	case EPathFollowingRequestResult::AlreadyAtGoal:
 
-		UE_LOG(LogTemp, Display,
-			   TEXT("RTS Already At Goal: %s"),
-			   *GetName());
+		UE_LOG(LogTemp, Display, TEXT("RTS Already At Goal: %s"), *GetName());
 
 		break;
 
 	case EPathFollowingRequestResult::RequestSuccessful:
 
-		UE_LOG(LogTemp, Display,
-			   TEXT("RTS Move Requested: %s -> %s"),
-			   *GetName(),
-			   *TargetLocation.ToString());
+		UE_LOG(LogTemp, Display, TEXT("RTS Move Requested: %s -> %s"), *GetName(), *TargetLocation.ToString());
 
 		break;
 	}

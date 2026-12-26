@@ -1,0 +1,67 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "RTSUnitDefinition.generated.h"
+
+class ARTSUnit;
+
+// 兵种类型
+UENUM(BlueprintType)
+enum class ERTSUnitType : uint8
+{
+	Worker,
+	Scout,
+	Soldier
+};
+
+// 兵种数据资产
+UCLASS(BlueprintType)
+class FRONTIER_API URTSUnitDefinition : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	// ==================== 基础信息 ====================
+
+	// 兵种类型
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Identity")
+	ERTSUnitType UnitType = ERTSUnitType::Soldier;
+
+	// 兵种显示名称
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Identity")
+	FText DisplayName;
+
+	// ==================== 生产配置 ====================
+
+	// 单位蓝图类
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Production")
+	TSubclassOf<ARTSUnit> UnitClass;
+
+	// 训练费用
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Production", meta = (ClampMin = "1"))
+	int32 TrainingCost = 35;
+
+	// 训练时间
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Production", meta = (ClampMin = "0.1"))
+	float TrainingTime = 12.f;
+
+	// 人口消耗
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RTS|Production")
+	int32 PopulationCost = 1;
+
+	// ==================== 移动配置 ====================
+
+	// 移动速度
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Movement", meta = (ClampMin = "1"))
+	float MoveSpeed = 400.f;
+
+	// ==================== 外观配置 ====================
+
+	// 预留外观配置，允许为空
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Visual")
+	TSoftObjectPtr<UDataAsset> VisualConfig;
+
+	// 检查兵种配置是否合法
+	bool IsConfigured() const;
+};
