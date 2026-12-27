@@ -32,6 +32,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Identity")
 	FText DisplayName;
 
+	// 兵种职责说明
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Identity")
+	FText RoleDescription;
+
 	// ==================== 生产配置 ====================
 
 	// 单位蓝图类

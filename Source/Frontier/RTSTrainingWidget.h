@@ -9,6 +9,7 @@ class ARTSFoundation;
 class URTSUnitCardWidget;
 class UWrapBox;
 class UTextBlock;
+class UButton;
 
 // 训练请求委托
 DECLARE_DELEGATE_OneParam(FRTSTrainRequested, ERTSUnitType);
@@ -26,6 +27,9 @@ public:
 	void RefreshOptions(const ARTSFoundation* Foundation);
 
 protected:
+	// 控件初始化
+	virtual void NativeOnInitialized() override;
+
 	// 处理训练页面内部的鼠标事件
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
@@ -50,4 +54,39 @@ private:
 
 	// 统一处理所有兵种卡片的点击
 	void HandleCardClicked(ERTSUnitType Type);
+
+	// ==================== 当前选择状态 ====================
+
+	// 当前训练页面对应的基地
+	TWeakObjectPtr<const ARTSFoundation> CurrentFoundation;
+
+	// 当前选中的兵种
+	TOptional<ERTSUnitType> SelectedType;
+
+	// ==================== 兵种详情 ====================
+
+	// 当前选中的兵种名称
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> DetailNameText;
+
+	// 兵种职责说明
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> DetailRoleText;
+
+	// 资源、人口及训练时间
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> DetailStatsText;
+
+	// 开始训练按钮
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> ConfirmTrainButton;
+
+	// ==================== 详情逻辑 ====================
+
+	// 显示兵种详情，传入空指针时清空选择
+	void ShowDetails(const URTSUnitDefinition* Def);
+
+	// 确认训练
+	UFUNCTION()
+	void HandleConfirmTrain();
 };

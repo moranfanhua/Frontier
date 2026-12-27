@@ -25,6 +25,18 @@ void URTSUnitCardWidget::SetDefinition(const URTSUnitDefinition& Def)
 	                                 FText::AsNumber(Def.TrainingTime)));
 }
 
+void URTSUnitCardWidget::RefreshHighlight(const TOptional<ERTSUnitType>& SelectedType)
+{
+	// 判断当前卡片是否被选中
+	const bool bChosen = CardType.IsSet() && CardType == SelectedType;
+
+	// 选中时为金黄色，未选中时为白色
+	const FLinearColor Color = bChosen ? FLinearColor(1.f, 0.72f, 0.18f) : FLinearColor::White;
+
+	// 更新兵种名称颜色
+	NameText->SetColorAndOpacity(FSlateColor(Color));
+}
+
 void URTSUnitCardWidget::HandleClick()
 {
 	// 检查卡片是否已经初始化

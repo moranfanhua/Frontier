@@ -23,6 +23,9 @@ public:
 	// 根据兵种数据初始化卡片
 	void SetDefinition(const URTSUnitDefinition& Def);
 
+	// 根据训练页面的选择状态刷新高亮
+	void RefreshHighlight(const TOptional<ERTSUnitType>& SelectedType);
+
 protected:
 	// 控件初始化
 	virtual void NativeOnInitialized() override;
