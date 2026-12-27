@@ -1,16 +1,12 @@
 #include "RTSPlayerController.h"
-#include "RTSUnit.h"
 #include "RTSSelectionComponent.h"
 #include "RTSOwnershipComponent.h"
 #include "RTSPlayerState.h"
 #include "RTSResourceWidget.h"
 #include "RTSFoundation.h"
 #include "RTSFoundationWidget.h"
-#include "RTSTrainingWidget.h"
 #include "RTSSelectionWidget.h"
-#include "ResourceNode.h"
-#include "RTSBuilderComponent.h"
-#include "RTSFormationSolver.h"
+#include "RTSCommandComponent.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -24,6 +20,10 @@
 
 ARTSPlayerController::ARTSPlayerController()
 {
+	// 创建玩家指令组件
+	CommandComponent = CreateDefaultSubobject<URTSCommandComponent>(TEXT("CommandComponent"));
+
+	// 创建玩家选择组件
 	SelectionComponent = CreateDefaultSubobject<URTSSelectionComponent>(TEXT("SelectionComponent"));
 }
 
@@ -188,125 +188,63 @@ void ARTSPlayerController::OnLeftClick()
 
 void ARTSPlayerController::OnRightClick()
 {
-	// 管理窗口打开时禁止下达战场指令
+	// 管理窗口打开时禁止战场指令
 	if (IsFoundationWindowOpen())
 	{
 		return;
 	}
 
-	// 清理失效或失去控制权的选择
+	// 清理失效选择
 	SelectionComponent->CleanupInvalidUnits();
 
-	// 获取当前选中的基地
-	ARTSFoundation* SelectedFoundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
-
-	// 既没有选中士兵，也没有选中基地
-	if (SelectionComponent->GetUnits().IsEmpty() && !IsValid(SelectedFoundation))
+	// 没有选择任何对象
+	if (SelectionComponent->GetUnits().IsEmpty() && !SelectionComponent->GetNonUnit())
 	{
 		return;
 	}
 
-	FHitResult HitResult;
+	// 鼠标射线检测
+	FHitResult Hit;
 
-	const ETraceTypeQuery TraceChannel = UEngineTypes::ConvertToTraceType(ECC_Visibility);
+	const ETraceTypeQuery Channel = UEngineTypes::ConvertToTraceType(ECC_Visibility);
 
-	const bool bHit = GetHitResultUnderCursorByChannel(TraceChannel, false, HitResult);
-
-	if (!bHit)
+	if (!GetHitResultUnderCursorByChannel(Channel, false, Hit))
 	{
 		return;
 	}
 
-	// 获取鼠标命中的对象
-	AActor* HitActor = HitResult.GetActor();
+	// 将指令交给指令组件
+	const auto Result = CommandComponent->HandleContextCommand(Hit.GetActor(), Hit.ImpactPoint, *SelectionComponent);
 
-	// ==================== 矿点交互 ====================
-
-	if (AResourceNode* Node = Cast<AResourceNode>(HitActor))
-	{
-		// 输出当前矿点的资源配置
-		UE_LOG(LogTemp, Display, TEXT("RTS Node: %s | +%d every %.1fs"), *Node->GetName(), Node->GetIncomeAmount(),
-		       Node->GetIncomeInterval());
-
-		// 只有选中了单位，才尝试发送建造指令
-		if (SelectionComponent->GetUnits().Num() > 0)
-		{
-			HandleResourceNodeCommand(Node);
-		}
-
-		return;
-	}
-
-	// ==================== 地面移动 ====================
-
-	// 只允许向地面下达移动命令
-	if (!IsValid(HitActor) || !HitActor->ActorHasTag(TEXT("RTSGround")))
+	// 检查反馈界面
+	if (!IsValid(ResourceWidget))
 	{
 		return;
 	}
 
-	// 获取点击位置
-	const FVector TargetLocation = HitResult.ImpactPoint;
-
-	// 如果当前选中的是基地，设置集结点
-	if (IsValid(SelectedFoundation))
+	// 根据指令执行结果显示反馈
+	switch (Result)
 	{
-		// 检查控制权限
-		if (!CanControlActor(SelectedFoundation))
-		{
-			return;
-		}
+	case ERTSContextResult::NeedsBuilder:
 
-		// 获取当前玩家状态
-		ARTSPlayerState* RequestingPlayer = GetPlayerState<ARTSPlayerState>();
+		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "BuildNeedsBuilder", "请选择能建设采集设施的单位"));
 
-		if (!IsValid(RequestingPlayer))
-		{
-			return;
-		}
+		break;
 
-		// 向基地发送设置集结点的请求
-		SelectedFoundation->TrySetRallyPoint(RequestingPlayer, TargetLocation);
+	case ERTSContextResult::BuildRejected:
 
-		// 基地指令处理结束
-		return;
-	}
+		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "BuilderRejected", "该单位暂时无法接单"));
 
-	// 获取当前选中单位数量
-	const int32 UnitCount = SelectionComponent->GetUnits().Num();
+		break;
 
-	// 编队间距
-	constexpr float Spacing = 150.f;
+	case ERTSContextResult::BuildAssigned:
 
-	// 原始编队位置
-	TArray<FVector> Grid;
+		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "BuildAssigned", "已指定建造目标"));
 
-	// 导航网格上的有效位置
-	TArray<FVector> ValidLocations;
+		break;
 
-	// 计算矩形编队
-	FRTSFormationSolver::GenerateGridFormation(TargetLocation, UnitCount, Spacing, Grid);
-
-	// 尝试将编队投影到导航网格
-	if (!FRTSFormationSolver::TryProjectFormation(GetWorld(), Grid, Spacing, ValidLocations))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Formation: No valid formation found!"));
-
-		return;
-	}
-
-	// 给各单位下达移动指令
-	for (int32 i = 0; i < UnitCount; ++i)
-	{
-		ARTSUnit* Unit = SelectionComponent->GetUnits()[i].Get();
-
-		// 再次验证单位控制权
-		if (!CanControlActor(Unit))
-		{
-			continue;
-		}
-
-		Unit->MoveToLocationCommand(ValidLocations[i]);
+	default:
+		break;
 	}
 }
 
@@ -467,34 +405,8 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 	// 获取当前选中的基地
 	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
 
-	// 检查是否选中了基地
-	if (!IsValid(Foundation))
-	{
-		UE_LOG(LogTemp, Display, TEXT("RTS Train: No foundation selected"));
-
-		return;
-	}
-
-	// 检查当前玩家是否拥有该基地
-	if (!CanControlActor(Foundation))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Permission denied"));
-
-		return;
-	}
-
-	// 获取发出指令的玩家状态
-	ARTSPlayerState* RequestingPlayer = GetPlayerState<ARTSPlayerState>();
-
-	if (!IsValid(RequestingPlayer))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Train: Invalid PlayerState"));
-
-		return;
-	}
-
-	// 向基地提交训练请求，获取执行结果
-	const ERTSTrainResult Result = Foundation->TryTrainUnit(RequestingPlayer, UnitType);
+	// 向指令组件提交训练请求
+	const ERTSTrainResult Result = CommandComponent->IssueTrainCommand(Foundation, UnitType);
 
 	// 检查反馈界面
 	if (!IsValid(ResourceWidget))
@@ -719,95 +631,15 @@ void ARTSPlayerController::OnCancelTraining(FGuid OrderId)
 		return;
 	}
 
-	// 清理失效或已经失去控制权的选择
+	// 清理失效选择
 	SelectionComponent->CleanupInvalidUnits();
 
 	// 获取当前选中的基地
 	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
 
-	// 获取当前玩家状态
-	ARTSPlayerState* RequestingPlayer = GetPlayerState<ARTSPlayerState>();
-
-	// 检查玩家有效性以及基地控制权
-	if (!IsValid(RequestingPlayer) || !CanControlActor(Foundation))
-	{
-		return;
-	}
-
-	// 向基地提交取消请求
-	if (!Foundation->TryCancelTraining(RequestingPlayer, OrderId))
+	// 向指令组件提交取消请求
+	if (!CommandComponent->IssueCancelTrainingCommand(Foundation, OrderId))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Cancel rejected: %s"), *OrderId.ToString());
-	}
-}
-
-void ARTSPlayerController::HandleResourceNodeCommand(AResourceNode* Node)
-{
-	// 检查矿点是否有效
-	if (!IsValid(Node))
-	{
-		return;
-	}
-
-	// 当前最合适的建造组件
-	URTSBuilderComponent* BestBuilder = nullptr;
-
-	// 当前最短距离的平方
-	double BestDistanceSq = 0.0;
-
-	// 遍历当前选中的所有单位
-	for (const TWeakObjectPtr<ARTSUnit>& Entry : SelectionComponent->GetUnits())
-	{
-		ARTSUnit* Unit = Entry.Get();
-
-		// 筛选拥有控制权且具备建造能力的单位
-		if (!CanControlActor(Unit) || !Unit->HasAbility(ERTSUnitAbility::BuildExtractor))
-		{
-			continue;
-		}
-
-		// 获取当前单位的建造组件
-		auto* Builder = Unit->FindComponentByClass<URTSBuilderComponent>();
-
-		// 检查组件是否有效且已经注册
-		if (!IsValid(Builder) || !Builder->IsRegistered())
-		{
-			continue;
-		}
-
-		// 计算单位与矿点之间的水平距离平方
-		const double DistanceSq = FVector::DistSquared2D(Unit->GetActorLocation(), Node->GetActorLocation());
-
-		// 选择距离矿点最近的建造单位
-		if (!BestBuilder || DistanceSq < BestDistanceSq)
-		{
-			BestBuilder = Builder;
-
-			BestDistanceSq = DistanceSq;
-		}
-	}
-
-	// 准备指令反馈
-	FText Message;
-
-	// 当前选择中没有具备建造能力的单位
-	if (!BestBuilder)
-	{
-		Message = NSLOCTEXT("RTS", "BuildNeedsBuilder", "请选择能建设采集设施的单位");
-	}
-	// 尝试提交建造指令
-	else if (!BestBuilder->TryBuildExtractorCommand(GetPlayerState<ARTSPlayerState>(), Node))
-	{
-		Message = NSLOCTEXT("RTS", "BuilderRejected", "该单位暂时无法接单");
-	}
-	else
-	{
-		Message = NSLOCTEXT("RTS", "BuildAssigned", "已指定建造目标");
-	}
-
-	// 显示操作反馈
-	if (IsValid(ResourceWidget))
-	{
-		ResourceWidget->ShowTrainingFeedback(Message);
 	}
 }

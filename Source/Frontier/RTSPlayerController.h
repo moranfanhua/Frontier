@@ -12,7 +12,7 @@ class URTSSelectionComponent;
 class URTSResourceWidget;
 class URTSFoundationWidget;
 class URTSSelectionWidget;
-class AResourceNode;
+class URTSCommandComponent;
 
 UCLASS()
 class FRONTIER_API ARTSPlayerController : public APlayerController
@@ -44,8 +44,13 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 
 private:
+	// 玩家选择组件
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Selection")
 	TObjectPtr<URTSSelectionComponent> SelectionComponent;
+
+	// 玩家指令组件
+	UPROPERTY(VisibleAnywhere, Category = "RTS|Command")
+	TObjectPtr<URTSCommandComponent> CommandComponent;
 
 	// 仅记录生产委托绑定到哪座基地，当前选择只保存在选择组件里。
 	TWeakObjectPtr<ARTSFoundation> ObservedFoundation;
@@ -121,11 +126,6 @@ private:
 
 	// 处理鼠标右键
 	void OnRightClick();
-
-	// ==================== 矿点建造指令 ====================
-
-	// 从当前选中单位中选择工人执行建造任务
-	void HandleResourceNodeCommand(AResourceNode* Node);
 
 	// ==================== 单位生产指令 ====================
 

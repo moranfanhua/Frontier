@@ -1,0 +1,150 @@
+#include "RTSCommandComponent.h"
+
+#include "ResourceNode.h"
+#include "RTSBuilderComponent.h"
+#include "RTSFormationSolver.h"
+#include "RTSFoundation.h"
+#include "RTSPlayerController.h"
+#include "RTSPlayerState.h"
+#include "RTSSelectionComponent.h"
+#include "RTSUnit.h"
+
+URTSCommandComponent::URTSCommandComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+ERTSContextResult URTSCommandComponent::HandleContextCommand(AActor* Target, const FVector& Point,
+                                                             const URTSSelectionComponent& Selection)
+{
+	// 本节支持单机和主机，远程客户端的服务器请求留给联网阶段。
+	if (GetNetMode() == NM_Client || !IsValid(Target) || Selection.GetOwner() != GetOwner())
+	{
+		return ERTSContextResult::Ignored;
+	}
+
+	if (auto* Node = Cast<AResourceNode>(Target))
+	{
+		UE_LOG(LogTemp, Display, TEXT("RTS Node: %s | +%d every %.1fs"), *Node->GetName(), Node->GetIncomeAmount(),
+		       Node->GetIncomeInterval());
+		return Selection.GetUnits().IsEmpty() ? ERTSContextResult::Ignored
+		                                      : IssueBuildCommand(Selection.GetUnits(), Node);
+	}
+	if (!Target->ActorHasTag(TEXT("RTSGround")) || Point.ContainsNaN())
+	{
+		return ERTSContextResult::Ignored;
+	}
+
+	if (auto* Foundation = Cast<ARTSFoundation>(Selection.GetNonUnit()))
+	{
+		return IssueRallyPointCommand(Foundation, Point) ? ERTSContextResult::RallySet : ERTSContextResult::Ignored;
+	}
+	return IssueMoveCommand(Selection.GetUnits(), Point) ? ERTSContextResult::MoveIssued : ERTSContextResult::Ignored;
+}
+
+bool URTSCommandComponent::IssueMoveCommand(const TArray<TWeakObjectPtr<ARTSUnit>>& Units, const FVector& Point)
+{
+	auto* PC = GetOwner<ARTSPlayerController>();
+	if (!PC || Units.IsEmpty())
+	{
+		return false;
+	}
+
+	// 先过滤权限，并固定本次指令的成员顺序。执行移动可能同步触发其他事件。
+	TArray<TWeakObjectPtr<ARTSUnit>> Recipients;
+	Recipients.Reserve(Units.Num());
+	for (const auto& Entry : Units)
+	{
+		if (PC->CanControlActor(Entry.Get()))
+		{
+			Recipients.Add(Entry);
+		}
+	}
+	if (Recipients.IsEmpty())
+	{
+		return false;
+	}
+
+	constexpr float Spacing = 150.f;
+	TArray<FVector> Grid;
+	TArray<FVector> Goals;
+	FRTSFormationSolver::GenerateGridFormation(Point, Recipients.Num(), Spacing, Grid);
+	if (!FRTSFormationSolver::TryProjectFormation(GetWorld(), Grid, Spacing, Goals))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Formation: No valid formation found!"));
+		return false;
+	}
+
+	for (int32 i = 0; i < Recipients.Num(); ++i)
+	{
+		if (auto* Unit = Recipients[i].Get(); PC->CanControlActor(Unit))
+		{
+			Unit->MoveToLocationCommand(Goals[i]);
+		}
+	}
+	return true;
+}
+
+ERTSContextResult URTSCommandComponent::IssueBuildCommand(const TArray<TWeakObjectPtr<ARTSUnit>>& Units,
+                                                          AResourceNode* Node)
+{
+	auto* PC = GetOwner<ARTSPlayerController>();
+	if (!PC || !IsValid(Node))
+	{
+		return ERTSContextResult::Ignored;
+	}
+	// 按水平距离选择一名工人，距离相同则保留选择顺序靠前的单位。
+	URTSBuilderComponent* BestBuilder = nullptr;
+	double BestDistanceSq = 0.0;
+	for (const auto& Entry : Units)
+	{
+		auto* Unit = Entry.Get();
+		if (!PC->CanControlActor(Unit) || !Unit->HasAbility(ERTSUnitAbility::BuildExtractor))
+		{
+			continue;
+		}
+		auto* Builder = Unit->FindComponentByClass<URTSBuilderComponent>();
+		if (!IsValid(Builder) || !Builder->IsRegistered())
+		{
+			continue;
+		}
+		const double DistanceSq = FVector::DistSquared2D(Unit->GetActorLocation(), Node->GetActorLocation());
+		if (!BestBuilder || DistanceSq < BestDistanceSq)
+		{
+			BestBuilder = Builder;
+			BestDistanceSq = DistanceSq;
+		}
+	}
+
+	if (!BestBuilder)
+	{
+		return ERTSContextResult::NeedsBuilder;
+	}
+	return BestBuilder->TryBuildExtractorCommand(PC->GetPlayerState<ARTSPlayerState>(), Node)
+	           ? ERTSContextResult::BuildAssigned
+	           : ERTSContextResult::BuildRejected;
+}
+
+bool URTSCommandComponent::IssueRallyPointCommand(ARTSFoundation* Foundation, const FVector& Point)
+{
+	auto* PC = GetOwner<ARTSPlayerController>();
+	return PC && PC->CanControlActor(Foundation) &&
+	       Foundation->TrySetRallyPoint(PC->GetPlayerState<ARTSPlayerState>(), Point);
+}
+
+ERTSTrainResult URTSCommandComponent::IssueTrainCommand(ARTSFoundation* Foundation, ERTSUnitType Type)
+{
+	auto* PC = GetOwner<ARTSPlayerController>();
+	if (!PC || !PC->CanControlActor(Foundation))
+	{
+		return ERTSTrainResult::Rejected;
+	}
+	return Foundation->TryTrainUnit(PC->GetPlayerState<ARTSPlayerState>(), Type);
+}
+
+bool URTSCommandComponent::IssueCancelTrainingCommand(ARTSFoundation* Foundation, FGuid OrderId)
+{
+	auto* PC = GetOwner<ARTSPlayerController>();
+	return PC && OrderId.IsValid() && PC->CanControlActor(Foundation) &&
+	       Foundation->TryCancelTraining(PC->GetPlayerState<ARTSPlayerState>(), OrderId);
+}
