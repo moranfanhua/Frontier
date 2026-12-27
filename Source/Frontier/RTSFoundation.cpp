@@ -3,6 +3,7 @@
 #include "RTSPlayerState.h"
 #include "RTSUnit.h"
 #include "RTSUnitDefinition.h"
+#include "RTSIncomeComponent.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -20,6 +21,9 @@ ARTSFoundation::ARTSFoundation()
 {
 	// 基地暂时不需要每帧更新
 	PrimaryActorTick.bCanEverTick = false;
+
+	// 创建资源收入组件
+	IncomeComponent = CreateDefaultSubobject<URTSIncomeComponent>(TEXT("IncomeComponent"));
 
 	// 创建根组件
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
@@ -112,25 +116,8 @@ void ARTSFoundation::BeginPlay()
 
 	UE_LOG(LogTemp, Display, TEXT("Unit Spawn Location: %s"), *GetUnitSpawnLocation().ToString());
 
-	// 仅允许权威端启动资源生产
-	if (GetNetMode() == NM_Client || !HasAuthority())
-	{
-		return;
-	}
-
-	// 检查生产参数是否合法
-	if (IncomeAmount <= 0 || IncomeInterval <= 0.f)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Foundation: Invalid income settings!"));
-
-		return;
-	}
-
-	// 启动循环定时器
-	GetWorldTimerManager().SetTimer(IncomeTimerHandle, this, &ARTSFoundation::GenerateIncome, IncomeInterval, true);
-
-	UE_LOG(LogTemp, Display, TEXT("RTS Foundation income timer started: +%d every %.1fs"), IncomeAmount,
-	       IncomeInterval);
+	// 启动基地资源生产
+	IncomeComponent->StartIncome(IncomeAmount, IncomeInterval);
 }
 
 FVector ARTSFoundation::GetUnitSpawnLocation() const
@@ -155,38 +142,8 @@ void ARTSFoundation::SetRTSSelected(bool bSelected)
 	UE_LOG(LogTemp, Display, TEXT("RTS Foundation Selected: %s"), bSelected ? TEXT("True") : TEXT("False"));
 }
 
-void ARTSFoundation::GenerateIncome()
-{
-	// 仅允许权威端生产资源
-	if (GetNetMode() == NM_Client || !HasAuthority())
-	{
-		return;
-	}
-
-	// 获取基地的归属组件
-	const URTSOwnershipComponent* Ownership = FindComponentByClass<URTSOwnershipComponent>();
-
-	// 无归属基地不生产资源
-	if (!Ownership || !Ownership->HasValidPlayer())
-	{
-		return;
-	}
-
-	// 获取基地当前所属的玩家
-	ARTSPlayerState* OwningPlayer = Ownership->GetOwningPlayerState();
-
-	if (!IsValid(OwningPlayer))
-	{
-		return;
-	}
-
-	// 向所属玩家发放资源
-	OwningPlayer->AddResources(IncomeAmount);
-}
-
 void ARTSFoundation::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	GetWorldTimerManager().ClearTimer(IncomeTimerHandle);
 	bUpdatingQueue = true;
 	ClearTrainingQueue(EndPlayReason == EEndPlayReason::Destroyed);
 	Super::EndPlay(EndPlayReason);

@@ -13,6 +13,7 @@ class UArrowComponent;
 class ARTSPlayerState;
 class ARTSUnit;
 class UInstancedStaticMeshComponent;
+class URTSIncomeComponent;
 
 UENUM()
 enum class ERTSProductionState : uint8
@@ -178,11 +179,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Economy", meta = (ClampMin = "0.1"))
 	float IncomeInterval = 5.f;
 
-	// 资源生产定时器句柄
-	FTimerHandle IncomeTimerHandle;
-
-	// 执行一次资源生产
-	void GenerateIncome();
+	// 资源收入组件
+	UPROPERTY(VisibleAnywhere, Category = "RTS|Economy")
+	TObjectPtr<URTSIncomeComponent> IncomeComponent;
 
 	// ==================== 士兵生产系统 ====================
 
