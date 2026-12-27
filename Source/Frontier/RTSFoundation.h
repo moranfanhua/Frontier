@@ -96,6 +96,9 @@ public:
 	// 查询当前基地可以训练的兵种
 	URTSUnitDefinition* FindTrainableUnit(ERTSUnitType Type) const;
 
+	// 获取所有合法的可训练兵种，按兵种枚举顺序排列
+	TArray<const URTSUnitDefinition*> GetTrainableDefinitions() const;
+
 	// 尝试训练指定单位
 	bool TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitType UnitType);
 

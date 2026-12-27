@@ -206,6 +206,31 @@ URTSUnitDefinition* ARTSFoundation::FindTrainableUnit(ERTSUnitType Type) const
 	return Def;
 }
 
+TArray<const URTSUnitDefinition*> ARTSFoundation::GetTrainableDefinitions() const
+{
+	// 提取所有兵种类型
+	TArray<ERTSUnitType> Types;
+
+	TrainableUnits.GenerateKeyArray(Types);
+
+	// 按枚举顺序排序
+	Types.Sort();
+
+	// 保存合法的兵种数据
+	TArray<const URTSUnitDefinition*> Result;
+
+	for (ERTSUnitType Type : Types)
+	{
+		// 复用已有的兵种合法性检查
+		if (const URTSUnitDefinition* Def = FindTrainableUnit(Type))
+		{
+			Result.Add(Def);
+		}
+	}
+
+	return Result;
+}
+
 bool ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitType UnitType)
 {
 	if (GetNetMode() == NM_Client || !HasAuthority() || bUpdatingQueue || IsActorBeingDestroyed() ||

@@ -5,9 +5,10 @@
 #include "RTSUnitDefinition.h"
 #include "RTSTrainingWidget.generated.h"
 
-class UButton;
-class UTextBlock;
 class ARTSFoundation;
+class URTSUnitCardWidget;
+class UWrapBox;
+class UTextBlock;
 
 // 训练请求委托
 DECLARE_DELEGATE_OneParam(FRTSTrainRequested, ERTSUnitType);
@@ -18,50 +19,35 @@ class FRONTIER_API URTSTrainingWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	// 玩家点击训练按钮时触发
+	// 通知基地管理窗口提交训练请求
 	FRTSTrainRequested OnTrainRequested;
 
 	// 根据当前基地刷新训练选项
 	void RefreshOptions(const ARTSFoundation* Foundation);
 
 protected:
-	// 控件初始化
-	virtual void NativeOnInitialized() override;
-
-	// 处理面板区域内的鼠标点击
+	// 处理训练页面内部的鼠标事件
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
 private:
-	// ==================== 训练按钮 ====================
+	// ==================== 卡片配置 ====================
 
+	// 兵种卡片蓝图类
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|UI")
+	TSubclassOf<URTSUnitCardWidget> UnitCardClass;
+
+	// ==================== 页面控件 ====================
+
+	// 自动换行的兵种卡片容器
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UButton> WorkerButton;
+	TObjectPtr<UWrapBox> CardList;
 
+	// 没有可训练兵种时显示的提示
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UButton> ScoutButton;
-
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UButton> SoldierButton;
-
-	// ==================== 按钮文本 ====================
-
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UTextBlock> WorkerLabel;
-
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UTextBlock> ScoutLabel;
-
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UTextBlock> SoldierLabel;
+	TObjectPtr<UTextBlock> EmptyText;
 
 	// ==================== 点击回调 ====================
 
-	UFUNCTION()
-	void ClickWorker();
-
-	UFUNCTION()
-	void ClickScout();
-
-	UFUNCTION()
-	void ClickSoldier();
+	// 统一处理所有兵种卡片的点击
+	void HandleCardClicked(ERTSUnitType Type);
 };
