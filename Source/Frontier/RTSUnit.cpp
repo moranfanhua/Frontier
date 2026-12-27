@@ -96,6 +96,15 @@ void ARTSUnit::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 监听单位状态变化，刷新模型颜色
+	OnUnitStateChanged.AddUObject(this, &ARTSUnit::RefreshStateColor);
+
+	// 初始化单位颜色
+	RefreshStateColor(UnitState);
+
+	// 监听角色移动组件更新
+	OnCharacterMovementUpdated.AddUniqueDynamic(this, &ARTSUnit::HandleMovementUpdated);
+
 	// 应用关卡中预先配置的兵种数据
 	if (UnitDefinition)
 	{
@@ -165,4 +174,79 @@ void ARTSUnit::MoveToLocationCommand(const FVector& TargetLocation)
 
 		break;
 	}
+}
+
+void ARTSUnit::SetUnitState(ERTSUnitState NewState)
+{
+	// 状态没有变化，无需重复处理
+	if (UnitState == NewState)
+	{
+		return;
+	}
+
+	// 更新当前状态
+	UnitState = NewState;
+
+	// 输出状态变化日志
+	UE_LOG(LogTemp, Display, TEXT("RTS State: %s -> %s"), *GetName(), *UEnum::GetValueAsString(UnitState));
+
+	// 通知所有状态监听者
+	OnUnitStateChanged.Broadcast(UnitState);
+}
+
+void ARTSUnit::HandleMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity)
+{
+	// 防止无效的时间间隔
+	if (DeltaSeconds <= 0.f)
+	{
+		return;
+	}
+
+	// 判定为移动状态的最低速度，单位 cm/s
+	constexpr float MinSpeed = 5.f;
+
+	// 连续静止多久后恢复待机
+	constexpr float StopDelay = 0.12f;
+
+	// 计算本次移动更新产生的水平位移
+	const double Distance = FVector::Dist2D(GetActorLocation(), OldLocation);
+
+	// 实际水平移动速度超过阈值
+	if (Distance > MinSpeed * DeltaSeconds)
+	{
+		// 清空静止时间
+		StationarySeconds = 0.f;
+
+		// 切换到移动状态
+		SetUnitState(ERTSUnitState::Moving);
+	}
+	else if (UnitState == ERTSUnitState::Moving)
+	{
+		// 累计连续静止时间
+		StationarySeconds += DeltaSeconds;
+
+		// 静止时间达到阈值，恢复待机
+		if (StationarySeconds >= StopDelay)
+		{
+			SetUnitState(ERTSUnitState::Idle);
+		}
+	}
+}
+
+void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
+{
+	// 查找拥有 UnitBody 标签的单位模型组件
+	auto* Body = FindComponentByTag<UStaticMeshComponent>(TEXT("UnitBody"));
+
+	// 未配置模型时跳过
+	if (!Body)
+	{
+		return;
+	}
+
+	// 根据单位状态选择颜色
+	const FVector Color = NewState == ERTSUnitState::Moving ? FVector(1.0, 0.32, 0.04) : FVector(0.06, 0.38, 1.0);
+
+	// 修改材质中的颜色参数
+	Body->SetVectorParameterValueOnMaterials(TEXT("StateColor"), Color);
 }
