@@ -136,6 +136,12 @@ void ARTSUnit::SetRTSSelected(bool bSelected)
 
 void ARTSUnit::MoveToLocationCommand(const FVector& TargetLocation)
 {
+	// 施工期间禁止接受移动指令
+	if (IsConstructing())
+	{
+		return;
+	}
+
 	// 获取当前单位的 AI 控制器
 	AAIController* AIController = Cast<AAIController>(GetController());
 
@@ -183,6 +189,15 @@ void ARTSUnit::MoveToLocationCommand(const FVector& TargetLocation)
 	}
 }
 
+void ARTSUnit::SetConstructing(bool bActive)
+{
+	// 清空之前的静止计时
+	StationarySeconds = 0.f;
+
+	// 更新单位行为状态
+	SetUnitState(bActive ? ERTSUnitState::Constructing : ERTSUnitState::Idle);
+}
+
 void ARTSUnit::SetUnitState(ERTSUnitState NewState)
 {
 	// 状态没有变化，无需重复处理
@@ -204,7 +219,8 @@ void ARTSUnit::SetUnitState(ERTSUnitState NewState)
 void ARTSUnit::HandleMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity)
 {
 	// 防止无效的时间间隔
-	if (DeltaSeconds <= 0.f)
+	// 施工期间由建造系统管理状态
+	if (IsConstructing() || DeltaSeconds <= 0.f)
 	{
 		return;
 	}
@@ -251,8 +267,19 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 		return;
 	}
 
-	// 根据单位状态选择颜色
-	const FVector Color = NewState == ERTSUnitState::Moving ? FVector(1.0, 0.32, 0.04) : FVector(0.06, 0.38, 1.0);
+	// 默认使用待机状态颜色
+	FVector Color(0.06, 0.38, 1.0);
+
+	// 移动状态使用橙色
+	if (NewState == ERTSUnitState::Moving)
+	{
+		Color = FVector(1.0, 0.32, 0.04);
+	}
+	// 施工状态使用绿色
+	else if (NewState == ERTSUnitState::Constructing)
+	{
+		Color = FVector(0.1, 0.9, 0.25);
+	}
 
 	// 修改材质中的颜色参数
 	Body->SetVectorParameterValueOnMaterials(TEXT("StateColor"), Color);

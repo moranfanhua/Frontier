@@ -99,6 +99,12 @@ void URTSBuilderComponent::ClearBuildMove()
 
 void URTSBuilderComponent::ClearBuildOrder()
 {
+	// 清理施工定时器
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ConstructionTimer);
+	}
+
 	// 清理建造导航数据
 	ClearBuildMove();
 
@@ -117,6 +123,12 @@ void URTSBuilderComponent::ClearBuildOrder()
 
 	// 清除建造目标
 	PendingBuildNode.Reset();
+
+	// 恢复工人的待机状态
+	if (auto* Unit = GetOwner<ARTSUnit>(); IsValid(Unit) && !Unit->IsActorBeingDestroyed() && Unit->IsConstructing())
+	{
+		Unit->SetConstructing(false);
+	}
 }
 
 void URTSBuilderComponent::OnBuildNodeEnded(AActor* Actor, EEndPlayReason::Type Reason)
@@ -150,44 +162,70 @@ void URTSBuilderComponent::CancelBuildOrder()
 
 bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 {
-	// 保存当前任务信息
-	AResourceNode* Node = PendingBuildNode.Get();
-
-	ARTSPlayerState* Requester = BuildRequester.Get();
-
-	// 寻路结束，只清理导航数据
+	// 清理已经结束的导航数据
 	ClearBuildMove();
 
-	// 获取组件所属单位
-	ARTSUnit* Unit = GetOwner<ARTSUnit>();
-
-	// 检查单位和执行权限
-	if (!IsValid(Unit) || Unit->IsActorBeingDestroyed() || !Unit->HasAuthority() || GetNetMode() == NM_Client)
+	// 检查导航结果和施工条件
+	if (!bMoveSucceeded || !CanConstruct())
 	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Build: Approach failed %s"), *GetNameSafe(GetOwner()));
+
 		ClearBuildOrder();
+
 		return false;
 	}
 
-	// 获取单位归属组件
-	const auto* Ownership = Unit->FindComponentByClass<URTSOwnershipComponent>();
+	// 获取当前工人
+	auto* Unit = GetOwner<ARTSUnit>();
 
-	// 再次验证当前是否满足建造条件
-	if (!bMoveSucceeded || !IsValid(Node) || Node->IsActorBeingDestroyed() || !Node->IsReservedBy(this) ||
-	    !IsValid(Requester) || !Ownership || !Ownership->IsOwnedByPlayer(Requester) ||
-	    !Unit->HasAbility(ERTSUnitAbility::BuildExtractor) ||
-	    !IsInBuildRange(Unit->GetCharacterMovement()->GetFeetLocation(), Node))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Build: Approach failed %s"), *Unit->GetName());
-		// 建造条件不满足，释放矿点
-		ClearBuildOrder();
-		return false;
-	}
+	// 获取当前矿点
+	auto* Node = PendingBuildNode.Get();
 
-	// 成功抵达矿点附近
+	// 获取下达建造指令的玩家
+	auto* Requester = BuildRequester.Get();
+
+	// 输出抵达日志
 	UE_LOG(LogTemp, Display, TEXT("RTS Build: Arrived %s -> %s Dist=%.1f"), *Unit->GetName(), *Node->GetName(),
 	       FVector::Dist2D(Unit->GetActorLocation(), Node->GetActorLocation()));
 
-	// 保留矿点预占，后续在这里接入施工逻辑
+	// 检查资源是否充足
+	if (!Requester->CanAfford(BuildCost))
+	{
+		UE_LOG(LogTemp, Display, TEXT("RTS Build: Need %d resources"), BuildCost);
+
+		ClearBuildOrder();
+
+		return false;
+	}
+
+	// 进入施工状态，禁止移动和重复接单
+	Unit->SetConstructing(true);
+
+	// 状态变化事件可能导致组件结束
+	if (!IsValid(this) || !HasBegunPlay())
+	{
+		return false;
+	}
+
+	// 再次检查施工条件并正式扣费
+	if (!CanConstruct() || !Requester->TrySpendResources(BuildCost))
+	{
+		ClearBuildOrder();
+
+		return false;
+	}
+
+	// 资源变化事件可能导致工人或矿点被销毁
+	if (!IsValid(this) || !HasBegunPlay() || PendingBuildNode.Get() != Node)
+	{
+		return false;
+	}
+
+	// 启动施工定时器
+	GetWorld()->GetTimerManager().SetTimer(ConstructionTimer, this, &URTSBuilderComponent::FinishConstruction,
+	                                       BuildSeconds, false);
+
+	UE_LOG(LogTemp, Display, TEXT("RTS Build: Started %s %.1fs"), *Node->GetName(), BuildSeconds);
 
 	return true;
 }
@@ -209,9 +247,9 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 	// 获取组件所属单位
 	ARTSUnit* Unit = GetOwner<ARTSUnit>();
 
-	// 检查单位、权限、请求玩家、矿点以及建造能力
-	if (!IsValid(Unit) || !HasBegunPlay() || GetNetMode() == NM_Client || !Unit->HasAuthority() ||
-	    Unit->IsActorBeingDestroyed() || !IsValid(RequestingPlayer) || !IsValid(Node) ||
+	// 检查单位、施工状态、权限和建造能力
+	if (!IsValid(Unit) || Unit->IsConstructing() || !HasBegunPlay() || GetNetMode() == NM_Client ||
+	    !Unit->HasAuthority() || Unit->IsActorBeingDestroyed() || !IsValid(RequestingPlayer) || !IsValid(Node) ||
 	    Node->IsActorBeingDestroyed() || !Unit->HasAbility(ERTSUnitAbility::BuildExtractor))
 	{
 		return false;
@@ -358,4 +396,40 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 
 	// 所有候选位置均不可用
 	return FinishBuildApproach(false);
+}
+
+bool URTSBuilderComponent::CanConstruct() const
+{
+	// 获取当前工人
+	auto* Unit = GetOwner<ARTSUnit>();
+
+	// 获取当前建造目标
+	auto* Node = PendingBuildNode.Get();
+
+	// 检查单位、权限和矿点状态
+	if (!IsValid(Unit) || Unit->IsActorBeingDestroyed() || !Unit->HasAuthority() || GetNetMode() == NM_Client ||
+	    !Node || Node->IsActorBeingDestroyed() || Node->IsBuilt() || !Node->IsReservedBy(this))
+	{
+		return false;
+	}
+
+	// 获取单位归属组件
+	const auto* Ownership = Unit->FindComponentByClass<URTSOwnershipComponent>();
+
+	// 检查归属、建造能力和建造范围
+	return Ownership && Ownership->IsOwnedByPlayer(BuildRequester.Get()) &&
+	       Unit->HasAbility(ERTSUnitAbility::BuildExtractor) &&
+	       IsInBuildRange(Unit->GetCharacterMovement()->GetFeetLocation(), Node);
+}
+
+void URTSBuilderComponent::FinishConstruction()
+{
+	// 再次检查施工条件，并标记矿点完工
+	if (CanConstruct() && PendingBuildNode->MarkBuilt(this))
+	{
+		UE_LOG(LogTemp, Display, TEXT("RTS Build: Completed %s"), *PendingBuildNode->GetName());
+	}
+
+	// 清理施工任务并释放预占
+	ClearBuildOrder();
 }

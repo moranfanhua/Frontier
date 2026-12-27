@@ -55,7 +55,8 @@ bool URTSCommandComponent::IssueMoveCommand(const TArray<TWeakObjectPtr<ARTSUnit
 	Recipients.Reserve(Units.Num());
 	for (const auto& Entry : Units)
 	{
-		if (PC->CanControlActor(Entry.Get()))
+		// 排除无权控制和正在施工的单位
+		if (PC->CanControlActor(Entry.Get()) && !Entry->IsConstructing())
 		{
 			Recipients.Add(Entry);
 		}
@@ -99,7 +100,8 @@ ERTSContextResult URTSCommandComponent::IssueBuildCommand(const TArray<TWeakObje
 	for (const auto& Entry : Units)
 	{
 		auto* Unit = Entry.Get();
-		if (!PC->CanControlActor(Unit) || !Unit->HasAbility(ERTSUnitAbility::BuildExtractor))
+		// 排除无权控制、正在施工和缺少建造能力的单位
+		if (!PC->CanControlActor(Unit) || Unit->IsConstructing() || !Unit->HasAbility(ERTSUnitAbility::BuildExtractor))
 		{
 			continue;
 		}
@@ -119,6 +121,12 @@ ERTSContextResult URTSCommandComponent::IssueBuildCommand(const TArray<TWeakObje
 	if (!BestBuilder)
 	{
 		return ERTSContextResult::NeedsBuilder;
+	}
+
+	// 已经完工的矿点不允许重复建设
+	if (Node->IsBuilt())
+	{
+		return ERTSContextResult::NodeBuilt;
 	}
 
 	// 检查矿点是否已经被其他工人预占

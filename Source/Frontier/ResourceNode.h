@@ -44,12 +44,25 @@ public:
 	// 释放矿点预占
 	void ReleaseReservation(const URTSBuilderComponent* Builder);
 
+	// 判断矿点是否已经完成建设
+	bool IsBuilt() const
+	{
+		return bBuilt;
+	}
+
+	// 将矿点标记为已完成建设
+	bool MarkBuilt(const URTSBuilderComponent* Builder);
+
 private:
 	// ==================== 矿点预占 ====================
 
 	// 当前预占矿点的建造组件
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Build")
 	TWeakObjectPtr<URTSBuilderComponent> ReservedBy;
+
+	// 矿点是否已经完成建设
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Build")
+	bool bBuilt = false;
 
 	// ==================== 场景组件 ====================
 

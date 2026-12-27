@@ -14,8 +14,9 @@ class UStaticMeshComponent;
 UENUM(BlueprintType)
 enum class ERTSUnitState : uint8
 {
-	Idle,
-	Moving
+	Idle,        // 待机
+	Moving,      // 移动
+	Constructing // 施工
 };
 
 // 单位状态变化事件
@@ -45,6 +46,15 @@ public:
 	{
 		return UnitState;
 	}
+
+	// 判断单位是否正在施工
+	bool IsConstructing() const
+	{
+		return UnitState == ERTSUnitState::Constructing;
+	}
+
+	// 设置单位施工状态
+	void SetConstructing(bool bActive);
 
 	// ==================== 兵种配置 ====================
 
@@ -102,5 +112,4 @@ private:
 	// 单位脚下的选中圆环
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Selection")
 	TObjectPtr<UStaticMeshComponent> SelectionRing;
-
 };

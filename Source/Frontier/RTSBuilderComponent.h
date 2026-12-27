@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "AITypes.h"
+#include "TimerManager.h"
+
 #include "RTSBuilderComponent.generated.h"
 
 class ARTSPlayerState;
@@ -45,6 +47,23 @@ private:
 
 	// 导航完成事件的绑定句柄
 	FDelegateHandle BuildFinishedHandle;
+
+	// ==================== 施工数据 ====================
+
+	// 建造采集设施需要消耗的资源
+	static constexpr int32 BuildCost = 20;
+
+	// 建造采集设施所需要的时间，单位为秒
+	static constexpr float BuildSeconds = 12.f;
+
+	// 施工定时器句柄
+	FTimerHandle ConstructionTimer;
+
+	// 检查当前任务是否仍然满足施工条件
+	bool CanConstruct() const;
+
+	// 处理施工完成
+	void FinishConstruction();
 
 	// ==================== 建造任务管理 ====================
 

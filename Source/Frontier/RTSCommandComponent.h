@@ -18,8 +18,9 @@ enum class ERTSContextResult : uint8
 	Ignored,       // 忽略指令
 	MoveIssued,    // 已下达移动指令
 	RallySet,      // 已设置集结点
-	NeedsBuilder,  // 缺少建造单位
-	NodeReserved,  // 目标已被占用
+	NeedsBuilder,  // 缺少可用建造单位
+	NodeReserved,  // 目标已被预占
+	NodeBuilt,     // 矿点已经完工
 	BuildRejected, // 建造请求被拒绝
 	BuildAssigned  // 建造任务已分派
 };

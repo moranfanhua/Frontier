@@ -57,6 +57,12 @@ bool AResourceNode::TryReserve(URTSBuilderComponent* Builder)
 		return false;
 	}
 
+	// 已经完成建设的矿点不能重复预占
+	if (bBuilt)
+	{
+		return false;
+	}
+
 	// 已经存在预占者
 	if (IsReserved())
 	{
@@ -84,4 +90,18 @@ void AResourceNode::ReleaseReservation(const URTSBuilderComponent* Builder)
 	ReservedBy.Reset();
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Reserve: Released %s by %s"), *GetName(), *GetNameSafe(Builder->GetOwner()));
+}
+
+bool AResourceNode::MarkBuilt(const URTSBuilderComponent* Builder)
+{
+	// 检查权限、矿点状态和当前预占者
+	if (!HasAuthority() || GetNetMode() == NM_Client || IsActorBeingDestroyed() || bBuilt || !IsReservedBy(Builder))
+	{
+		return false;
+	}
+
+	// 标记矿点已经完成建设
+	bBuilt = true;
+
+	return true;
 }

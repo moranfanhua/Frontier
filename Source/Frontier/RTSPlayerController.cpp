@@ -249,6 +249,12 @@ void ARTSPlayerController::OnRightClick()
 
 		break;
 
+	case ERTSContextResult::NodeBuilt:
+
+		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "NodeBuilt", "该矿点已完工"));
+
+		break;
+
 	default:
 		break;
 	}
