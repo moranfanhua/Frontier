@@ -12,7 +12,20 @@ enum class ERTSUnitType : uint8
 {
 	Worker,
 	Scout,
-	Soldier
+	Soldier,
+
+	None UMETA(Hidden) // 无效兵种，仅用于查询失败时返回
+};
+
+// 单位能力类型
+UENUM(BlueprintType)
+enum class ERTSUnitAbility : uint8
+{
+	BuildExtractor UMETA(DisplayName = "建设采集设施"),
+	Repair UMETA(DisplayName = "维修"),
+	Attack UMETA(DisplayName = "攻击"),
+	Capture UMETA(DisplayName = "占领"),
+	Explore UMETA(DisplayName = "探索")
 };
 
 // 兵种数据资产
@@ -35,6 +48,12 @@ public:
 	// 兵种职责说明
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Identity")
 	FText RoleDescription;
+
+	// ==================== 单位能力 ====================
+
+	// 当前兵种具备的能力集合
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Abilities")
+	TSet<ERTSUnitAbility> Abilities;
 
 	// ==================== 生产配置 ====================
 

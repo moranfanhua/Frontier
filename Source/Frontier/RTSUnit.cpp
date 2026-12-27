@@ -263,18 +263,29 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 	Body->SetVectorParameterValueOnMaterials(TEXT("StateColor"), Color);
 }
 
-bool ARTSUnit::IsWorker() const
+ERTSUnitType ARTSUnit::GetUnitType() const
 {
-	// 检查兵种配置以及当前单位类型
-	return IsValid(UnitDefinition) && UnitDefinition->UnitType == ERTSUnitType::Worker &&
-	       UnitDefinition->IsConfigured() && IsA(UnitDefinition->UnitClass.Get());
+	// 检查兵种配置以及单位类是否合法
+	if (!IsValid(UnitDefinition) || !UnitDefinition->IsConfigured() || !IsA(UnitDefinition->UnitClass.Get()))
+	{
+		return ERTSUnitType::None;
+	}
+
+	// 返回当前单位的兵种类型
+	return UnitDefinition->UnitType;
+}
+
+bool ARTSUnit::HasAbility(ERTSUnitAbility Ability) const
+{
+	// 只有具备合法兵种配置的单位才能使用能力
+	return GetUnitType() != ERTSUnitType::None && UnitDefinition->Abilities.Contains(Ability);
 }
 
 bool ARTSUnit::TryBuildExtractorCommand(ARTSPlayerState* RequestingPlayer, AResourceNode* Node)
 {
-	// 只允许权威端接收有效的建造指令
+	// 检查权威、请求玩家、矿点以及建造能力
 	if (GetNetMode() == NM_Client || !HasAuthority() || IsActorBeingDestroyed() || !IsValid(RequestingPlayer) ||
-	    !IsValid(Node) || Node->IsActorBeingDestroyed() || !IsWorker())
+	    !IsValid(Node) || Node->IsActorBeingDestroyed() || !HasAbility(ERTSUnitAbility::BuildExtractor))
 	{
 		return false;
 	}
@@ -301,8 +312,7 @@ bool ARTSUnit::TryBuildExtractorCommand(ARTSPlayerState* RequestingPlayer, AReso
 	// 保存当前建造目标
 	PendingBuildNode = Node;
 
-	// 输出建造指令日志
-	UE_LOG(LogTemp, Display, TEXT("RTS Build: Worker=%s Node=%s"), *GetName(), *Node->GetName());
+	UE_LOG(LogTemp, Display, TEXT("RTS Build: Builder=%s Node=%s"), *GetName(), *Node->GetName());
 
 	return true;
 }

@@ -2,11 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+
 #include "RTSSelectable.h"
+#include "RTSUnitDefinition.h"
+
 #include "RTSUnit.generated.h"
 
 class UStaticMeshComponent;
-class URTSUnitDefinition;
 class ARTSPlayerState;
 class AResourceNode;
 
@@ -45,8 +47,11 @@ public:
 	// 应用兵种配置
 	bool ApplyUnitDefinition(URTSUnitDefinition* InDefinition);
 
-	// 判断当前单位是否为工人
-	bool IsWorker() const;
+	// 获取当前单位的兵种类型
+	ERTSUnitType GetUnitType() const;
+
+	// 判断当前单位是否拥有指定能力
+	bool HasAbility(ERTSUnitAbility Ability) const;
 
 	// ==================== 选择与移动 ====================
 

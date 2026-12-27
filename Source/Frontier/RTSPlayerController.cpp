@@ -1073,56 +1073,54 @@ void ARTSPlayerController::HandleResourceNodeCommand(AResourceNode* Node)
 		return;
 	}
 
-	// 当前找到的最合适的工人
-	ARTSUnit* BestWorker = nullptr;
+	// 当前最合适的建造单位
+	ARTSUnit* BestBuilder = nullptr;
 
 	// 当前最短距离的平方
 	double BestDistanceSq = 0.0;
 
-	// 遍历玩家当前选中的所有单位
+	// 遍历当前选中的所有单位
 	for (const TWeakObjectPtr<ARTSUnit>& Entry : SelectedUnits)
 	{
-		// 获取实际单位对象
 		ARTSUnit* Unit = Entry.Get();
 
-		// 跳过无控制权的单位和非工人单位
-		if (!CanControlActor(Unit) || !Unit->IsWorker())
+		// 筛选拥有控制权且具备建造能力的单位
+		if (!CanControlActor(Unit) || !Unit->HasAbility(ERTSUnitAbility::BuildExtractor))
 		{
 			continue;
 		}
 
-		// 计算工人与矿点之间的水平距离平方
+		// 计算单位与矿点之间的水平距离平方
 		const double DistanceSq = FVector::DistSquared2D(Unit->GetActorLocation(), Node->GetActorLocation());
 
-		// 找到第一个工人，或者发现距离更近的工人
-		if (!BestWorker || DistanceSq < BestDistanceSq)
+		// 选择距离矿点最近的建造单位
+		if (!BestBuilder || DistanceSq < BestDistanceSq)
 		{
-			BestWorker = Unit;
+			BestBuilder = Unit;
 
 			BestDistanceSq = DistanceSq;
 		}
 	}
 
-	// 准备操作反馈
+	// 准备指令反馈
 	FText Message;
 
-	// 当前选择中没有工人
-	if (!BestWorker)
+	// 当前选择中没有具备建造能力的单位
+	if (!BestBuilder)
 	{
-		Message = NSLOCTEXT("RTS", "BuildNeedsWorker", "请先选中一名工人");
+		Message = NSLOCTEXT("RTS", "BuildNeedsBuilder", "请选择能建设采集设施的单位");
 	}
-	// 向工人提交建造指令
-	else if (!BestWorker->TryBuildExtractorCommand(GetPlayerState<ARTSPlayerState>(), Node))
+	// 尝试提交建造指令
+	else if (!BestBuilder->TryBuildExtractorCommand(GetPlayerState<ARTSPlayerState>(), Node))
 	{
-		Message = NSLOCTEXT("RTS", "BuildRejected", "工人暂时无法接单");
+		Message = NSLOCTEXT("RTS", "BuilderRejected", "该单位暂时无法接单");
 	}
-	// 建造指令接收成功
 	else
 	{
 		Message = NSLOCTEXT("RTS", "BuildAssigned", "已指定建造目标");
 	}
 
-	// 复用已有的操作反馈界面
+	// 显示操作反馈
 	if (IsValid(ResourceWidget))
 	{
 		ResourceWidget->ShowTrainingFeedback(Message);
