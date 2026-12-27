@@ -21,6 +21,9 @@ public:
 	// 获取当前鼠标拖拽矩形，供 HUD 绘制
 	bool GetSelectionBox(FBox2D& OutBox) const;
 
+	// 判断当前是否打开了基地管理窗口
+	bool IsFoundationWindowOpen() const;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -28,6 +31,9 @@ protected:
 
 	// 玩家状态通过网络更新后重新绑定 UI
 	virtual void OnRep_PlayerState() override;
+
+	// 检查当前选择对象是否仍然拥有控制权
+	virtual void PlayerTick(float DeltaTime) override;
 
 private:
 	// ==================== 玩家界面 ====================
@@ -80,6 +86,16 @@ private:
 	// RTS 指令输入映射
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
 	TObjectPtr<UInputMappingContext> CommandMappingContext;
+
+	// ==================== 基地管理输入 ====================
+
+	// 打开基地管理窗口
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
+	TObjectPtr<UInputAction> OpenFoundationAction;
+
+	// 关闭基地管理窗口
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
+	TObjectPtr<UInputAction> CloseFoundationAction;
 
 	// 左键选择动作
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")

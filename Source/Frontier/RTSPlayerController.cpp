@@ -21,6 +21,22 @@
 #include "Math/Box2D.h"
 #include "NavigationSystem.h"
 
+bool ARTSPlayerController::IsFoundationWindowOpen() const
+{
+	return IsValid(FoundationWidget) && FoundationWidget->IsVisible();
+}
+
+void ARTSPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+
+	// 只检查本地玩家当前选择的非单位对象
+	if (IsLocalController() && !SelectedNonUnit.IsExplicitlyNull() && !CanControlActor(SelectedNonUnit.Get()))
+	{
+		ClearSelection();
+	}
+}
+
 void ARTSPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
@@ -72,6 +88,20 @@ void ARTSPlayerController::SetupInputComponent()
 		UE_LOG(LogTemp, Warning, TEXT("RTS SelectUnitAction setup failed!"));
 
 		return;
+	}
+
+	// 打开基地管理窗口
+	if (OpenFoundationAction)
+	{
+		EnhancedInput->BindAction(OpenFoundationAction, ETriggerEvent::Started, this,
+		                          &ARTSPlayerController::OpenFoundationWindow);
+	}
+
+	// 关闭基地管理窗口
+	if (CloseFoundationAction)
+	{
+		EnhancedInput->BindAction(CloseFoundationAction, ETriggerEvent::Started, this,
+		                          &ARTSPlayerController::CloseFoundationWindow);
 	}
 
 	// 左键按下
@@ -220,6 +250,12 @@ void ARTSPlayerController::SelectActor(AActor* NewActor, bool bShiftPressed)
 
 void ARTSPlayerController::OnRightClick()
 {
+	// 管理窗口打开时禁止下达战场指令
+	if (IsFoundationWindowOpen())
+	{
+		return;
+	}
+
 	// 清理失效或失去控制权的选择
 	CleanupInvalidUnits();
 
@@ -486,6 +522,12 @@ void ARTSPlayerController::CleanupInvalidUnits()
 
 void ARTSPlayerController::OnLeftMousePressed()
 {
+	// 管理窗口打开时禁止开始选择
+	if (IsFoundationWindowOpen())
+	{
+		return;
+	}
+
 	// 获取鼠标按下时的屏幕坐标
 	bIsSelecting = GetMousePosition(SelectionStart.X, SelectionStart.Y);
 }
@@ -517,6 +559,13 @@ bool ARTSPlayerController::GetSelectionBox(FBox2D& OutBox) const
 
 void ARTSPlayerController::OnLeftMouseReleased()
 {
+	// 管理窗口打开时取消选择
+	if (IsFoundationWindowOpen())
+	{
+		CancelSelectionDrag();
+		return;
+	}
+
 	FBox2D SelectionBox(ForceInit);
 
 	// 读取最终矩形
@@ -833,6 +882,12 @@ void ARTSPlayerController::RefreshProductionSummary()
 
 void ARTSPlayerController::OpenFoundationWindow()
 {
+	// 管理窗口已经打开
+	if (IsFoundationWindowOpen())
+	{
+		return;
+	}
+
 	// 只允许本地玩家打开 UI
 	if (!IsLocalController())
 	{
@@ -888,12 +943,21 @@ void ARTSPlayerController::OpenFoundationWindow()
 	// 隐藏右下角快捷面板
 	SelectionWidget->SetVisibility(ESlateVisibility::Collapsed);
 
-	// 显示基地管理窗口
-	FoundationWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	// 取消正在进行的框选
+	CancelSelectionDrag();
+
+	// 显示基地管理窗口并允许接收鼠标事件
+	FoundationWidget->SetVisibility(ESlateVisibility::Visible);
 }
 
 void ARTSPlayerController::CloseFoundationWindow()
 {
+	// 管理窗口没有打开
+	if (!IsFoundationWindowOpen())
+	{
+		return;
+	}
+
 	// 检查当前选择是否仍然有效
 	CleanupInvalidUnits();
 
