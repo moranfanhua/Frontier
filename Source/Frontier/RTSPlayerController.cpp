@@ -285,13 +285,18 @@ void ARTSPlayerController::OnRightClick()
 
 	// ==================== 矿点交互 ====================
 
-	if (const AResourceNode* Node = Cast<AResourceNode>(HitActor))
+	if (AResourceNode* Node = Cast<AResourceNode>(HitActor))
 	{
 		// 输出当前矿点的资源配置
 		UE_LOG(LogTemp, Display, TEXT("RTS Node: %s | +%d every %.1fs"), *Node->GetName(), Node->GetIncomeAmount(),
 		       Node->GetIncomeInterval());
 
-		// 当前识别到矿点，结束本次右键处理
+		// 只有选中了单位，才尝试发送建造指令
+		if (SelectedUnits.Num() > 0)
+		{
+			HandleResourceNodeCommand(Node);
+		}
+
 		return;
 	}
 
@@ -1057,5 +1062,69 @@ void ARTSPlayerController::OnCancelTraining(FGuid OrderId)
 	if (!Foundation->TryCancelTraining(RequestingPlayer, OrderId))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Cancel rejected: %s"), *OrderId.ToString());
+	}
+}
+
+void ARTSPlayerController::HandleResourceNodeCommand(AResourceNode* Node)
+{
+	// 检查矿点是否有效
+	if (!IsValid(Node))
+	{
+		return;
+	}
+
+	// 当前找到的最合适的工人
+	ARTSUnit* BestWorker = nullptr;
+
+	// 当前最短距离的平方
+	double BestDistanceSq = 0.0;
+
+	// 遍历玩家当前选中的所有单位
+	for (const TWeakObjectPtr<ARTSUnit>& Entry : SelectedUnits)
+	{
+		// 获取实际单位对象
+		ARTSUnit* Unit = Entry.Get();
+
+		// 跳过无控制权的单位和非工人单位
+		if (!CanControlActor(Unit) || !Unit->IsWorker())
+		{
+			continue;
+		}
+
+		// 计算工人与矿点之间的水平距离平方
+		const double DistanceSq = FVector::DistSquared2D(Unit->GetActorLocation(), Node->GetActorLocation());
+
+		// 找到第一个工人，或者发现距离更近的工人
+		if (!BestWorker || DistanceSq < BestDistanceSq)
+		{
+			BestWorker = Unit;
+
+			BestDistanceSq = DistanceSq;
+		}
+	}
+
+	// 准备操作反馈
+	FText Message;
+
+	// 当前选择中没有工人
+	if (!BestWorker)
+	{
+		Message = NSLOCTEXT("RTS", "BuildNeedsWorker", "请先选中一名工人");
+	}
+	// 向工人提交建造指令
+	else if (!BestWorker->TryBuildExtractorCommand(GetPlayerState<ARTSPlayerState>(), Node))
+	{
+		Message = NSLOCTEXT("RTS", "BuildRejected", "工人暂时无法接单");
+	}
+	// 建造指令接收成功
+	else
+	{
+		Message = NSLOCTEXT("RTS", "BuildAssigned", "已指定建造目标");
+	}
+
+	// 复用已有的操作反馈界面
+	if (IsValid(ResourceWidget))
+	{
+		ResourceWidget->ShowTrainingFeedback(Message);
 	}
 }

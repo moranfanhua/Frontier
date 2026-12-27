@@ -1,5 +1,7 @@
 #include "RTSUnit.h"
 #include "RTSUnitDefinition.h"
+#include "RTSOwnershipComponent.h"
+#include "RTSPlayerState.h"
 
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
@@ -7,6 +9,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavFilters/NavigationQueryFilter.h"
+#include "ResourceNode.h"
 
 ARTSUnit::ARTSUnit()
 {
@@ -142,6 +145,15 @@ void ARTSUnit::MoveToLocationCommand(const FVector& TargetLocation)
 		return;
 	}
 
+	// 普通移动指令会取消尚未开始施工的建造任务
+	if (PendingBuildNode.IsValid())
+	{
+		UE_LOG(LogTemp, Display, TEXT("RTS Build cleared: %s"), *GetName());
+	}
+
+	// 清除之前的建造目标
+	PendingBuildNode.Reset();
+
 	// 发起寻路请求
 	const EPathFollowingRequestResult::Type Result = AIController->MoveToLocation(TargetLocation,
 	                                                                              30.f,    // 接受半径
@@ -249,4 +261,48 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 
 	// 修改材质中的颜色参数
 	Body->SetVectorParameterValueOnMaterials(TEXT("StateColor"), Color);
+}
+
+bool ARTSUnit::IsWorker() const
+{
+	// 检查兵种配置以及当前单位类型
+	return IsValid(UnitDefinition) && UnitDefinition->UnitType == ERTSUnitType::Worker &&
+	       UnitDefinition->IsConfigured() && IsA(UnitDefinition->UnitClass.Get());
+}
+
+bool ARTSUnit::TryBuildExtractorCommand(ARTSPlayerState* RequestingPlayer, AResourceNode* Node)
+{
+	// 只允许权威端接收有效的建造指令
+	if (GetNetMode() == NM_Client || !HasAuthority() || IsActorBeingDestroyed() || !IsValid(RequestingPlayer) ||
+	    !IsValid(Node) || Node->IsActorBeingDestroyed() || !IsWorker())
+	{
+		return false;
+	}
+
+	// 检查当前单位的归属
+	const auto* Ownership = FindComponentByClass<URTSOwnershipComponent>();
+
+	if (!Ownership || !Ownership->IsOwnedByPlayer(RequestingPlayer))
+	{
+		return false;
+	}
+
+	// 获取单位的 AI 控制器
+	AAIController* AI = Cast<AAIController>(GetController());
+
+	if (!AI)
+	{
+		return false;
+	}
+
+	// 停止之前的移动任务
+	AI->StopMovement();
+
+	// 保存当前建造目标
+	PendingBuildNode = Node;
+
+	// 输出建造指令日志
+	UE_LOG(LogTemp, Display, TEXT("RTS Build: Worker=%s Node=%s"), *GetName(), *Node->GetName());
+
+	return true;
 }

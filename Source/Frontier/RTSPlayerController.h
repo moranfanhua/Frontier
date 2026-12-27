@@ -11,6 +11,7 @@ class ARTSUnit;
 class URTSResourceWidget;
 class URTSFoundationWidget;
 class URTSSelectionWidget;
+class AResourceNode;
 
 UCLASS()
 class FRONTIER_API ARTSPlayerController : public APlayerController
@@ -128,6 +129,11 @@ private:
 
 	// 处理鼠标右键
 	void OnRightClick();
+
+	// ==================== 矿点建造指令 ====================
+
+	// 从当前选中单位中选择工人执行建造任务
+	void HandleResourceNodeCommand(AResourceNode* Node);
 
 	// ==================== 单位生产指令 ====================
 

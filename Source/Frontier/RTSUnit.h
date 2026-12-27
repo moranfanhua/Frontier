@@ -7,6 +7,8 @@
 
 class UStaticMeshComponent;
 class URTSUnitDefinition;
+class ARTSPlayerState;
+class AResourceNode;
 
 // 单位行为状态
 UENUM(BlueprintType)
@@ -43,6 +45,9 @@ public:
 	// 应用兵种配置
 	bool ApplyUnitDefinition(URTSUnitDefinition* InDefinition);
 
+	// 判断当前单位是否为工人
+	bool IsWorker() const;
+
 	// ==================== 选择与移动 ====================
 
 	// 设置单位选中状态
@@ -50,6 +55,11 @@ public:
 
 	// 接收移动指令
 	void MoveToLocationCommand(const FVector& TargetLocation);
+
+	// ==================== 建造系统 ====================
+
+	// 尝试接收采集设施建造指令
+	bool TryBuildExtractorCommand(ARTSPlayerState* RequestingPlayer, AResourceNode* Node);
 
 protected:
 	virtual void BeginPlay() override;
@@ -85,4 +95,10 @@ private:
 	// 单位脚下的选中圆环
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Selection")
 	TObjectPtr<UStaticMeshComponent> SelectionRing;
+
+	// ==================== 建造系统 ====================
+
+	// 当前等待执行的矿点建造目标
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Build")
+	TWeakObjectPtr<AResourceNode> PendingBuildNode;
 };
