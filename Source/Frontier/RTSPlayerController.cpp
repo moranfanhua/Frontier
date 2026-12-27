@@ -8,6 +8,7 @@
 #include "RTSFoundationWidget.h"
 #include "RTSTrainingWidget.h"
 #include "RTSSelectionWidget.h"
+#include "ResourceNode.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -279,7 +280,22 @@ void ARTSPlayerController::OnRightClick()
 		return;
 	}
 
+	// 获取鼠标命中的对象
 	AActor* HitActor = HitResult.GetActor();
+
+	// ==================== 矿点交互 ====================
+
+	if (const AResourceNode* Node = Cast<AResourceNode>(HitActor))
+	{
+		// 输出当前矿点的资源配置
+		UE_LOG(LogTemp, Display, TEXT("RTS Node: %s | +%d every %.1fs"), *Node->GetName(), Node->GetIncomeAmount(),
+		       Node->GetIncomeInterval());
+
+		// 当前识别到矿点，结束本次右键处理
+		return;
+	}
+
+	// ==================== 地面移动 ====================
 
 	// 只允许向地面下达移动命令
 	if (!IsValid(HitActor) || !HitActor->ActorHasTag(TEXT("RTSGround")))
