@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
-#include "AITypes.h"
 
 #include "RTSSelectable.h"
 #include "RTSUnitDefinition.h"
@@ -10,10 +9,6 @@
 #include "RTSUnit.generated.h"
 
 class UStaticMeshComponent;
-class ARTSPlayerState;
-class AResourceNode;
-class UPathFollowingComponent;
-struct FPathFollowingResult;
 
 // 单位行为状态
 UENUM(BlueprintType)
@@ -25,6 +20,9 @@ enum class ERTSUnitState : uint8
 
 // 单位状态变化事件
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRTSUnitStateChanged, ERTSUnitState);
+
+// 新指令接管单位时通知旧任务退出
+DECLARE_MULTICAST_DELEGATE(FOnRTSCommandInterrupted);
 
 UCLASS()
 class FRONTIER_API ARTSUnit : public ACharacter, public IRTSSelectable
@@ -38,6 +36,9 @@ public:
 
 	// 单位状态发生变化时通知监听者
 	FOnRTSUnitStateChanged OnUnitStateChanged;
+
+	// 单位接收新指令时通知其他任务退出
+	FOnRTSCommandInterrupted OnCommandInterrupted;
 
 	// 获取当前单位状态
 	ERTSUnitState GetUnitState() const
@@ -63,11 +64,6 @@ public:
 
 	// 接收移动指令
 	void MoveToLocationCommand(const FVector& TargetLocation);
-
-	// ==================== 建造系统 ====================
-
-	// 尝试接收采集设施建造指令
-	bool TryBuildExtractorCommand(ARTSPlayerState* RequestingPlayer, AResourceNode* Node);
 
 protected:
 	virtual void BeginPlay() override;
@@ -98,39 +94,13 @@ private:
 	UPROPERTY(EditInstanceOnly, Category = "RTS|Unit")
 	TObjectPtr<URTSUnitDefinition> UnitDefinition;
 
+	// 根据当前兵种能力更新组件
+	void RefreshAbilityComponents();
+
 	// ==================== 选择系统 ====================
 
 	// 单位脚下的选中圆环
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Selection")
 	TObjectPtr<UStaticMeshComponent> SelectionRing;
 
-	// ==================== 建造系统 ====================
-
-	// 当前等待执行的矿点建造目标
-	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Build")
-	TWeakObjectPtr<AResourceNode> PendingBuildNode;
-
-	// 发出当前建造指令的玩家
-	TWeakObjectPtr<ARTSPlayerState> BuildRequester;
-
-	// 当前建造导航对应的路径跟随组件
-	TWeakObjectPtr<UPathFollowingComponent> BuildPath;
-
-	// 当前建造移动请求编号
-	FAIRequestID BuildMoveId;
-
-	// 导航完成事件的绑定句柄
-	FDelegateHandle BuildFinishedHandle;
-
-	// 检查指定位置是否满足建造范围
-	bool IsInBuildRange(const FVector& Feet, const AResourceNode* Node) const;
-
-	// 清理当前建造指令
-	void ClearBuildOrder();
-
-	// 处理建造寻路结束
-	bool FinishBuildApproach(bool bMoveSucceeded);
-
-	// 监听导航请求完成事件
-	void OnBuildMoveFinished(FAIRequestID Id, const FPathFollowingResult& Result);
 };

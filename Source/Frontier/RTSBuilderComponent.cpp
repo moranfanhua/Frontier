@@ -1,0 +1,317 @@
+#include "RTSBuilderComponent.h"
+
+#include "RTSUnit.h"
+#include "RTSOwnershipComponent.h"
+#include "RTSPlayerState.h"
+#include "ResourceNode.h"
+
+#include "AIController.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Navigation/PathFollowingComponent.h"
+#include "NavigationSystem.h"
+#include "Engine/World.h"
+#include "CollisionQueryParams.h"
+
+URTSBuilderComponent::URTSBuilderComponent()
+{
+	// 建造逻辑由指令和事件驱动，无需每帧更新
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void URTSBuilderComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// 获取组件所属单位
+	if (auto* Unit = GetOwner<ARTSUnit>())
+	{
+		// 监听单位指令中断事件
+		Unit->OnCommandInterrupted.AddUObject(this, &URTSBuilderComponent::CancelBuildOrder);
+	}
+}
+
+void URTSBuilderComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// 获取组件所属单位
+	if (auto* Unit = GetOwner<ARTSUnit>())
+	{
+		// 解除当前组件注册的中断事件
+		Unit->OnCommandInterrupted.RemoveAll(this);
+	}
+
+	// 取消尚未结束的建造任务
+	CancelBuildOrder();
+
+	Super::EndPlay(EndPlayReason);
+}
+
+bool URTSBuilderComponent::IsInBuildRange(const FVector& Feet, const AResourceNode* Node) const
+{
+	// 检查矿点是否有效
+	if (!IsValid(Node))
+	{
+		return false;
+	}
+
+	// 获取矿点中心位置
+	const FVector Center = Node->GetActorLocation();
+
+	// 检查水平距离和高度差
+	if (FVector::Dist2D(Feet, Center) > 230.f || FMath::Abs(Feet.Z - Center.Z) > 80.f)
+	{
+		return false;
+	}
+
+	// 创建碰撞查询参数
+	FCollisionQueryParams Params;
+
+	// 忽略组件所属的工人
+	Params.AddIgnoredActor(GetOwner());
+
+	// 忽略目标矿点
+	Params.AddIgnoredActor(Node);
+
+	// 抬高射线，避免检测地面
+	const FVector Up(0.f, 0.f, 45.f);
+
+	// 检查工人与矿点之间是否存在静态障碍物
+	return !GetWorld()->LineTraceTestByObjectType(Feet + Up, Center + Up, FCollisionObjectQueryParams(ECC_WorldStatic),
+	                                              Params);
+}
+
+void URTSBuilderComponent::ClearBuildOrder()
+{
+	// 如果之前绑定过导航完成事件，则解除绑定
+	if (UPathFollowingComponent* Path = BuildPath.Get())
+	{
+		Path->OnRequestFinished.Remove(BuildFinishedHandle);
+	}
+
+	// 重置事件句柄
+	BuildFinishedHandle.Reset();
+
+	// 清除移动请求编号
+	BuildMoveId = FAIRequestID::InvalidRequest;
+
+	// 清除路径跟随组件引用
+	BuildPath.Reset();
+
+	// 清除请求玩家引用
+	BuildRequester.Reset();
+
+	// 清除建造目标
+	PendingBuildNode.Reset();
+}
+
+void URTSBuilderComponent::CancelBuildOrder()
+{
+	// 暂时保存当前导航任务信息
+	UPathFollowingComponent* Path = BuildPath.Get();
+
+	const FAIRequestID Id = BuildMoveId;
+
+	// 先解除事件绑定并清理建造数据
+	ClearBuildOrder();
+
+	// 检查当前执行的导航是否仍属于本次建造任务
+	if (Path && Id.IsValid() && Path->GetCurrentRequestId().GetID() == Id.GetID())
+	{
+		// 中止对应的导航任务
+		Path->AbortMove(*this, FPathFollowingResultFlags::ForcedScript, Id);
+
+		UE_LOG(LogTemp, Display, TEXT("RTS Build cleared: %s"), *GetNameSafe(GetOwner()));
+	}
+}
+
+bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
+{
+	// 保存当前任务信息
+	AResourceNode* Node = PendingBuildNode.Get();
+
+	ARTSPlayerState* Requester = BuildRequester.Get();
+
+	// 清除导航事件和任务记录
+	ClearBuildOrder();
+
+	// 获取组件所属的单位
+	ARTSUnit* Unit = GetOwner<ARTSUnit>();
+
+	// 检查单位和执行权限
+	if (!IsValid(Unit) || Unit->IsActorBeingDestroyed() || !Unit->HasAuthority() || GetNetMode() == NM_Client)
+	{
+		return false;
+	}
+
+	// 获取单位归属组件
+	const auto* Ownership = Unit->FindComponentByClass<URTSOwnershipComponent>();
+
+	// 再次验证当前是否满足建造条件
+	if (!bMoveSucceeded || !IsValid(Node) || Node->IsActorBeingDestroyed() || !IsValid(Requester) || !Ownership ||
+	    !Ownership->IsOwnedByPlayer(Requester) || !Unit->HasAbility(ERTSUnitAbility::BuildExtractor) ||
+	    !IsInBuildRange(Unit->GetCharacterMovement()->GetFeetLocation(), Node))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Build: Approach failed %s"), *Unit->GetName());
+
+		return false;
+	}
+
+	// 成功抵达矿点附近
+	UE_LOG(LogTemp, Display, TEXT("RTS Build: Arrived %s -> %s Dist=%.1f"), *Unit->GetName(), *Node->GetName(),
+	       FVector::Dist2D(Unit->GetActorLocation(), Node->GetActorLocation()));
+
+	// 后续在这里接入正式施工逻辑
+
+	return true;
+}
+
+void URTSBuilderComponent::OnBuildMoveFinished(FAIRequestID Id, const FPathFollowingResult& Result)
+{
+	// 忽略已经失效的请求和其他移动请求
+	if (!BuildMoveId.IsValid() || Id.GetID() != BuildMoveId.GetID())
+	{
+		return;
+	}
+
+	// 处理当前建造寻路的执行结果
+	FinishBuildApproach(Result.IsSuccess());
+}
+
+bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingPlayer, AResourceNode* Node)
+{
+	// 获取组件所属单位
+	ARTSUnit* Unit = GetOwner<ARTSUnit>();
+
+	// 检查单位、权限、请求玩家、矿点以及建造能力
+	if (!IsValid(Unit) || !HasBegunPlay() || GetNetMode() == NM_Client || !Unit->HasAuthority() ||
+	    Unit->IsActorBeingDestroyed() || !IsValid(RequestingPlayer) || !IsValid(Node) ||
+	    Node->IsActorBeingDestroyed() || !Unit->HasAbility(ERTSUnitAbility::BuildExtractor))
+	{
+		return false;
+	}
+
+	// 检查当前单位的归属
+	const auto* Ownership = Unit->FindComponentByClass<URTSOwnershipComponent>();
+
+	if (!Ownership || !Ownership->IsOwnedByPlayer(RequestingPlayer))
+	{
+		return false;
+	}
+
+	// 获取单位的 AI 控制器
+	AAIController* AI = Cast<AAIController>(Unit->GetController());
+
+	if (!AI)
+	{
+		return false;
+	}
+
+	// 获取路径跟随组件
+	UPathFollowingComponent* Path = AI->GetPathFollowingComponent();
+
+	// 获取导航系统
+	auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+
+	if (!Path || !Nav)
+	{
+		return false;
+	}
+
+	// 新指令通过检查后，让旧任务退出
+	Unit->OnCommandInterrupted.Broadcast();
+
+	// 停止之前的移动任务
+	AI->StopMovement();
+
+	// 保存新建造任务的信息
+	PendingBuildNode = Node;
+	BuildRequester = RequestingPlayer;
+
+	// 获取单位脚底位置
+	const FVector Feet = Unit->GetCharacterMovement()->GetFeetLocation();
+
+	// 已经位于建造范围内
+	if (IsInBuildRange(Feet, Node))
+	{
+		return FinishBuildApproach(true);
+	}
+
+	// 获取矿点中心位置
+	const FVector Center = Node->GetActorLocation();
+
+	// 计算从矿点指向工人的水平单位方向
+	FVector Direction = (Feet - Center).GetSafeNormal2D();
+
+	// 防止方向向量长度为零
+	if (Direction.IsNearlyZero())
+	{
+		Direction = FVector::ForwardVector;
+	}
+
+	// 优先搜索距离工人较近的候选站位
+	for (float Angle : {0.f, 45.f, -45.f, 90.f, -90.f, 135.f, -135.f, 180.f})
+	{
+		// 绕世界 Z 轴旋转方向向量
+		const FVector Offset = Direction.RotateAngleAxis(Angle, FVector::UpVector);
+
+		// 计算候选站位
+		const FVector Candidate = Center + Offset * 190.f;
+
+		FNavLocation Goal;
+
+		// 投影到导航网格并检查候选位置
+		if (!Nav->ProjectPointToNavigation(Candidate, Goal, FVector(30.f, 30.f, 100.f),
+		                                   &Unit->GetCharacterMovement()->GetNavAgentPropertiesRef()) ||
+		    !IsInBuildRange(Goal.Location, Node) || FVector::Dist2D(Goal.Location, Center) > 210.f)
+		{
+			continue;
+		}
+
+		// 创建移动请求
+		FAIMoveRequest Request(Goal.Location);
+
+		// 启用导航寻路
+		Request.SetUsePathfinding(true);
+
+		// 禁止使用不完整路径
+		Request.SetAllowPartialPath(false);
+
+		// 已经手动完成导航投影
+		Request.SetProjectGoalLocation(false);
+
+		// 设置抵达容差
+		Request.SetAcceptanceRadius(20.f);
+
+		// 不额外计入角色胶囊体半径
+		Request.SetReachTestIncludesAgentRadius(false);
+
+		// 正式提交移动请求
+		const FPathFollowingRequestResult Move = AI->MoveTo(Request);
+
+		// 已经位于目标附近
+		if (Move.Code == EPathFollowingRequestResult::AlreadyAtGoal)
+		{
+			return FinishBuildApproach(true);
+		}
+
+		// 导航请求提交成功
+		if (Move.Code == EPathFollowingRequestResult::RequestSuccessful)
+		{
+			// 保存当前请求编号
+			BuildMoveId = Move.MoveId;
+
+			// 保存路径跟随组件
+			BuildPath = Path;
+
+			// 绑定移动完成事件
+			BuildFinishedHandle = Path->OnRequestFinished.AddUObject(this, &URTSBuilderComponent::OnBuildMoveFinished);
+
+			UE_LOG(LogTemp, Display, TEXT("RTS Build: Moving %s -> %s Id=%u"), *Unit->GetName(), *Node->GetName(),
+			       BuildMoveId.GetID());
+
+			return true;
+		}
+	}
+
+	// 所有候选位置均不可用
+	return FinishBuildApproach(false);
+}

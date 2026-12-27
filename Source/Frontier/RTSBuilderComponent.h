@@ -1,0 +1,65 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "AITypes.h"
+#include "RTSBuilderComponent.generated.h"
+
+class ARTSPlayerState;
+class AResourceNode;
+class UPathFollowingComponent;
+struct FPathFollowingResult;
+
+// 由单位根据兵种能力动态创建
+UCLASS(ClassGroup = (RTS))
+class FRONTIER_API URTSBuilderComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	URTSBuilderComponent();
+
+	// 尝试接收采集设施建造指令
+	bool TryBuildExtractorCommand(ARTSPlayerState* RequestingPlayer, AResourceNode* Node);
+
+protected:
+	virtual void BeginPlay() override;
+
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	// ==================== 建造任务数据 ====================
+
+	// 当前等待执行的矿点建造目标
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Build")
+	TWeakObjectPtr<AResourceNode> PendingBuildNode;
+
+	// 发出当前建造指令的玩家
+	TWeakObjectPtr<ARTSPlayerState> BuildRequester;
+
+	// 当前建造导航对应的路径跟随组件
+	TWeakObjectPtr<UPathFollowingComponent> BuildPath;
+
+	// 当前建造移动请求编号
+	FAIRequestID BuildMoveId;
+
+	// 导航完成事件的绑定句柄
+	FDelegateHandle BuildFinishedHandle;
+
+	// ==================== 建造任务管理 ====================
+
+	// 检查指定位置是否满足建造范围
+	bool IsInBuildRange(const FVector& Feet, const AResourceNode* Node) const;
+
+	// 清理当前建造指令
+	void ClearBuildOrder();
+
+	// 主动取消当前建造任务
+	void CancelBuildOrder();
+
+	// 处理建造寻路结束
+	bool FinishBuildApproach(bool bMoveSucceeded);
+
+	// 监听导航请求完成事件
+	void OnBuildMoveFinished(FAIRequestID Id, const FPathFollowingResult& Result);
+};

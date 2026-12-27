@@ -9,6 +9,7 @@
 #include "RTSTrainingWidget.h"
 #include "RTSSelectionWidget.h"
 #include "ResourceNode.h"
+#include "RTSBuilderComponent.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -1073,8 +1074,8 @@ void ARTSPlayerController::HandleResourceNodeCommand(AResourceNode* Node)
 		return;
 	}
 
-	// 当前最合适的建造单位
-	ARTSUnit* BestBuilder = nullptr;
+	// 当前最合适的建造组件
+	URTSBuilderComponent* BestBuilder = nullptr;
 
 	// 当前最短距离的平方
 	double BestDistanceSq = 0.0;
@@ -1090,13 +1091,22 @@ void ARTSPlayerController::HandleResourceNodeCommand(AResourceNode* Node)
 			continue;
 		}
 
+		// 获取当前单位的建造组件
+		auto* Builder = Unit->FindComponentByClass<URTSBuilderComponent>();
+
+		// 检查组件是否有效且已经注册
+		if (!IsValid(Builder) || !Builder->IsRegistered())
+		{
+			continue;
+		}
+
 		// 计算单位与矿点之间的水平距离平方
 		const double DistanceSq = FVector::DistSquared2D(Unit->GetActorLocation(), Node->GetActorLocation());
 
 		// 选择距离矿点最近的建造单位
 		if (!BestBuilder || DistanceSq < BestDistanceSq)
 		{
-			BestBuilder = Unit;
+			BestBuilder = Builder;
 
 			BestDistanceSq = DistanceSq;
 		}
