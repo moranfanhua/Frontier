@@ -3,10 +3,14 @@
 
 #include "Components/TextBlock.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/World.h"
 
 void URTSResourceWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+
+	// 初始状态隐藏训练反馈
+	HideTrainingFeedback();
 
 	// 获取拥有当前 UI 的玩家状态
 	ARTSPlayerState* RTSPlayerState = GetOwningPlayerState<ARTSPlayerState>();
@@ -57,6 +61,12 @@ void URTSResourceWidget::SetObservedPlayerState(ARTSPlayerState* NewPlayerState)
 
 void URTSResourceWidget::NativeDestruct()
 {
+	// 清理训练反馈定时器
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(FeedbackTimer);
+	}
+
 	// 解除委托绑定并清除玩家状态引用
 	SetObservedPlayerState(nullptr);
 
@@ -84,4 +94,45 @@ void URTSResourceWidget::HandlePopulationChanged(int32 Current, int32 Reserved, 
 	// 更新人口文本
 	PopulationText->SetText(FText::Format(NSLOCTEXT("RTS", "Population", "人口 {0} / {1}（预留 {2}）"),
 	                                      FText::AsNumber(Current), FText::AsNumber(Cap), FText::AsNumber(Reserved)));
+}
+
+void URTSResourceWidget::ShowTrainingFeedback(const FText& Message)
+{
+	UWorld* World = GetWorld();
+
+	// 检查世界和提示控件
+	if (!World || !TrainingFeedbackText)
+	{
+		return;
+	}
+
+	// 获取定时器管理器
+	auto& Timers = World->GetTimerManager();
+
+	// 清除上一条提示的定时器
+	Timers.ClearTimer(FeedbackTimer);
+
+	// 空消息表示清除提示
+	if (Message.IsEmpty())
+	{
+		HideTrainingFeedback();
+		return;
+	}
+
+	// 更新提示内容
+	TrainingFeedbackText->SetText(Message);
+
+	// 显示提示，并允许鼠标穿透
+	TrainingFeedbackText->SetVisibility(ESlateVisibility::HitTestInvisible);
+
+	// 两秒后自动隐藏
+	Timers.SetTimer(FeedbackTimer, this, &URTSResourceWidget::HideTrainingFeedback, 2.f, false);
+}
+
+void URTSResourceWidget::HideTrainingFeedback()
+{
+	if (TrainingFeedbackText)
+	{
+		TrainingFeedbackText->SetVisibility(ESlateVisibility::Collapsed);
+	}
 }

@@ -783,8 +783,43 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 		return;
 	}
 
-	// 向基地发送指定兵种的训练请求
-	Foundation->TryTrainUnit(RequestingPlayer, UnitType);
+	// 向基地提交训练请求，获取执行结果
+	const ERTSTrainResult Result = Foundation->TryTrainUnit(RequestingPlayer, UnitType);
+
+	// 检查反馈界面
+	if (!IsValid(ResourceWidget))
+	{
+		return;
+	}
+
+	// 根据训练结果生成提示内容
+	FText Message;
+
+	switch (Result)
+	{
+	case ERTSTrainResult::Success:
+		// 成功时保持空文本，清除旧提示
+		break;
+
+	case ERTSTrainResult::QueueFull:
+		Message = NSLOCTEXT("RTS", "TrainQueueFull", "生产队列已满");
+		break;
+
+	case ERTSTrainResult::NotEnoughResources:
+		Message = NSLOCTEXT("RTS", "TrainNoFunds", "资源不足");
+		break;
+
+	case ERTSTrainResult::PopulationFull:
+		Message = NSLOCTEXT("RTS", "TrainNoSpace", "人口已满（含预留）");
+		break;
+
+	default:
+		Message = NSLOCTEXT("RTS", "TrainRejected", "当前无法训练该单位");
+		break;
+	}
+
+	// 将反馈交给 UI 显示
+	ResourceWidget->ShowTrainingFeedback(Message);
 }
 
 void ARTSPlayerController::RefreshSelectionPanel()

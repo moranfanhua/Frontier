@@ -22,6 +22,17 @@ enum class ERTSProductionState : uint8
 	WaitingForSpace
 };
 
+// 训练请求执行结果
+UENUM()
+enum class ERTSTrainResult : uint8
+{
+	Rejected,           // 请求被拒绝
+	Success,            // 下单成功
+	QueueFull,          // 生产队列已满
+	NotEnoughResources, // 资源不足
+	PopulationFull      // 人口已满
+};
+
 USTRUCT()
 struct FRTSTrainingOrder
 {
@@ -128,7 +139,7 @@ public:
 	TArray<const URTSUnitDefinition*> GetTrainableDefinitions() const;
 
 	// 尝试训练指定单位
-	bool TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitType UnitType);
+	ERTSTrainResult TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitType UnitType);
 
 	// 尝试取消指定的生产订单
 	bool TryCancelTraining(ARTSPlayerState* RequestingPlayer, FGuid OrderId);
