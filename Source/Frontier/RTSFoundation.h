@@ -56,6 +56,22 @@ struct FRTSTrainingOrder
 	int32 ReservedPopulation = 1;
 };
 
+// 提供给 UI 使用的生产订单快照
+struct FRTSQueueEntry
+{
+	// 订单唯一编号
+	FGuid OrderId;
+
+	// 兵种显示名称
+	FText UnitName;
+
+	// 订单训练时长
+	float Duration = 0.f;
+
+	// 是否正在等待出生空位
+	bool bWaitingForSpace = false;
+};
+
 UCLASS()
 class FRONTIER_API ARTSFoundation : public AActor, public IRTSSelectable
 {
@@ -77,6 +93,9 @@ public:
 
 	// 查询队首订单的训练进度及剩余时间
 	bool TryGetFrontProgress(float& OutFraction, float& OutRemaining) const;
+
+	// 获取当前生产队列的展示快照
+	TArray<FRTSQueueEntry> GetQueueSnapshot() const;
 
 	// 获取生产队列最大容量
 	int32 GetQueueCapacity() const

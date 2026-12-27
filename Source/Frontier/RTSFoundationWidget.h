@@ -9,6 +9,8 @@ class UButton;
 class UTextBlock;
 class UWidgetSwitcher;
 class URTSProductionProgressWidget;
+class URTSQueueEntryWidget;
+class UVerticalBox;
 
 UCLASS(Abstract)
 class FRONTIER_API URTSFoundationWidget : public UUserWidget
@@ -67,6 +69,19 @@ private:
 	// 当前生产进度控件
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<URTSProductionProgressWidget> ProgressView;
+
+	// ==================== 生产队列列表 ====================
+
+	// 单笔订单控件的蓝图类
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|UI")
+	TSubclassOf<URTSQueueEntryWidget> QueueEntryClass;
+
+	// 存放所有订单的垂直容器
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UVerticalBox> QueueList;
+
+	// 根据基地真实订单重建列表
+	void RebuildQueue(const ARTSFoundation* Foundation);
 
 	// ==================== 按钮回调 ====================
 

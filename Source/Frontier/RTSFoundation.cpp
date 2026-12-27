@@ -1038,3 +1038,39 @@ bool ARTSFoundation::TryGetFrontProgress(float& OutFraction, float& OutRemaining
 
 	return true;
 }
+
+TArray<FRTSQueueEntry> ARTSFoundation::GetQueueSnapshot() const
+{
+	// 创建用于 UI 展示的数组
+	TArray<FRTSQueueEntry> Result;
+
+	// 提前分配数组容量
+	Result.Reserve(TrainingQueue.Num());
+
+	// 按真实生产顺序遍历队列
+	for (int32 i = 0; i < TrainingQueue.Num(); ++i)
+	{
+		// 获取当前订单
+		const FRTSTrainingOrder& Order = TrainingQueue[i];
+
+		// 获取订单对应的兵种定义
+		const URTSUnitDefinition* Def = Order.Definition.Get();
+
+		// 创建一条展示数据
+		FRTSQueueEntry& Entry = Result.AddDefaulted_GetRef();
+
+		// 保存真实订单编号
+		Entry.OrderId = Order.OrderId;
+
+		// 保存兵种名称
+		Entry.UnitName = IsValid(Def) ? Def->DisplayName : NSLOCTEXT("RTS", "UnknownQueueUnit", "未知兵种");
+
+		// 保存训练时长
+		Entry.Duration = Order.Duration;
+
+		// 只有队首订单可能正在等待出生空位
+		Entry.bWaitingForSpace = i == 0 && ProductionState == ERTSProductionState::WaitingForSpace;
+	}
+
+	return Result;
+}

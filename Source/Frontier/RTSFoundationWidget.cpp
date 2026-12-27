@@ -1,11 +1,13 @@
 #include "RTSFoundationWidget.h"
 #include "RTSFoundation.h"
 #include "RTSProductionProgressWidget.h"
+#include "RTSQueueEntryWidget.h"
 
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "Input/Reply.h"
+#include "Components/VerticalBox.h"
 
 void URTSFoundationWidget::NativeOnInitialized()
 {
@@ -61,6 +63,9 @@ void URTSFoundationWidget::RefreshSummary(const ARTSFoundation* Foundation)
 	// 更新进度控件的观察目标
 	ProgressView->Observe(Foundation);
 
+	// 根据当前生产队列重建订单列表
+	RebuildQueue(Foundation);
+
 	if (!IsValid(Foundation))
 	{
 		return;
@@ -91,4 +96,47 @@ FReply URTSFoundationWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, 
 {
 	// 消耗管理窗口内部的鼠标按下事件
 	return FReply::Handled();
+}
+
+void URTSFoundationWidget::RebuildQueue(const ARTSFoundation* Foundation)
+{
+	// 清除旧的订单控件
+	QueueList->ClearChildren();
+
+	// 基地失效或当前没有订单
+	if (!IsValid(Foundation) || Foundation->GetTrainingCount() == 0)
+	{
+		return;
+	}
+
+	// 检查订单控件蓝图是否配置
+	if (!QueueEntryClass)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Queue UI: QueueEntryClass missing"));
+
+		return;
+	}
+
+	// 获取当前生产队列快照
+	const TArray<FRTSQueueEntry> Entries = Foundation->GetQueueSnapshot();
+
+	// 按顺序创建订单控件
+	for (int32 i = 0; i < Entries.Num(); ++i)
+	{
+		URTSQueueEntryWidget* Row = CreateWidget<URTSQueueEntryWidget>(GetOwningPlayer(), QueueEntryClass);
+
+		// 检查创建结果
+		if (!Row)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("RTS Queue UI: CreateWidget failed"));
+
+			break;
+		}
+
+		// 初始化订单内容
+		Row->SetEntry(Entries[i], i);
+
+		// 加入垂直列表
+		QueueList->AddChildToVerticalBox(Row);
+	}
 }
