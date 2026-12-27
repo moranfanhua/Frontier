@@ -8,6 +8,7 @@ class ARTSFoundation;
 class UButton;
 class UTextBlock;
 class UWidgetSwitcher;
+class URTSProductionProgressWidget;
 
 UCLASS(Abstract)
 class FRONTIER_API URTSFoundationWidget : public UUserWidget
@@ -62,6 +63,10 @@ private:
 	// 当前生产摘要
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> QueueSummaryText;
+
+	// 当前生产进度控件
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<URTSProductionProgressWidget> ProgressView;
 
 	// ==================== 按钮回调 ====================
 

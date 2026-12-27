@@ -988,3 +988,53 @@ void ARTSFoundation::RefreshRallyVisual()
 	// 显示集结点
 	RallyVisual->SetHiddenInGame(false);
 }
+
+bool ARTSFoundation::TryGetFrontProgress(float& OutFraction, float& OutRemaining) const
+{
+	// 初始化输出参数
+	OutFraction = 0.f;
+	OutRemaining = 0.f;
+
+	// 当前没有生产订单
+	if (TrainingQueue.IsEmpty())
+	{
+		return false;
+	}
+
+	// 训练已经完成，正在等待出生空位
+	if (ProductionState == ERTSProductionState::WaitingForSpace)
+	{
+		OutFraction = 1.f;
+
+		return true;
+	}
+
+	// 获取队首订单下单时保存的训练时长
+	const float Duration = TrainingQueue[0].Duration;
+
+	// 检查生产状态和训练时长
+	if (ProductionState != ERTSProductionState::Training || Duration <= 0.f)
+	{
+		return false;
+	}
+
+	// 获取计时器管理器
+	const FTimerManager& Timers = GetWorldTimerManager();
+
+	// 检查训练计时器是否仍然存在
+	if (!Timers.TimerExists(TrainingTimerHandle))
+	{
+		return false;
+	}
+
+	// 查询真实剩余时间
+	const float Seconds = Timers.GetTimerRemaining(TrainingTimerHandle);
+
+	// 限制剩余时间范围
+	OutRemaining = FMath::Clamp(Seconds, 0.f, Duration);
+
+	// 计算实际训练进度
+	OutFraction = FMath::Clamp(1.f - OutRemaining / Duration, 0.f, 1.f);
+
+	return true;
+}

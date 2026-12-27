@@ -75,6 +75,15 @@ public:
 		return TrainingQueue.Num();
 	}
 
+	// 查询队首订单的训练进度及剩余时间
+	bool TryGetFrontProgress(float& OutFraction, float& OutRemaining) const;
+
+	// 获取生产队列最大容量
+	int32 GetQueueCapacity() const
+	{
+		return MaxQueueSize;
+	}
+
 	// 获取当前生产状态
 	ERTSProductionState GetProductionState() const
 	{

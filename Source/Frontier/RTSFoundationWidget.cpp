@@ -1,5 +1,6 @@
 #include "RTSFoundationWidget.h"
 #include "RTSFoundation.h"
+#include "RTSProductionProgressWidget.h"
 
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -57,6 +58,9 @@ void URTSFoundationWidget::ShowFoundation(const ARTSFoundation* Foundation)
 
 void URTSFoundationWidget::RefreshSummary(const ARTSFoundation* Foundation)
 {
+	// 更新进度控件的观察目标
+	ProgressView->Observe(Foundation);
+
 	if (!IsValid(Foundation))
 	{
 		return;
@@ -65,7 +69,7 @@ void URTSFoundationWidget::RefreshSummary(const ARTSFoundation* Foundation)
 	// 获取当前训练兵种
 	const URTSUnitDefinition* Def = Foundation->GetFrontDefinition();
 
-	// 如果没有训练订单
+	// 当前没有训练订单
 	if (!IsValid(Def))
 	{
 		QueueSummaryText->SetText(NSLOCTEXT("RTS", "QueueIdle", "暂无训练"));
@@ -77,10 +81,10 @@ void URTSFoundationWidget::RefreshSummary(const ARTSFoundation* Foundation)
 	const bool bWaiting = Foundation->GetProductionState() == ERTSProductionState::WaitingForSpace;
 
 	// 更新右侧生产摘要
-	QueueSummaryText->SetText(FText::Format(bWaiting
-	                                            ? NSLOCTEXT("RTS", "WindowWaiting", "{0} · 等待空位\n队列共 {1} 单")
-	                                            : NSLOCTEXT("RTS", "WindowTraining", "正在训练 {0}\n队列共 {1} 单"),
-	                                        Def->DisplayName, FText::AsNumber(Foundation->GetTrainingCount())));
+	QueueSummaryText->SetText(FText::Format(bWaiting ? NSLOCTEXT("RTS", "WindowWaiting", "{0} · 等待空位\n队列 {1}/{2}")
+	                                                 : NSLOCTEXT("RTS", "WindowTraining", "正在训练 {0}\n队列 {1}/{2}"),
+	                                        Def->DisplayName, FText::AsNumber(Foundation->GetTrainingCount()),
+	                                        FText::AsNumber(Foundation->GetQueueCapacity())));
 }
 
 FReply URTSFoundationWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)

@@ -1,5 +1,6 @@
 #include "RTSSelectionWidget.h"
 #include "RTSFoundation.h"
+#include "RTSProductionProgressWidget.h"
 
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -24,6 +25,9 @@ void URTSSelectionWidget::HandleManageClicked()
 
 void URTSSelectionWidget::RefreshSummary(const ARTSFoundation* Foundation)
 {
+	// 更新进度控件的观察目标
+	ProgressView->Observe(Foundation);
+
 	// 获取当前训练的兵种
 	const URTSUnitDefinition* Def = Foundation->GetFrontDefinition();
 
@@ -38,10 +42,11 @@ void URTSSelectionWidget::RefreshSummary(const ARTSFoundation* Foundation)
 	// 判断是否正在等待出生点
 	const bool bWaiting = Foundation->GetProductionState() == ERTSProductionState::WaitingForSpace;
 
-	// 根据生产状态刷新文本
-	StatusText->SetText(FText::Format(bWaiting ? NSLOCTEXT("RTS", "WaitForSpace", "{0} 等待空位 · 队列 {1}")
-	                                           : NSLOCTEXT("RTS", "TrainingNow", "正在训练 {0} · 队列 {1}"),
-	                                  Def->DisplayName, FText::AsNumber(Foundation->GetTrainingCount())));
+	// 更新生产状态与队列容量
+	StatusText->SetText(FText::Format(bWaiting ? NSLOCTEXT("RTS", "WaitForSpace", "{0} 等待空位 · 队列 {1}/{2}")
+	                                           : NSLOCTEXT("RTS", "TrainingNow", "正在训练 {0} · 队列 {1}/{2}"),
+	                                  Def->DisplayName, FText::AsNumber(Foundation->GetTrainingCount()),
+	                                  FText::AsNumber(Foundation->GetQueueCapacity())));
 }
 
 FReply URTSSelectionWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)

@@ -7,6 +7,7 @@
 class UButton;
 class UTextBlock;
 class ARTSFoundation;
+class URTSProductionProgressWidget;
 
 UCLASS(Abstract)
 class FRONTIER_API URTSSelectionWidget : public UUserWidget
@@ -26,6 +27,10 @@ protected:
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
 private:
+	// 训练进度控件
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<URTSProductionProgressWidget> ProgressView;
+
 	// 当前生产状态文本
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> StatusText;
