@@ -424,12 +424,29 @@ bool URTSBuilderComponent::CanConstruct() const
 
 void URTSBuilderComponent::FinishConstruction()
 {
-	// 再次检查施工条件，并标记矿点完工
-	if (CanConstruct() && PendingBuildNode->MarkBuilt(this))
+	// 再次检查施工条件
+	if (CanConstruct())
 	{
-		UE_LOG(LogTemp, Display, TEXT("RTS Build: Completed %s"), *PendingBuildNode->GetName());
+		// 获取当前矿点
+		auto* Node = PendingBuildNode.Get();
+
+		// 获取建造费用的支付玩家
+		auto* Player = BuildRequester.Get();
+
+		// 尝试创建采集设施
+		if (Node->TryCreateExtractor(this, Player))
+		{
+			UE_LOG(LogTemp, Display, TEXT("RTS Build: Completed %s"), *Node->GetName());
+		}
+		else if (IsValid(Player))
+		{
+			// 设施生成或初始化失败，退还建造费用
+			UE_LOG(LogTemp, Warning, TEXT("RTS Build: Extractor failed, refund %d"), BuildCost);
+
+			Player->AddResources(BuildCost);
+		}
 	}
 
-	// 清理施工任务并释放预占
+	// 清理施工任务并释放矿点预占
 	ClearBuildOrder();
 }

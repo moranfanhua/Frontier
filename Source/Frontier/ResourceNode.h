@@ -7,6 +7,8 @@
 class USceneComponent;
 class UStaticMeshComponent;
 class URTSBuilderComponent;
+class AExtractor;
+class ARTSPlayerState;
 
 UCLASS()
 class FRONTIER_API AResourceNode : public AActor
@@ -44,14 +46,18 @@ public:
 	// 释放矿点预占
 	void ReleaseReservation(const URTSBuilderComponent* Builder);
 
-	// 判断矿点是否已经完成建设
+	// 判断当前矿点是否存在有效的采集设施
 	bool IsBuilt() const
 	{
-		return bBuilt;
+		return ActiveExtractor.IsValid();
 	}
 
-	// 将矿点标记为已完成建设
-	bool MarkBuilt(const URTSBuilderComponent* Builder);
+	// 尝试创建采集设施
+	bool TryCreateExtractor(const URTSBuilderComponent* Builder, ARTSPlayerState* Player);
+
+protected:
+	// 矿点退出游戏世界时清理关联设施
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
 	// ==================== 矿点预占 ====================
@@ -60,9 +66,13 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Build")
 	TWeakObjectPtr<URTSBuilderComponent> ReservedBy;
 
-	// 矿点是否已经完成建设
+	// 采集设施生成时使用的建筑类
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build")
+	TSubclassOf<AExtractor> ExtractorClass;
+
+	// 当前矿点上已经建成的采集设施
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Build")
-	bool bBuilt = false;
+	TWeakObjectPtr<AExtractor> ActiveExtractor;
 
 	// ==================== 场景组件 ====================
 
