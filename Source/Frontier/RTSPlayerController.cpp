@@ -1,6 +1,6 @@
 #include "RTSPlayerController.h"
 #include "RTSUnit.h"
-#include "RTSSelectable.h"
+#include "RTSSelectionComponent.h"
 #include "RTSOwnershipComponent.h"
 #include "RTSPlayerState.h"
 #include "RTSResourceWidget.h"
@@ -20,8 +20,28 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/HitResult.h"
 #include "InputCoreTypes.h"
-#include "EngineUtils.h"
 #include "Math/Box2D.h"
+
+ARTSPlayerController::ARTSPlayerController()
+{
+	SelectionComponent = CreateDefaultSubobject<URTSSelectionComponent>(TEXT("SelectionComponent"));
+}
+
+void ARTSPlayerController::StopObservingFoundation()
+{
+	if (auto* Foundation = ObservedFoundation.Get())
+	{
+		Foundation->OnProductionChanged.RemoveAll(this);
+	}
+	ObservedFoundation.Reset();
+}
+
+void ARTSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
+{
+	SelectionComponent->OnSelectionChanged.RemoveAll(this);
+	StopObservingFoundation();
+	Super::EndPlay(Reason);
+}
 
 bool ARTSPlayerController::IsFoundationWindowOpen() const
 {
@@ -33,9 +53,9 @@ void ARTSPlayerController::PlayerTick(float DeltaTime)
 	Super::PlayerTick(DeltaTime);
 
 	// 只检查本地玩家当前选择的非单位对象
-	if (IsLocalController() && !SelectedNonUnit.IsExplicitlyNull() && !CanControlActor(SelectedNonUnit.Get()))
+	if (IsLocalController() && SelectionComponent->GetNonUnit())
 	{
-		ClearSelection();
+		SelectionComponent->CleanupInvalidUnits();
 	}
 }
 
@@ -76,6 +96,7 @@ void ARTSPlayerController::BeginPlay()
 	}
 
 	// 创建玩家资源界面
+	SelectionComponent->OnSelectionChanged.AddUObject(this, &ARTSPlayerController::RefreshSelectionPanel);
 	CreateResourceWidget();
 }
 
@@ -162,92 +183,7 @@ void ARTSPlayerController::OnLeftClick()
 	AActor* HitActor = bHit ? HitResult.GetActor() : nullptr;
 
 	// 交给统一选择函数处理
-	SelectActor(HitActor, bShiftPressed);
-}
-
-void ARTSPlayerController::SelectActor(AActor* NewActor, bool bShiftPressed)
-{
-	// 清理失效单位
-	CleanupInvalidUnits();
-
-	// 检查目标是否实现选择接口
-	IRTSSelectable* Selectable = IsValid(NewActor) ? Cast<IRTSSelectable>(NewActor) : nullptr;
-
-	// 点击空地或不可选择对象
-	if (!Selectable)
-	{
-		if (!bShiftPressed)
-		{
-			ClearSelection();
-			UE_LOG(LogTemp, Display, TEXT("RTS Selection Cleared"));
-		}
-
-		return;
-	}
-
-	// 检查当前玩家是否具有控制权
-	if (!CanControlActor(NewActor))
-	{
-		UE_LOG(LogTemp, Display, TEXT("RTS Selection Denied: %s"), *GetNameSafe(NewActor));
-
-		// 普通点击不可控制对象时清空选择
-		if (!bShiftPressed)
-		{
-			ClearSelection();
-		}
-
-		return;
-	}
-
-	// 判断是否属于可编队移动的单位
-	ARTSUnit* Unit = Cast<ARTSUnit>(NewActor);
-
-	// Shift 仅处理士兵之间的多选
-	if (bShiftPressed)
-	{
-		if (!Unit || SelectedNonUnit.IsValid())
-		{
-			return;
-		}
-
-		const TWeakObjectPtr<ARTSUnit> UnitPtr(Unit);
-
-		if (SelectedUnits.Contains(UnitPtr))
-		{
-			SelectedUnits.Remove(UnitPtr);
-
-			Selectable->SetRTSSelected(false);
-		}
-		else
-		{
-			SelectedUnits.Add(UnitPtr);
-
-			Selectable->SetRTSSelected(true);
-		}
-	}
-	else
-	{
-		// 普通左键替换当前选择
-		ClearSelection();
-
-		if (Unit)
-		{
-			SelectedUnits.Add(TWeakObjectPtr<ARTSUnit>(Unit));
-		}
-		else
-		{
-			SelectedNonUnit = NewActor;
-
-			// 选中基地时刷新训练面板
-			RefreshSelectionPanel();
-		}
-
-		// 通过接口通知对象被选中
-		Selectable->SetRTSSelected(true);
-	}
-
-	UE_LOG(LogTemp, Display, TEXT("RTS Selected Units: %d, Other: %s"), SelectedUnits.Num(),
-	       *GetNameSafe(SelectedNonUnit.Get()));
+	SelectionComponent->SelectActor(HitActor, bShiftPressed);
 }
 
 void ARTSPlayerController::OnRightClick()
@@ -259,13 +195,13 @@ void ARTSPlayerController::OnRightClick()
 	}
 
 	// 清理失效或失去控制权的选择
-	CleanupInvalidUnits();
+	SelectionComponent->CleanupInvalidUnits();
 
 	// 获取当前选中的基地
-	ARTSFoundation* SelectedFoundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+	ARTSFoundation* SelectedFoundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
 
 	// 既没有选中士兵，也没有选中基地
-	if (SelectedUnits.IsEmpty() && !IsValid(SelectedFoundation))
+	if (SelectionComponent->GetUnits().IsEmpty() && !IsValid(SelectedFoundation))
 	{
 		return;
 	}
@@ -293,7 +229,7 @@ void ARTSPlayerController::OnRightClick()
 		       Node->GetIncomeInterval());
 
 		// 只有选中了单位，才尝试发送建造指令
-		if (SelectedUnits.Num() > 0)
+		if (SelectionComponent->GetUnits().Num() > 0)
 		{
 			HandleResourceNodeCommand(Node);
 		}
@@ -337,7 +273,7 @@ void ARTSPlayerController::OnRightClick()
 	}
 
 	// 获取当前选中单位数量
-	const int32 UnitCount = SelectedUnits.Num();
+	const int32 UnitCount = SelectionComponent->GetUnits().Num();
 
 	// 编队间距
 	constexpr float Spacing = 150.f;
@@ -362,7 +298,7 @@ void ARTSPlayerController::OnRightClick()
 	// 给各单位下达移动指令
 	for (int32 i = 0; i < UnitCount; ++i)
 	{
-		ARTSUnit* Unit = SelectedUnits[i].Get();
+		ARTSUnit* Unit = SelectionComponent->GetUnits()[i].Get();
 
 		// 再次验证单位控制权
 		if (!CanControlActor(Unit))
@@ -371,81 +307,6 @@ void ARTSPlayerController::OnRightClick()
 		}
 
 		Unit->MoveToLocationCommand(ValidLocations[i]);
-	}
-}
-
-void ARTSPlayerController::ClearSelection()
-{
-	// 取消所有单位的选中状态
-	for (const TWeakObjectPtr<ARTSUnit>& UnitPtr : SelectedUnits)
-	{
-		if (ARTSUnit* Unit = UnitPtr.Get())
-		{
-			Unit->SetRTSSelected(false);
-		}
-	}
-
-	SelectedUnits.Reset();
-
-	// 取消非单位对象的选中状态
-	if (AActor* Actor = SelectedNonUnit.Get())
-	{
-		// 解除生产状态监听
-		if (ARTSFoundation* Foundation = Cast<ARTSFoundation>(Actor))
-		{
-			Foundation->OnProductionChanged.RemoveAll(this);
-		}
-
-		// 解除基地退出事件监听
-		Actor->OnEndPlay.RemoveDynamic(this, &ARTSPlayerController::OnSelectedFoundationEnded);
-
-		if (IRTSSelectable* Selectable = Cast<IRTSSelectable>(Actor))
-		{
-			Selectable->SetRTSSelected(false);
-		}
-	}
-
-	SelectedNonUnit.Reset();
-
-	// 隐藏训练面板
-	RefreshSelectionPanel();
-}
-
-void ARTSPlayerController::CleanupInvalidUnits()
-{
-	// 倒序遍历，允许安全移除数组元素
-	for (int32 i = SelectedUnits.Num() - 1; i >= 0; --i)
-	{
-		ARTSUnit* Unit = SelectedUnits[i].Get();
-
-		// 移除已经销毁的单位
-		if (!Unit)
-		{
-			SelectedUnits.RemoveAt(i);
-			continue;
-		}
-
-		// 移除已经失去控制权的单位
-		if (!CanControlActor(Unit))
-		{
-			Unit->SetRTSSelected(false);
-
-			SelectedUnits.RemoveAt(i);
-		}
-	}
-
-	// 检查基地等非单位对象
-	if (AActor* Actor = SelectedNonUnit.Get())
-	{
-		if (!CanControlActor(Actor))
-		{
-			ClearSelection();
-		}
-	}
-	else
-	{
-		SelectedNonUnit.Reset();
-		RefreshSelectionPanel();
 	}
 }
 
@@ -458,32 +319,12 @@ void ARTSPlayerController::OnLeftMousePressed()
 	}
 
 	// 获取鼠标按下时的屏幕坐标
-	bIsSelecting = GetMousePosition(SelectionStart.X, SelectionStart.Y);
+	SelectionComponent->BeginDrag();
 }
 
 bool ARTSPlayerController::GetSelectionBox(FBox2D& OutBox) const
 {
-	if (!bIsSelecting)
-	{
-		return false;
-	}
-
-	// 当前鼠标位置
-	FVector2D CurrentMousePosition;
-
-	if (!GetMousePosition(CurrentMousePosition.X, CurrentMousePosition.Y))
-	{
-		return false;
-	}
-
-	// 创建一个空的二维包围盒
-	OutBox = FBox2D(ForceInit);
-
-	// 将起点和终点加入包围盒
-	OutBox += SelectionStart;
-	OutBox += CurrentMousePosition;
-
-	return true;
+	return SelectionComponent->GetSelectionBox(OutBox);
 }
 
 void ARTSPlayerController::OnLeftMouseReleased()
@@ -501,7 +342,7 @@ void ARTSPlayerController::OnLeftMouseReleased()
 	const bool bHasBox = GetSelectionBox(SelectionBox);
 
 	// 结束拖拽状态
-	bIsSelecting = false;
+	SelectionComponent->CancelDrag();
 
 	if (!bHasBox)
 	{
@@ -522,72 +363,12 @@ void ARTSPlayerController::OnLeftMouseReleased()
 	const bool bShiftPressed = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
 
 	// 执行框选
-	BoxSelectUnits(SelectionBox, bShiftPressed);
+	SelectionComponent->BoxSelectUnits(SelectionBox, bShiftPressed);
 }
 
 void ARTSPlayerController::CancelSelectionDrag()
 {
-	bIsSelecting = false;
-}
-
-void ARTSPlayerController::BoxSelectUnits(const FBox2D& SelectionBox, bool bShiftPressed)
-{
-	// 清除失效引用
-	CleanupInvalidUnits();
-
-	// 选中基地时禁止 Shift 追加框选
-	if (bShiftPressed && SelectedNonUnit.IsValid())
-	{
-		return;
-	}
-
-	// 普通框选替换已有选择
-	if (!bShiftPressed)
-	{
-		ClearSelection();
-	}
-
-	// 遍历当前世界中所有 RTS 单位
-	for (TActorIterator<ARTSUnit> It(GetWorld()); It; ++It)
-	{
-		ARTSUnit* Unit = *It;
-
-		// 只允许框选自己拥有的单位
-		if (!CanControlActor(Unit))
-		{
-			continue;
-		}
-
-		// 获取单位的世界坐标
-		const FVector WorldLocation = Unit->GetActorLocation();
-
-		// 保存投影后的屏幕坐标
-		FVector2D ScreenLocation;
-
-		const bool bProjected = ProjectWorldLocationToScreen(WorldLocation, ScreenLocation, false);
-
-		// 投影失败时跳过
-		if (!bProjected)
-		{
-			continue;
-		}
-
-		// 判断单位中心是否在矩形内
-		if (!SelectionBox.IsInsideOrOn(ScreenLocation))
-		{
-			continue;
-		}
-
-		// 加入选择集合，避免重复
-		const TWeakObjectPtr<ARTSUnit> UnitPtr(Unit);
-
-		SelectedUnits.AddUnique(UnitPtr);
-
-		// 显示选中圆环
-		Unit->SetRTSSelected(true);
-	}
-
-	UE_LOG(LogTemp, Display, TEXT("RTS Box Selected Count: %d"), SelectedUnits.Num());
+	SelectionComponent->CancelDrag();
 }
 
 bool ARTSPlayerController::CanControlActor(const AActor* TargetActor) const
@@ -681,10 +462,10 @@ void ARTSPlayerController::OnRep_PlayerState()
 void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 {
 	// 清理失效或已经失去控制权的选择
-	CleanupInvalidUnits();
+	SelectionComponent->CleanupInvalidUnits();
 
 	// 获取当前选中的基地
-	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
 
 	// 检查是否选中了基地
 	if (!IsValid(Foundation))
@@ -759,6 +540,8 @@ void ARTSPlayerController::RefreshSelectionPanel()
 		return;
 	}
 
+	StopObservingFoundation();
+
 	// 选择发生变化时，先收起管理窗口
 	if (IsValid(FoundationWidget))
 	{
@@ -766,7 +549,7 @@ void ARTSPlayerController::RefreshSelectionPanel()
 	}
 
 	// 获取当前选中的基地
-	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
 
 	// 没有选中己方基地
 	if (!CanControlActor(Foundation))
@@ -778,9 +561,6 @@ void ARTSPlayerController::RefreshSelectionPanel()
 
 		return;
 	}
-
-	// 监听基地退出事件
-	Foundation->OnEndPlay.AddUniqueDynamic(this, &ARTSPlayerController::OnSelectedFoundationEnded);
 
 	// 第一次选中基地时创建快捷面板
 	if (!IsValid(SelectionWidget))
@@ -805,8 +585,7 @@ void ARTSPlayerController::RefreshSelectionPanel()
 		SelectionWidget->OnManageRequested.BindUObject(this, &ARTSPlayerController::OpenFoundationWindow);
 	}
 
-	// 防止重复监听生产事件
-	Foundation->OnProductionChanged.RemoveAll(this);
+	ObservedFoundation = Foundation;
 
 	// 监听当前基地的生产状态
 	Foundation->OnProductionChanged.AddUObject(this, &ARTSPlayerController::RefreshProductionSummary);
@@ -821,12 +600,12 @@ void ARTSPlayerController::RefreshSelectionPanel()
 void ARTSPlayerController::RefreshProductionSummary()
 {
 	// 获取当前选中的基地
-	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
 
 	// 基地已经失效或失去控制权
 	if (!CanControlActor(Foundation))
 	{
-		ClearSelection();
+		SelectionComponent->ClearSelection();
 
 		return;
 	}
@@ -859,10 +638,10 @@ void ARTSPlayerController::OpenFoundationWindow()
 	}
 
 	// 清理失效选择
-	CleanupInvalidUnits();
+	SelectionComponent->CleanupInvalidUnits();
 
 	// 获取当前选中的基地
-	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
 
 	// 检查基地归属和快捷面板
 	if (!CanControlActor(Foundation) || !IsValid(SelectionWidget))
@@ -926,21 +705,10 @@ void ARTSPlayerController::CloseFoundationWindow()
 	}
 
 	// 检查当前选择是否仍然有效
-	CleanupInvalidUnits();
+	SelectionComponent->CleanupInvalidUnits();
 
 	// 隐藏管理窗口，并恢复快捷面板
 	RefreshSelectionPanel();
-}
-
-void ARTSPlayerController::OnSelectedFoundationEnded(AActor* Actor, EEndPlayReason::Type Reason)
-{
-	// 确认退出的是当前选中的基地
-	if (!SelectedNonUnit.IsValid() || SelectedNonUnit.Get() == Actor)
-	{
-		SelectedNonUnit.Reset();
-
-		RefreshSelectionPanel();
-	}
 }
 
 void ARTSPlayerController::OnCancelTraining(FGuid OrderId)
@@ -952,10 +720,10 @@ void ARTSPlayerController::OnCancelTraining(FGuid OrderId)
 	}
 
 	// 清理失效或已经失去控制权的选择
-	CleanupInvalidUnits();
+	SelectionComponent->CleanupInvalidUnits();
 
 	// 获取当前选中的基地
-	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
 
 	// 获取当前玩家状态
 	ARTSPlayerState* RequestingPlayer = GetPlayerState<ARTSPlayerState>();
@@ -988,7 +756,7 @@ void ARTSPlayerController::HandleResourceNodeCommand(AResourceNode* Node)
 	double BestDistanceSq = 0.0;
 
 	// 遍历当前选中的所有单位
-	for (const TWeakObjectPtr<ARTSUnit>& Entry : SelectedUnits)
+	for (const TWeakObjectPtr<ARTSUnit>& Entry : SelectionComponent->GetUnits())
 	{
 		ARTSUnit* Unit = Entry.Get();
 

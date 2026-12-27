@@ -7,7 +7,8 @@
 
 class UInputMappingContext;
 class UInputAction;
-class ARTSUnit;
+class ARTSFoundation;
+class URTSSelectionComponent;
 class URTSResourceWidget;
 class URTSFoundationWidget;
 class URTSSelectionWidget;
@@ -19,6 +20,10 @@ class FRONTIER_API ARTSPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	ARTSPlayerController();
+
+	bool CanControlActor(const AActor* TargetActor) const;
+
 	// 获取当前鼠标拖拽矩形，供 HUD 绘制
 	bool GetSelectionBox(FBox2D& OutBox) const;
 
@@ -27,6 +32,8 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	virtual void SetupInputComponent() override;
 
@@ -37,6 +44,13 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 
 private:
+	UPROPERTY(VisibleAnywhere, Category = "RTS|Selection")
+	TObjectPtr<URTSSelectionComponent> SelectionComponent;
+
+	// 仅记录生产委托绑定到哪座基地，当前选择只保存在选择组件里。
+	TWeakObjectPtr<ARTSFoundation> ObservedFoundation;
+	void StopObservingFoundation();
+
 	// ==================== 玩家界面 ====================
 
 	// 资源界面蓝图类
@@ -80,10 +94,6 @@ private:
 	// 关闭基地管理窗口
 	void CloseFoundationWindow();
 
-	// 当前选中的基地退出游戏时触发
-	UFUNCTION()
-	void OnSelectedFoundationEnded(AActor* Actor, EEndPlayReason::Type Reason);
-
 	// RTS 指令输入映射
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
 	TObjectPtr<UInputMappingContext> CommandMappingContext;
@@ -104,24 +114,6 @@ private:
 
 	// 处理左键点击
 	void OnLeftClick();
-
-	// 当前选中的所有单位
-	TArray<TWeakObjectPtr<ARTSUnit>> SelectedUnits;
-
-	// 当前单独选中的非单位对象，例如基地
-	TWeakObjectPtr<AActor> SelectedNonUnit;
-
-	// 处理可选择对象
-	void SelectActor(AActor* NewActor, bool bShiftPressed);
-
-	// 判断当前玩家是否拥有该对象的控制权
-	bool CanControlActor(const AActor* TargetActor) const;
-
-	// 清除全部选择
-	void ClearSelection();
-
-	// 清理已经失效的单位引用
-	void CleanupInvalidUnits();
 
 	// 右键移动动作
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Input")
@@ -155,12 +147,6 @@ private:
 	// 统一处理取消生产订单指令
 	void OnCancelTraining(FGuid OrderId);
 
-	// 鼠标左键是否处于按下状态
-	bool bIsSelecting = false;
-
-	// 鼠标按下时的屏幕坐标
-	FVector2D SelectionStart = FVector2D::ZeroVector;
-
 	// 区分点击与拖动的最小像素距离
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Selection", meta = (ClampMin = "1.0"))
 	float DragThreshold = 8.f;
@@ -173,7 +159,4 @@ private:
 
 	// 取消本次拖拽
 	void CancelSelectionDrag();
-
-	// 执行框选
-	void BoxSelectUnits(const FBox2D& SelectionBox, bool bShiftPressed);
 };
