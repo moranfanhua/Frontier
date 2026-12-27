@@ -935,6 +935,9 @@ void ARTSPlayerController::OpenFoundationWindow()
 
 		// 绑定训练请求
 		FoundationWidget->OnTrainRequested.BindUObject(this, &ARTSPlayerController::OnTrainUnit);
+
+		// 绑定取消订单请求
+		FoundationWidget->OnCancelRequested.BindUObject(this, &ARTSPlayerController::OnCancelTraining);
 	}
 
 	// 初始化当前基地的数据
@@ -973,5 +976,35 @@ void ARTSPlayerController::OnSelectedFoundationEnded(AActor* Actor, EEndPlayReas
 		SelectedNonUnit.Reset();
 
 		RefreshSelectionPanel();
+	}
+}
+
+void ARTSPlayerController::OnCancelTraining(FGuid OrderId)
+{
+	// 检查请求来源和订单编号
+	if (!IsLocalController() || !IsFoundationWindowOpen() || !OrderId.IsValid())
+	{
+		return;
+	}
+
+	// 清理失效或已经失去控制权的选择
+	CleanupInvalidUnits();
+
+	// 获取当前选中的基地
+	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectedNonUnit.Get());
+
+	// 获取当前玩家状态
+	ARTSPlayerState* RequestingPlayer = GetPlayerState<ARTSPlayerState>();
+
+	// 检查玩家有效性以及基地控制权
+	if (!IsValid(RequestingPlayer) || !CanControlActor(Foundation))
+	{
+		return;
+	}
+
+	// 向基地提交取消请求
+	if (!Foundation->TryCancelTraining(RequestingPlayer, OrderId))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Cancel rejected: %s"), *OrderId.ToString());
 	}
 }

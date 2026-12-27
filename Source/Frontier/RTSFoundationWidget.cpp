@@ -136,7 +136,16 @@ void URTSFoundationWidget::RebuildQueue(const ARTSFoundation* Foundation)
 		// 初始化订单内容
 		Row->SetEntry(Entries[i], i);
 
+		// 监听当前订单行的取消请求
+		Row->OnCancelRequested.BindUObject(this, &URTSFoundationWidget::ForwardCancelRequest);
+
 		// 加入垂直列表
 		QueueList->AddChildToVerticalBox(Row);
 	}
+}
+
+void URTSFoundationWidget::ForwardCancelRequest(FGuid OrderId)
+{
+	// 将取消请求继续转发给玩家控制器
+	OnCancelRequested.ExecuteIfBound(OrderId);
 }

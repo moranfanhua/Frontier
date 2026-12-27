@@ -2,6 +2,7 @@
 #include "RTSFoundation.h"
 
 #include "Components/TextBlock.h"
+#include "Components/Button.h"
 
 void URTSQueueEntryWidget::SetEntry(const FRTSQueueEntry& Entry, int32 Index)
 {
@@ -36,5 +37,23 @@ void URTSQueueEntryWidget::SetEntry(const FRTSQueueEntry& Entry, int32 Index)
 		// 后续排队订单
 		OrderStateText->SetText(
 		    FText::Format(NSLOCTEXT("RTS", "EntryQueued", "排队中 · 需 {0} 秒"), FText::AsNumber(Entry.Duration)));
+	}
+}
+
+void URTSQueueEntryWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+
+	// 绑定取消按钮点击事件
+	CancelButton->OnClicked.AddUniqueDynamic(this, &URTSQueueEntryWidget::HandleCancelClicked);
+}
+
+void URTSQueueEntryWidget::HandleCancelClicked()
+{
+	// 检查订单编号是否合法
+	if (OrderId.IsValid())
+	{
+		// 将取消请求发送给基地管理窗口
+		OnCancelRequested.ExecuteIfBound(OrderId);
 	}
 }

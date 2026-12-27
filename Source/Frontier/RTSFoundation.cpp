@@ -1074,3 +1074,81 @@ TArray<FRTSQueueEntry> ARTSFoundation::GetQueueSnapshot() const
 
 	return Result;
 }
+
+bool ARTSFoundation::TryCancelTraining(ARTSPlayerState* RequestingPlayer, FGuid OrderId)
+{
+	// 只允许权威端修改生产队列
+	if (GetNetMode() == NM_Client || !HasAuthority() || bUpdatingQueue || IsActorBeingDestroyed() ||
+	    !IsValid(RequestingPlayer) || !OrderId.IsValid())
+	{
+		return false;
+	}
+
+	// 检查基地归属
+	const auto* Ownership = FindComponentByClass<URTSOwnershipComponent>();
+
+	if (!Ownership || !Ownership->IsOwnedByPlayer(RequestingPlayer))
+	{
+		return false;
+	}
+
+	// 根据唯一订单编号查找订单
+	const int32 Index = TrainingQueue.IndexOfByPredicate([OrderId](const FRTSTrainingOrder& Order)
+	                                                     { return Order.OrderId == OrderId; });
+
+	// 订单不存在，或者付款玩家不匹配
+	if (Index == INDEX_NONE || TrainingQueue[Index].Payer.Get() != RequestingPlayer)
+	{
+		return false;
+	}
+
+	// 获取下单时的实际支付金额
+	const int32 Refund = TrainingQueue[Index].PaidCost;
+
+	// 防止非法退款金额和整数溢出
+	if (Refund <= 0 || Refund > MAX_int32 - RequestingPlayer->GetResources())
+	{
+		return false;
+	}
+
+	// 防止同步事件回调期间重复修改生产队列
+	TGuardValue<bool> Guard(bUpdatingQueue, true);
+
+	// 释放该订单对应的预留人口
+	if (!RequestingPlayer->ReleasePopulationReservation(this, OrderId))
+	{
+		return false;
+	}
+
+	// 返还实际支付的资源
+	if (IsValid(RequestingPlayer))
+	{
+		RequestingPlayer->AddResources(Refund);
+	}
+
+	// 人口或资源通知期间，基地可能已经被销毁
+	if (!IsValid(this) || !TrainingQueue.IsValidIndex(Index) || TrainingQueue[Index].OrderId != OrderId)
+	{
+		return true;
+	}
+
+	// 移除指定订单
+	TrainingQueue.RemoveAt(Index);
+
+	// 判断取消的是否为队首订单
+	if (Index == 0)
+	{
+		// 停止当前训练或出生重试计时器
+		GetWorldTimerManager().ClearTimer(TrainingTimerHandle);
+
+		// 启动下一笔订单，队列为空时恢复空闲
+		StartFrontOrder();
+	}
+	else
+	{
+		// 取消排队订单时，仅通知 UI 刷新
+		OnProductionChanged.Broadcast();
+	}
+
+	return true;
+}

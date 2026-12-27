@@ -130,6 +130,9 @@ public:
 	// 尝试训练指定单位
 	bool TryTrainUnit(ARTSPlayerState* RequestingPlayer, ERTSUnitType UnitType);
 
+	// 尝试取消指定的生产订单
+	bool TryCancelTraining(ARTSPlayerState* RequestingPlayer, FGuid OrderId);
+
 	// 尝试设置基地集结点
 	bool TrySetRallyPoint(ARTSPlayerState* RequestingPlayer, const FVector& TargetLocation);
 

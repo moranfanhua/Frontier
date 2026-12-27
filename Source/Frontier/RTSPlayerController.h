@@ -146,6 +146,9 @@ private:
 	// 统一处理训练指令
 	void OnTrainUnit(ERTSUnitType UnitType);
 
+	// 统一处理取消生产订单指令
+	void OnCancelTraining(FGuid OrderId);
+
 	// 鼠标左键是否处于按下状态
 	bool bIsSelecting = false;
 

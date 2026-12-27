@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "RTSTrainingWidget.h"
+#include "RTSQueueEntryWidget.h"
 #include "RTSFoundationWidget.generated.h"
 
 class ARTSFoundation;
@@ -9,7 +10,6 @@ class UButton;
 class UTextBlock;
 class UWidgetSwitcher;
 class URTSProductionProgressWidget;
-class URTSQueueEntryWidget;
 class UVerticalBox;
 
 UCLASS(Abstract)
@@ -23,6 +23,9 @@ public:
 
 	// 向玩家控制器转发训练请求
 	FRTSTrainRequested OnTrainRequested;
+
+	// 向玩家控制器转发取消订单请求
+	FRTSCancelRequested OnCancelRequested;
 
 	// 打开指定基地的管理界面
 	void ShowFoundation(const ARTSFoundation* Foundation);
@@ -93,4 +96,7 @@ private:
 
 	// 转发子页面的训练请求
 	void ForwardTrainRequest(ERTSUnitType UnitType);
+
+	// 转发订单行的取消请求
+	void ForwardCancelRequest(FGuid OrderId);
 };
