@@ -79,7 +79,7 @@ bool URTSBuilderComponent::IsInBuildRange(const FVector& Feet, const AResourceNo
 	                                              Params);
 }
 
-void URTSBuilderComponent::ClearBuildOrder()
+void URTSBuilderComponent::ClearBuildMove()
 {
 	// 如果之前绑定过导航完成事件，则解除绑定
 	if (UPathFollowingComponent* Path = BuildPath.Get())
@@ -95,12 +95,37 @@ void URTSBuilderComponent::ClearBuildOrder()
 
 	// 清除路径跟随组件引用
 	BuildPath.Reset();
+}
+
+void URTSBuilderComponent::ClearBuildOrder()
+{
+	// 清理建造导航数据
+	ClearBuildMove();
+
+	// 获取当前建造目标
+	if (AResourceNode* Node = PendingBuildNode.Get())
+	{
+		// 解除矿点结束事件绑定
+		Node->OnEndPlay.RemoveDynamic(this, &URTSBuilderComponent::OnBuildNodeEnded);
+
+		// 释放当前矿点预占
+		Node->ReleaseReservation(this);
+	}
 
 	// 清除请求玩家引用
 	BuildRequester.Reset();
 
 	// 清除建造目标
 	PendingBuildNode.Reset();
+}
+
+void URTSBuilderComponent::OnBuildNodeEnded(AActor* Actor, EEndPlayReason::Type Reason)
+{
+	// 检查退出游戏世界的矿点是否为当前目标
+	if (Actor == PendingBuildNode.Get())
+	{
+		CancelBuildOrder();
+	}
 }
 
 void URTSBuilderComponent::CancelBuildOrder()
@@ -130,15 +155,16 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 
 	ARTSPlayerState* Requester = BuildRequester.Get();
 
-	// 清除导航事件和任务记录
-	ClearBuildOrder();
+	// 寻路结束，只清理导航数据
+	ClearBuildMove();
 
-	// 获取组件所属的单位
+	// 获取组件所属单位
 	ARTSUnit* Unit = GetOwner<ARTSUnit>();
 
 	// 检查单位和执行权限
 	if (!IsValid(Unit) || Unit->IsActorBeingDestroyed() || !Unit->HasAuthority() || GetNetMode() == NM_Client)
 	{
+		ClearBuildOrder();
 		return false;
 	}
 
@@ -146,12 +172,14 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 	const auto* Ownership = Unit->FindComponentByClass<URTSOwnershipComponent>();
 
 	// 再次验证当前是否满足建造条件
-	if (!bMoveSucceeded || !IsValid(Node) || Node->IsActorBeingDestroyed() || !IsValid(Requester) || !Ownership ||
-	    !Ownership->IsOwnedByPlayer(Requester) || !Unit->HasAbility(ERTSUnitAbility::BuildExtractor) ||
+	if (!bMoveSucceeded || !IsValid(Node) || Node->IsActorBeingDestroyed() || !Node->IsReservedBy(this) ||
+	    !IsValid(Requester) || !Ownership || !Ownership->IsOwnedByPlayer(Requester) ||
+	    !Unit->HasAbility(ERTSUnitAbility::BuildExtractor) ||
 	    !IsInBuildRange(Unit->GetCharacterMovement()->GetFeetLocation(), Node))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Build: Approach failed %s"), *Unit->GetName());
-
+		// 建造条件不满足，释放矿点
+		ClearBuildOrder();
 		return false;
 	}
 
@@ -159,7 +187,7 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 	UE_LOG(LogTemp, Display, TEXT("RTS Build: Arrived %s -> %s Dist=%.1f"), *Unit->GetName(), *Node->GetName(),
 	       FVector::Dist2D(Unit->GetActorLocation(), Node->GetActorLocation()));
 
-	// 后续在这里接入正式施工逻辑
+	// 保留矿点预占，后续在这里接入施工逻辑
 
 	return true;
 }
@@ -216,7 +244,19 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 		return false;
 	}
 
-	// 新指令通过检查后，让旧任务退出
+	// 重复点击当前目标时，保留原导航请求和预占
+	if (PendingBuildNode.Get() == Node && Node->IsReservedBy(this))
+	{
+		return true;
+	}
+
+	// 尝试预占新的矿点
+	if (!Node->TryReserve(this))
+	{
+		return false;
+	}
+
+	// 新矿点申请成功，让旧任务退出
 	Unit->OnCommandInterrupted.Broadcast();
 
 	// 停止之前的移动任务
@@ -224,7 +264,11 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 
 	// 保存新建造任务的信息
 	PendingBuildNode = Node;
+
 	BuildRequester = RequestingPlayer;
+
+	// 监听当前矿点退出游戏世界的事件
+	Node->OnEndPlay.AddUniqueDynamic(this, &URTSBuilderComponent::OnBuildNodeEnded);
 
 	// 获取单位脚底位置
 	const FVector Feet = Unit->GetCharacterMovement()->GetFeetLocation();

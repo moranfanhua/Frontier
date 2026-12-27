@@ -120,6 +120,15 @@ ERTSContextResult URTSCommandComponent::IssueBuildCommand(const TArray<TWeakObje
 	{
 		return ERTSContextResult::NeedsBuilder;
 	}
+
+	// 检查矿点是否已经被其他工人预占
+	if (Node->IsReserved() && !Node->IsReservedBy(BestBuilder))
+	{
+		UE_LOG(LogTemp, Display, TEXT("RTS Reserve: Busy %s"), *Node->GetName());
+
+		return ERTSContextResult::NodeReserved;
+	}
+
 	return BestBuilder->TryBuildExtractorCommand(PC->GetPlayerState<ARTSPlayerState>(), Node)
 	           ? ERTSContextResult::BuildAssigned
 	           : ERTSContextResult::BuildRejected;

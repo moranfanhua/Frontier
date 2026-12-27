@@ -6,6 +6,7 @@
 
 class USceneComponent;
 class UStaticMeshComponent;
+class URTSBuilderComponent;
 
 UCLASS()
 class FRONTIER_API AResourceNode : public AActor
@@ -29,7 +30,27 @@ public:
 		return IncomeInterval;
 	}
 
+	// ==================== 矿点预占管理 ====================
+
+	// 判断矿点是否已经被预占
+	bool IsReserved() const;
+
+	// 判断矿点是否由指定建造组件预占
+	bool IsReservedBy(const URTSBuilderComponent* Builder) const;
+
+	// 尝试预占矿点
+	bool TryReserve(URTSBuilderComponent* Builder);
+
+	// 释放矿点预占
+	void ReleaseReservation(const URTSBuilderComponent* Builder);
+
 private:
+	// ==================== 矿点预占 ====================
+
+	// 当前预占矿点的建造组件
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Build")
+	TWeakObjectPtr<URTSBuilderComponent> ReservedBy;
+
 	// ==================== 场景组件 ====================
 
 	// 根组件

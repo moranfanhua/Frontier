@@ -243,6 +243,12 @@ void ARTSPlayerController::OnRightClick()
 
 		break;
 
+	case ERTSContextResult::NodeReserved:
+
+		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "NodeReserved", "该矿点已被其他工人预占"));
+
+		break;
+
 	default:
 		break;
 	}

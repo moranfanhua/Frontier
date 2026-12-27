@@ -51,8 +51,15 @@ private:
 	// 检查指定位置是否满足建造范围
 	bool IsInBuildRange(const FVector& Feet, const AResourceNode* Node) const;
 
-	// 清理当前建造指令
+	// 只清理建造导航数据
+	void ClearBuildMove();
+
+	// 清理当前建造指令并释放预占
 	void ClearBuildOrder();
+
+	// 当前建造目标离开游戏世界时触发
+	UFUNCTION()
+	void OnBuildNodeEnded(AActor* Actor, EEndPlayReason::Type Reason);
 
 	// 主动取消当前建造任务
 	void CancelBuildOrder();
