@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "AITypes.h"
 
 #include "RTSSelectable.h"
 #include "RTSUnitDefinition.h"
@@ -11,6 +12,8 @@
 class UStaticMeshComponent;
 class ARTSPlayerState;
 class AResourceNode;
+class UPathFollowingComponent;
+struct FPathFollowingResult;
 
 // 单位行为状态
 UENUM(BlueprintType)
@@ -106,4 +109,28 @@ private:
 	// 当前等待执行的矿点建造目标
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Build")
 	TWeakObjectPtr<AResourceNode> PendingBuildNode;
+
+	// 发出当前建造指令的玩家
+	TWeakObjectPtr<ARTSPlayerState> BuildRequester;
+
+	// 当前建造导航对应的路径跟随组件
+	TWeakObjectPtr<UPathFollowingComponent> BuildPath;
+
+	// 当前建造移动请求编号
+	FAIRequestID BuildMoveId;
+
+	// 导航完成事件的绑定句柄
+	FDelegateHandle BuildFinishedHandle;
+
+	// 检查指定位置是否满足建造范围
+	bool IsInBuildRange(const FVector& Feet, const AResourceNode* Node) const;
+
+	// 清理当前建造指令
+	void ClearBuildOrder();
+
+	// 处理建造寻路结束
+	bool FinishBuildApproach(bool bMoveSucceeded);
+
+	// 监听导航请求完成事件
+	void OnBuildMoveFinished(FAIRequestID Id, const FPathFollowingResult& Result);
 };
