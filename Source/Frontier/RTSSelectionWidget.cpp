@@ -1,13 +1,14 @@
 #include "RTSSelectionWidget.h"
 #include "RTSFoundation.h"
 #include "RTSBuilderComponent.h"
-#include "RTSProductionProgressWidget.h"
+#include "RTSPanelProgress.h"
 
 #include "Components/Button.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/TextBlock.h"
 #include "Input/Reply.h"
+#include "Engine/World.h"
 
 void URTSSelectionWidget::NativeOnInitialized()
 {
@@ -29,6 +30,40 @@ void URTSSelectionWidget::NativeOnInitialized()
 	ManageButton->OnClicked.AddUniqueDynamic(this, &URTSSelectionWidget::HandleManageClicked);
 }
 
+void URTSSelectionWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
+{
+	Super::NativeTick(Geometry, DeltaTime);
+
+	// 没有正在显示的进度条
+	if (!ProgressView->IsVisible())
+	{
+		return;
+	}
+
+	// 更新刷新倒计时
+	UntilProgressRefresh -= GetWorld()->GetDeltaSeconds();
+
+	// 尚未到达刷新时间
+	if (UntilProgressRefresh > 0.f)
+	{
+		return;
+	}
+
+	// 重置刷新间隔
+	UntilProgressRefresh = RTSPanelProgress::RefreshInterval;
+
+	// 当前观察的是建造组件
+	if (ObservedBuilder.IsValid())
+	{
+		RefreshBuildProgress();
+	}
+	else
+	{
+		// 更新基地训练进度
+		RTSPanelProgress::ShowTraining(*ProgressView, ObservedFoundation.Get());
+	}
+}
+
 void URTSSelectionWidget::HandleManageClicked()
 {
 	// 通知玩家控制器
@@ -43,13 +78,16 @@ void URTSSelectionWidget::ObserveBuilder(URTSBuilderComponent* Builder)
 		Previous->OnBuildOrderChanged.RemoveAll(this);
 	}
 
-	// 保存新的观察目标
+	// 清除基地观察目标
+	ObservedFoundation.Reset();
+
+	// 保存新的建造组件
 	ObservedBuilder = Builder;
 
-	// 当前没有工人需要观察
+	// 当前没有需要观察的工人
 	if (!Builder)
 	{
-		ProgressView->ObserveBuilder(nullptr);
+		ProgressView->HideProgress();
 
 		return;
 	}
@@ -81,8 +119,14 @@ void URTSSelectionWidget::RefreshSummary(const ARTSFoundation* Foundation)
 	// 恢复管理基地按钮
 	ManageButton->SetVisibility(ESlateVisibility::Visible);
 
-	// 更新进度控件的观察目标
-	ProgressView->Observe(Foundation);
+	// 保存当前观察的基地
+	ObservedFoundation = Foundation;
+
+	// 重置刷新时间
+	UntilProgressRefresh = RTSPanelProgress::RefreshInterval;
+
+	// 立即刷新训练进度
+	RTSPanelProgress::ShowTraining(*ProgressView, Foundation);
 
 	// 获取当前训练的兵种
 	const URTSUnitDefinition* Def = Foundation->GetFrontDefinition();
@@ -110,16 +154,41 @@ FReply URTSSelectionWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, c
 	return FReply::Handled();
 }
 
+bool URTSSelectionWidget::RefreshBuildProgress()
+{
+	// 获取当前观察的建造组件
+	const auto* Builder = ObservedBuilder.Get();
+
+	// 当前施工比例
+	float Fraction = 0.f;
+
+	// 当前剩余时间
+	float Remaining = 0.f;
+
+	// 建造组件失效或者当前没有施工任务
+	if (!Builder || !Builder->TryGetBuildProgress(Fraction, Remaining))
+	{
+		ProgressView->HideProgress();
+
+		return false;
+	}
+
+	// 显示施工进度
+	ProgressView->SetProgress(Fraction, Remaining, NSLOCTEXT("RTS", "ConstructionLabel", "施工"));
+
+	return true;
+}
+
 void URTSSelectionWidget::RefreshBuildSummary()
 {
 	// 获取当前观察的建造组件
 	const auto* Builder = ObservedBuilder.Get();
 
-	// 刷新施工进度
-	ProgressView->ObserveBuilder(Builder);
+	// 重置刷新时间
+	UntilProgressRefresh = RTSPanelProgress::RefreshInterval;
 
-	// 检查当前是否正在显示施工进度
-	const bool bBuilding = ProgressView->IsVisible();
+	// 根据真实施工数据判断当前状态
+	const bool bBuilding = RefreshBuildProgress();
 
 	// 根据施工状态调整面板高度
 	if (auto* CanvasSlot = Cast<UCanvasPanelSlot>(SelectionPanel->Slot))

@@ -1,13 +1,14 @@
 #include "RTSFoundationWidget.h"
 #include "RTSFoundation.h"
-#include "RTSProductionProgressWidget.h"
 #include "RTSQueueEntryWidget.h"
+#include "RTSPanelProgress.h"
 
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "Input/Reply.h"
 #include "Components/VerticalBox.h"
+#include "Engine/World.h"
 
 void URTSFoundationWidget::NativeOnInitialized()
 {
@@ -58,10 +59,40 @@ void URTSFoundationWidget::ShowFoundation(const ARTSFoundation* Foundation)
 	RefreshSummary(Foundation);
 }
 
+void URTSFoundationWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
+{
+	Super::NativeTick(Geometry, DeltaTime);
+
+	// 当前没有需要显示的进度
+	if (!ProgressView->IsVisible())
+	{
+		return;
+	}
+
+	// 更新进度刷新倒计时
+	UntilProgressRefresh -= GetWorld()->GetDeltaSeconds();
+
+	// 到达刷新时间
+	if (UntilProgressRefresh <= 0.f)
+	{
+		// 重置刷新间隔
+		UntilProgressRefresh = RTSPanelProgress::RefreshInterval;
+
+		// 更新训练进度
+		RTSPanelProgress::ShowTraining(*ProgressView, ObservedFoundation.Get());
+	}
+}
+
 void URTSFoundationWidget::RefreshSummary(const ARTSFoundation* Foundation)
 {
-	// 更新进度控件的观察目标
-	ProgressView->Observe(Foundation);
+	// 保存当前观察的基地
+	ObservedFoundation = Foundation;
+
+	// 重置刷新时间
+	UntilProgressRefresh = RTSPanelProgress::RefreshInterval;
+
+	// 立即刷新训练进度
+	RTSPanelProgress::ShowTraining(*ProgressView, Foundation);
 
 	// 根据当前生产队列重建订单列表
 	RebuildQueue(Foundation);

@@ -37,6 +37,9 @@ protected:
 	// 控件初始化
 	virtual void NativeOnInitialized() override;
 
+	// 定期更新训练进度
+	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
+
 	// 处理管理窗口内部的鼠标事件
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
@@ -64,6 +67,12 @@ private:
 	TObjectPtr<URTSTrainingWidget> TrainingPage;
 
 	// ==================== 右侧生产信息 ====================
+
+	// 当前观察的基地
+	TWeakObjectPtr<const ARTSFoundation> ObservedFoundation;
+
+	// 距离下次刷新进度条的时间
+	float UntilProgressRefresh = 0.f;
 
 	// 当前生产摘要
 	UPROPERTY(meta = (BindWidget))

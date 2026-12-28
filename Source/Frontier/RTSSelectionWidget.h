@@ -30,10 +30,22 @@ public:
 protected:
 	virtual void NativeOnInitialized() override;
 
+	// 定期更新当前观察对象的进度
+	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
+
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
 private:
-	// ==================== 工人观察目标 ====================
+	// ==================== 进度观察目标 ====================
+
+	// 当前观察的基地
+	TWeakObjectPtr<const ARTSFoundation> ObservedFoundation;
+
+	// 距离下次刷新进度的时间
+	float UntilProgressRefresh = 0.f;
+
+	// 刷新施工进度，返回当前是否正在施工
+	bool RefreshBuildProgress();
 
 	// 当前观察的建造组件
 	TWeakObjectPtr<URTSBuilderComponent> ObservedBuilder;
