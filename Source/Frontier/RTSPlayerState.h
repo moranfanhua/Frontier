@@ -11,6 +11,9 @@ class ARTSFoundation;
 // 资源发生变化时触发
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRTSResourcesChanged, int32);
 
+// 建造反馈事件
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnRTSBuildFeedback, const FText&);
+
 // 人口发生变化时触发
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnRTSPopulationChanged, int32, int32, int32);
 
@@ -27,6 +30,9 @@ public:
 
 	// 人口变化事件
 	FOnRTSPopulationChanged OnPopulationChanged;
+
+	// 建造反馈事件
+	FOnRTSBuildFeedback OnBuildFeedback;
 
 	// ==================== 资源系统 ====================
 

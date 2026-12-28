@@ -7,6 +7,8 @@
 #include "RTSFoundationWidget.h"
 #include "RTSSelectionWidget.h"
 #include "RTSCommandComponent.h"
+#include "RTSBuilderComponent.h"
+#include "RTSUnit.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -38,8 +40,18 @@ void ARTSPlayerController::StopObservingFoundation()
 
 void ARTSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+	// 解除选择变化监听
 	SelectionComponent->OnSelectionChanged.RemoveAll(this);
+
+	// 停止观察基地
 	StopObservingFoundation();
+
+	// 停止观察工人
+	if (IsValid(SelectionWidget))
+	{
+		SelectionWidget->ObserveBuilder(nullptr);
+	}
+
 	Super::EndPlay(Reason);
 }
 
@@ -213,11 +225,14 @@ void ARTSPlayerController::OnRightClick()
 		return;
 	}
 
+	// 保存处理指令之前的反馈版本号
+	const uint32 Before = IsValid(ResourceWidget) ? ResourceWidget->GetFeedbackRevision() : 0;
+
 	// 将指令交给指令组件
 	const auto Result = CommandComponent->HandleContextCommand(Hit.GetActor(), Hit.ImpactPoint, *SelectionComponent);
 
-	// 检查反馈界面
-	if (!IsValid(ResourceWidget))
+	// 指令执行期间已经产生了更具体的反馈
+	if (!IsValid(ResourceWidget) || ResourceWidget->GetFeedbackRevision() != Before)
 	{
 		return;
 	}
@@ -458,25 +473,41 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 
 void ARTSPlayerController::RefreshSelectionPanel()
 {
-	// 只有本地玩家需要显示 UI
+	// 只有本地玩家需要显示UI
 	if (!IsLocalController())
 	{
 		return;
 	}
 
+	// 停止观察之前选中的基地
 	StopObservingFoundation();
 
-	// 选择发生变化时，先收起管理窗口
+	// 选择变化时收起基地管理窗口
 	if (IsValid(FoundationWidget))
 	{
 		FoundationWidget->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
+	// 停止观察之前选中的工人
+	if (IsValid(SelectionWidget))
+	{
+		SelectionWidget->ObserveBuilder(nullptr);
+	}
+
+	// 获取当前选中的单位
+	const auto& Units = SelectionComponent->GetUnits();
+
+	// 当前只选中了一个单位
+	ARTSUnit* Unit = Units.Num() == 1 ? Units[0].Get() : nullptr;
+
+	// 获取该单位的建造组件
+	auto* Builder = CanControlActor(Unit) ? Unit->FindComponentByClass<URTSBuilderComponent>() : nullptr;
+
 	// 获取当前选中的基地
 	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
 
-	// 没有选中己方基地
-	if (!CanControlActor(Foundation))
+	// 没有选中可建造单位或己方基地
+	if (!Builder && !CanControlActor(Foundation))
 	{
 		if (IsValid(SelectionWidget))
 		{
@@ -486,7 +517,7 @@ void ARTSPlayerController::RefreshSelectionPanel()
 		return;
 	}
 
-	// 第一次选中基地时创建快捷面板
+	// 第一次使用时创建快捷面板
 	if (!IsValid(SelectionWidget))
 	{
 		if (!SelectionWidgetClass)
@@ -509,9 +540,25 @@ void ARTSPlayerController::RefreshSelectionPanel()
 		SelectionWidget->OnManageRequested.BindUObject(this, &ARTSPlayerController::OpenFoundationWindow);
 	}
 
+	// ==================== 工人快捷面板 ====================
+
+	if (Builder)
+	{
+		// 设置当前观察的建造组件
+		SelectionWidget->ObserveBuilder(Builder);
+
+		// 显示快捷面板
+		SelectionWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+
+		return;
+	}
+
+	// ==================== 基地快捷面板 ====================
+
+	// 保存当前观察的基地
 	ObservedFoundation = Foundation;
 
-	// 监听当前基地的生产状态
+	// 监听基地生产状态
 	Foundation->OnProductionChanged.AddUObject(this, &ARTSPlayerController::RefreshProductionSummary);
 
 	// 初始化生产摘要

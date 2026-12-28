@@ -99,6 +99,9 @@ void URTSBuilderComponent::ClearBuildMove()
 
 void URTSBuilderComponent::ClearBuildOrder()
 {
+	// 记录清理之前是否存在建造目标
+	const bool bHadOrder = !PendingBuildNode.IsExplicitlyNull();
+
 	// 清理施工定时器
 	if (UWorld* World = GetWorld())
 	{
@@ -128,6 +131,12 @@ void URTSBuilderComponent::ClearBuildOrder()
 	if (auto* Unit = GetOwner<ARTSUnit>(); IsValid(Unit) && !Unit->IsActorBeingDestroyed() && Unit->IsConstructing())
 	{
 		Unit->SetConstructing(false);
+	}
+
+	// 原本存在任务时才通知界面
+	if (bHadOrder)
+	{
+		OnBuildOrderChanged.Broadcast();
 	}
 }
 
@@ -160,6 +169,42 @@ void URTSBuilderComponent::CancelBuildOrder()
 	}
 }
 
+bool URTSBuilderComponent::TryGetBuildProgress(float& OutFraction, float& OutRemaining) const
+{
+	// 初始化输出参数
+	OutFraction = OutRemaining = 0.f;
+
+	// 获取当前游戏世界
+	auto* World = GetWorld();
+
+	// 获取当前建造目标
+	auto* Node = PendingBuildNode.Get();
+
+	// 检查游戏世界、矿点及预占关系
+	if (!World || !Node || !Node->IsReservedBy(this))
+	{
+		return false;
+	}
+
+	// 获取施工定时器的剩余时间
+	const float Left = World->GetTimerManager().GetTimerRemaining(ConstructionTimer);
+
+	// 当前没有有效的施工定时器
+	if (Left < 0.f)
+	{
+		return false;
+	}
+
+	// 限制剩余时间的范围
+	OutRemaining = FMath::Clamp(Left, 0.f, BuildSeconds);
+
+	// 计算施工完成比例
+	OutFraction = 1.f - OutRemaining / BuildSeconds;
+
+	// 成功获取施工进度
+	return true;
+}
+
 bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 {
 	// 清理已经结束的导航数据
@@ -170,7 +215,17 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Build: Approach failed %s"), *GetNameSafe(GetOwner()));
 
+		// 清理之前保存请求玩家
+		auto* Player = BuildRequester.Get();
+
+		// 清理建造任务
 		ClearBuildOrder();
+
+		// 通知玩家
+		if (IsValid(Player))
+		{
+			Player->OnBuildFeedback.Broadcast(NSLOCTEXT("RTS", "ApproachFailed", "未能到达建造位置"));
+		}
 
 		return false;
 	}
@@ -193,7 +248,15 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 	{
 		UE_LOG(LogTemp, Display, TEXT("RTS Build: Need %d resources"), BuildCost);
 
+		// 清理建造任务并释放预占
 		ClearBuildOrder();
+
+		// 显示资源不足提示
+		if (IsValid(Requester))
+		{
+			Requester->OnBuildFeedback.Broadcast(FText::Format(
+			    NSLOCTEXT("RTS", "BuildCost", "资源不足，建造需要 {0} 资源"), FText::AsNumber(BuildCost)));
+		}
 
 		return false;
 	}
@@ -226,6 +289,12 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 	                                       BuildSeconds, false);
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Build: Started %s %.1fs"), *Node->GetName(), BuildSeconds);
+
+	// 显示开工反馈
+	Requester->OnBuildFeedback.Broadcast(NSLOCTEXT("RTS", "BuildStarted", "采集设施开始施工"));
+
+	// 刷新右下角快捷面板
+	OnBuildOrderChanged.Broadcast();
 
 	return true;
 }
@@ -390,6 +459,9 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 			UE_LOG(LogTemp, Display, TEXT("RTS Build: Moving %s -> %s Id=%u"), *Unit->GetName(), *Node->GetName(),
 			       BuildMoveId.GetID());
 
+			// 通知界面，工人正在前往矿点
+			OnBuildOrderChanged.Broadcast();
+
 			return true;
 		}
 	}
@@ -424,29 +496,46 @@ bool URTSBuilderComponent::CanConstruct() const
 
 void URTSBuilderComponent::FinishConstruction()
 {
+	// 获取建造费用的支付玩家
+	auto* Player = BuildRequester.Get();
+
+	// 默认反馈
+	FText Message = NSLOCTEXT("RTS", "BuildInterrupted", "施工中断");
+
 	// 再次检查施工条件
 	if (CanConstruct())
 	{
 		// 获取当前矿点
 		auto* Node = PendingBuildNode.Get();
 
-		// 获取建造费用的支付玩家
-		auto* Player = BuildRequester.Get();
-
 		// 尝试创建采集设施
 		if (Node->TryCreateExtractor(this, Player))
 		{
 			UE_LOG(LogTemp, Display, TEXT("RTS Build: Completed %s"), *Node->GetName());
+
+			// 设置建造成功反馈
+			Message = NSLOCTEXT("RTS", "BuildFinished", "采集设施已完工，开始生产资源");
 		}
 		else if (IsValid(Player))
 		{
-			// 设施生成或初始化失败，退还建造费用
+			// 设施生成或初始化失败
 			UE_LOG(LogTemp, Warning, TEXT("RTS Build: Extractor failed, refund %d"), BuildCost);
 
+			// 退还建造费用
 			Player->AddResources(BuildCost);
+
+			// 设置退款反馈
+			Message = FText::Format(NSLOCTEXT("RTS", "BuildRefund", "设施创建失败，已退还 {0} 资源"),
+			                        FText::AsNumber(BuildCost));
 		}
 	}
 
 	// 清理施工任务并释放矿点预占
 	ClearBuildOrder();
+
+	// 显示最终反馈
+	if (IsValid(Player))
+	{
+		Player->OnBuildFeedback.Broadcast(Message);
+	}
 }

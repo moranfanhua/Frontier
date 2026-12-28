@@ -24,6 +24,18 @@ public:
 	// 尝试接收采集设施建造指令
 	bool TryBuildExtractorCommand(ARTSPlayerState* RequestingPlayer, AResourceNode* Node);
 
+	// 查询当前施工进度和剩余时间
+	bool TryGetBuildProgress(float& OutFraction, float& OutRemaining) const;
+
+	// 建造任务发生变化时触发
+	FSimpleMulticastDelegate OnBuildOrderChanged;
+
+	// 检查当前是否有建造任务
+	bool HasBuildOrder() const
+	{
+		return PendingBuildNode.IsValid();
+	}
+
 protected:
 	virtual void BeginPlay() override;
 

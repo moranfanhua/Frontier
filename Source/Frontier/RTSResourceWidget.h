@@ -21,6 +21,12 @@ public:
 	// 显示训练操作反馈
 	void ShowTrainingFeedback(const FText& Message);
 
+	// 获取当前反馈消息版本号
+	uint32 GetFeedbackRevision() const
+	{
+		return FeedbackRevision;
+	}
+
 protected:
 	// 控件构建完成
 	virtual void NativeConstruct() override;
@@ -58,6 +64,9 @@ private:
 
 	// 提示自动隐藏定时器
 	FTimerHandle FeedbackTimer;
+
+	// 每次显示新反馈时递增
+	uint32 FeedbackRevision = 0;
 
 	// 隐藏训练提示
 	void HideTrainingFeedback();

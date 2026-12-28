@@ -29,6 +29,8 @@ void URTSResourceWidget::SetObservedPlayerState(ARTSPlayerState* NewPlayerState)
 		OldPlayerState->OnResourcesChanged.RemoveAll(this);
 
 		OldPlayerState->OnPopulationChanged.RemoveAll(this);
+
+		OldPlayerState->OnBuildFeedback.RemoveAll(this);
 	}
 
 	// 清除旧引用
@@ -48,6 +50,9 @@ void URTSResourceWidget::SetObservedPlayerState(ARTSPlayerState* NewPlayerState)
 
 	// 监听人口变化
 	NewPlayerState->OnPopulationChanged.AddUObject(this, &URTSResourceWidget::HandlePopulationChanged);
+
+	// 监听建造反馈
+	NewPlayerState->OnBuildFeedback.AddUObject(this, &URTSResourceWidget::ShowTrainingFeedback);
 
 	// 初始化资源显示
 	HandleResourcesChanged(NewPlayerState->GetResources());
@@ -118,6 +123,8 @@ void URTSResourceWidget::ShowTrainingFeedback(const FText& Message)
 		HideTrainingFeedback();
 		return;
 	}
+
+	++FeedbackRevision;
 
 	// 更新提示内容
 	TrainingFeedbackText->SetText(Message);
