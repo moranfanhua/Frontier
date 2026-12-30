@@ -34,6 +34,10 @@ struct FRTSGuardPost
 
 	UPROPERTY(EditAnywhere, Category = "RTS|Guard", meta = (ClampMin = "100"))
 	float LeashRadius = 1050.f;
+
+	// 非零时该守卫在约定时间离开哨位，向玩家基地发动一次进攻。
+	UPROPERTY(EditAnywhere, Category = "RTS|Guard", meta = (ClampMin = "0", Units = "s"))
+	float AssaultDelay = 0.f;
 };
 
 UCLASS()
@@ -56,6 +60,7 @@ public:
 	TSubclassOf<ARTSRelic> RelicClass;
 
 	ARTSRelic* GetRelic() const;
+	bool IsBaseUnderAttack() const;
 	ERTSBattleResult GetBattleResult() const
 	{
 		return BattleResult;
@@ -68,6 +73,10 @@ private:
 	ERTSBattleResult BattleResult = ERTSBattleResult::InProgress;
 	void FinishBattle(ERTSBattleResult Result);
 	void OnRelicCaptured();
+	UFUNCTION()
+	void OnBaseDestroyed(AActor* Destroyed);
+	TWeakObjectPtr<class ARTSFoundation> HomeBase;
+	TArray<TWeakObjectPtr<class URTSGuardComponent>> Raiders;
 
 	TWeakObjectPtr<ARTSRelic> Relic;
 	void SetupRelic();

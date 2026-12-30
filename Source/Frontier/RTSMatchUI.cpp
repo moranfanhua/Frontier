@@ -1,5 +1,7 @@
 #include "RTSMatchUI.h"
 #include "RTSRelic.h"
+#include "RTSGameMode.h"
+#include "Engine/World.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -21,6 +23,9 @@ static const FSlateBrush* White()
 
 static FText Describe(const ARTSRelic& Relic)
 {
+	const auto* Mode = Relic.GetWorld()->GetAuthGameMode<ARTSGameMode>();
+	if (Mode && Mode->IsBaseUnderAttack())
+		return LOCTEXT("Assault", "敌军正向基地进攻 · 请回防");
 	switch (Relic.GetCaptureState())
 	{
 	case ERTSRelicState::Capturing:
@@ -45,6 +50,9 @@ TSharedRef<SWidget> MakeObjective(ARTSRelic* Relic)
 	{
 		if (!Target.IsValid())
 			return FSlateColor(Mist);
+		const auto* Mode = Target->GetWorld()->GetAuthGameMode<ARTSGameMode>();
+		if (Mode && Mode->IsBaseUnderAttack())
+			return FSlateColor(FLinearColor(1.f, 0.2f, 0.12f));
 		const auto State = Target->GetCaptureState();
 		return FSlateColor(State == ERTSRelicState::Contested || State == ERTSRelicState::Guarded ||
 		                           State == ERTSRelicState::Receding

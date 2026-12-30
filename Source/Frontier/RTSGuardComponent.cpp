@@ -32,6 +32,7 @@ void URTSGuardComponent::EndPlay(const EEndPlayReason::Type Reason)
 
 void URTSGuardComponent::StopThinking()
 {
+	AssaultTarget.Reset();
 	GetWorld()->GetTimerManager().ClearTimer(ThinkTimer);
 	if (auto* Unit = GetOwner<ARTSUnit>())
 	{
@@ -53,8 +54,16 @@ ERTSGuardState URTSGuardComponent::GetGuardState() const
 	return Attack && Attack->GetTarget() ? ERTSGuardState::Chase : ERTSGuardState::Idle;
 }
 
+void URTSGuardComponent::ScheduleAssault(AActor* Building, float Delay)
+{
+	AssaultTarget = Building;
+	AssaultTime = GetWorld()->GetTimeSeconds() + Delay;
+}
+
 bool URTSGuardComponent::AllowsTarget(const AActor* Target) const
 {
+	if (IsAssaulting())
+		return Target == AssaultTarget.Get();
 	return !bReturning && IsValid(Target) && FVector::Dist2D(Home, Target->GetActorLocation()) <= LeashRadius &&
 	       FVector::Dist2D(Home, GetOwner()->GetActorLocation()) <= LeashRadius;
 }
@@ -79,6 +88,15 @@ void URTSGuardComponent::Think()
 	auto* AI = Cast<AAIController>(Unit->GetController());
 	if (!Attack || !AI)
 		return;
+
+	// 已经接战时先打完，再离开哨位。只有指定的基地可以越过追击边界。
+	if (AssaultTarget.IsValid() && GetWorld()->GetTimeSeconds() >= AssaultTime && !Attack->GetTarget())
+	{
+		bReturning = false;
+		bAssaulting = true;
+		Attack->TryAttack(AssaultTarget.Get());
+		return;
+	}
 
 	if (auto* Target = Attack->GetTarget())
 	{

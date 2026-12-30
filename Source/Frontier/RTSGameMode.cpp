@@ -25,6 +25,7 @@ ARTSGameMode::ARTSGameMode()
 	Elite.Damage = 24;
 	FRTSGuardPost Flank = Elite;
 	Flank.Location = FVector(3540.f, -2720.f, 0.f);
+	Flank.AssaultDelay = 180.f;
 	GuardPosts.Add(Flank);
 }
 
@@ -85,6 +86,22 @@ void ARTSGameMode::SetupRelic()
 	UE_LOG(LogTemp, Display, TEXT("RTS Relic ready %s"), *Relic->GetActorLocation().ToString());
 }
 
+void ARTSGameMode::OnBaseDestroyed(AActor* Destroyed)
+{
+	// 只订阅开局时属于本地玩家的基地。关卡切换走 EndPlay，不会触发此回调。
+	FinishBattle(ERTSBattleResult::Defeat);
+}
+
+bool ARTSGameMode::IsBaseUnderAttack() const
+{
+	for (const auto& Guard : Raiders)
+	{
+		if (Guard.IsValid() && Guard->IsAssaulting())
+			return true;
+	}
+	return false;
+}
+
 void ARTSGameMode::StartPlay()
 {
 	Super::StartPlay();
@@ -92,6 +109,16 @@ void ARTSGameMode::StartPlay()
 	if (!World->GetMapName().EndsWith(TEXT("RTSTestMap")) || GetNetMode() != NM_Standalone)
 		return;
 	SetupRelic();
+	auto* PC = World->GetFirstPlayerController<ARTSPlayerController>();
+	for (TActorIterator<ARTSFoundation> It(World); It; ++It)
+	{
+		if (PC && PC->CanControlActor(*It))
+		{
+			HomeBase = *It;
+			It->OnDestroyed.AddUniqueDynamic(this, &ARTSGameMode::OnBaseDestroyed);
+			break;
+		}
+	}
 	if (GuardPosts.IsEmpty())
 		return;
 
@@ -142,6 +169,11 @@ void ARTSGameMode::StartPlay()
 		Guard->SightRadius = Post.SightRadius;
 		Guard->LeashRadius = FMath::Max(Post.SightRadius, Post.LeashRadius);
 		Guard->RegisterComponent();
+		if (Post.AssaultDelay > 0.f && HomeBase.IsValid())
+		{
+			Guard->ScheduleAssault(HomeBase.Get(), Post.AssaultDelay);
+			Raiders.Add(Guard);
+		}
 		Unit->RefreshAppearance();
 		UE_LOG(LogTemp, Display, TEXT("RTS Guard spawn: %s HP=%d Damage=%d %s"), *Unit->GetName(), Stats->MaxHealth,
 		       Stats->AttackDamage, *Unit->GetActorLocation().ToString());
