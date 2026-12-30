@@ -17,4 +17,7 @@ class FRONTIER_API ARTSHUD : public AHUD
 public:
 	// 重写了引擎提供的 DrawHUD()
 	virtual void DrawHUD() override;
+
+private:
+	void DrawHealthBars(class ARTSPlayerController* PC);
 };
