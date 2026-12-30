@@ -1,4 +1,6 @@
 #include "RTSGameMode.h"
+#include "RTSRelic.h"
+#include "RTSPlayerController.h"
 #include "RTSPlayerState.h"
 #include "RTSUnit.h"
 #include "RTSGuardComponent.h"
@@ -15,18 +17,56 @@ ARTSGameMode::ARTSGameMode()
 {
 	// 默认使用自定义玩家状态类
 	PlayerStateClass = ARTSPlayerState::StaticClass();
+	RelicClass = ARTSRelic::StaticClass();
 	GuardPosts.AddDefaulted();
 	auto& Elite = GuardPosts.AddDefaulted_GetRef();
 	Elite.Location = FVector(3100.f, -2400.f, 0.f);
 	Elite.MaxHealth = 180;
 	Elite.Damage = 24;
+	FRTSGuardPost Flank = Elite;
+	Flank.Location = FVector(3540.f, -2720.f, 0.f);
+	GuardPosts.Add(Flank);
+}
+
+ARTSRelic* ARTSGameMode::GetRelic() const
+{
+	return Relic.Get();
+}
+
+void ARTSGameMode::SetupRelic()
+{
+	auto* PC = GetWorld()->GetFirstPlayerController<ARTSPlayerController>();
+	auto* Player = PC ? PC->GetPlayerState<ARTSPlayerState>() : nullptr;
+	if (!Player || !Player->HasValidIdentity())
+		return;
+	// 支持关卡中直接摆放的遗迹。灰盒关卡未摆放时才按默认配置生成。
+	for (TActorIterator<ARTSRelic> It(GetWorld()); It; ++It)
+	{
+		Relic = *It;
+		break;
+	}
+	if (!Relic.IsValid() && RelicClass)
+	{
+		Relic = GetWorld()->SpawnActor<ARTSRelic>(RelicClass, RelicLocation, FRotator::ZeroRotator);
+	}
+	if (!Relic.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("RTS Relic missing on RTSTestMap"));
+		return;
+	}
+	PC->TrackRelic(Relic.Get());
+	Relic->StartCapture(Player);
+	UE_LOG(LogTemp, Display, TEXT("RTS Relic ready %s"), *Relic->GetActorLocation().ToString());
 }
 
 void ARTSGameMode::StartPlay()
 {
 	Super::StartPlay();
 	UWorld* World = GetWorld();
-	if (!World->GetMapName().EndsWith(TEXT("RTSTestMap")) || GuardPosts.IsEmpty())
+	if (!World->GetMapName().EndsWith(TEXT("RTSTestMap")) || GetNetMode() != NM_Standalone)
+		return;
+	SetupRelic();
+	if (GuardPosts.IsEmpty())
 		return;
 
 	const URTSUnitDefinition* Soldier = nullptr;

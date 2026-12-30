@@ -5,6 +5,7 @@
 #include "RTSGameMode.generated.h"
 
 class ARTSPlayerState;
+class ARTSRelic;
 
 USTRUCT(BlueprintType)
 struct FRTSGuardPost
@@ -40,10 +41,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Guard")
 	TArray<FRTSGuardPost> GuardPosts;
 
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Relic")
+	FVector RelicLocation = FVector(3320.f, -2560.f, 0.f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Relic")
+	TSubclassOf<ARTSRelic> RelicClass;
+
+	ARTSRelic* GetRelic() const;
+
 	// 玩家成功加入游戏后调用
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 
 private:
+	TWeakObjectPtr<ARTSRelic> Relic;
+	void SetupRelic();
+
 	// 下一个可分配的玩家席位
 	int32 NextPlayerSlot = 0;
 
