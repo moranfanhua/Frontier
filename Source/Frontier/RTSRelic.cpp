@@ -10,7 +10,10 @@
 
 ARTSRelic::ARTSRelic()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+	PrimaryActorTick.TickInterval = 0.1f;
+	PrimaryActorTick.TickGroup = TG_PostPhysics;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Origin")));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
@@ -77,4 +80,46 @@ FRTSRelicOccupants ARTSRelic::CountOccupants(const ARTSPlayerState* Player) cons
 			++Result.Soldiers;
 	}
 	return Result;
+}
+
+void ARTSRelic::StartCapture(ARTSPlayerState* Player)
+{
+	if (!HasAuthority() || !IsValid(Player) || !Player->HasValidIdentity() || State == ERTSRelicState::Captured)
+		return;
+	CapturingPlayer = Player;
+	SetActorTickEnabled(true);
+}
+
+void ARTSRelic::StopCapture()
+{
+	SetActorTickEnabled(false);
+	CapturingPlayer.Reset();
+}
+
+void ARTSRelic::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!CapturingPlayer.IsValid() || State == ERTSRelicState::Captured)
+		return;
+	const FRTSRelicOccupants Inside = CountOccupants(CapturingPlayer.Get());
+	if (Inside.Enemies > 0)
+	{
+		State = Inside.Soldiers > 0 ? ERTSRelicState::Contested : ERTSRelicState::Guarded;
+		return;
+	}
+	if (Inside.Soldiers == 0)
+	{
+		Elapsed = FMath::Max(0.f, Elapsed - DeltaSeconds * DecayRate);
+		State = Elapsed > 0.f ? ERTSRelicState::Receding : ERTSRelicState::Vacant;
+		return;
+	}
+	// 有一名士兵即可推进，多人不会叠加速度。
+	State = ERTSRelicState::Capturing;
+	Elapsed = FMath::Min(Duration, Elapsed + DeltaSeconds);
+	if (Elapsed >= Duration)
+	{
+		State = ERTSRelicState::Captured;
+		StopCapture();
+		OnCaptured.Broadcast();
+	}
 }
