@@ -55,6 +55,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Abilities")
 	TSet<ERTSUnitAbility> Abilities;
 
+	// ==================== 战斗属性 ====================
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Combat", meta = (ClampMin = "1"))
+	int32 MaxHealth = 100;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Combat", meta = (ClampMin = "1"))
+	int32 AttackDamage = 25;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Combat", meta = (ClampMin = "100", Units = "cm"))
+	float AttackRange = 180.f;
+
+	// 两次出手之间的总间隔，包含前摇
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Combat", meta = (ClampMin = "0.1", Units = "s"))
+	float AttackInterval = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Combat", meta = (ClampMin = "0.01", Units = "s"))
+	float AttackWindup = 0.867f;
+
 	// ==================== 生产配置 ====================
 
 	// 单位蓝图类
