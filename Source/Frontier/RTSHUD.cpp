@@ -131,7 +131,7 @@ void ARTSHUD::DrawRelic(ARTSPlayerController* PC)
 		return;
 	}
 	const int32 Segments = 96;
-	FVector2D Previous;
+	FVector2D Previous = FVector2D::ZeroVector;
 	bool bPrevious = false;
 	for (int32 I = 0; I <= Segments; ++I)
 	{

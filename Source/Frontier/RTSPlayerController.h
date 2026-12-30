@@ -52,6 +52,7 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 
 private:
+	friend struct FRTSMatchCheck;
 	bool bBattlefieldLocked = false;
 	TWeakObjectPtr<ARTSRelic> Objective;
 	TSharedPtr<SWidget> ObjectiveWidget;
