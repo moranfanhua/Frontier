@@ -67,6 +67,7 @@ public:
 private:
 	ERTSBattleResult BattleResult = ERTSBattleResult::InProgress;
 	void FinishBattle(ERTSBattleResult Result);
+	void OnRelicCaptured();
 
 	TWeakObjectPtr<ARTSRelic> Relic;
 	void SetupRelic();

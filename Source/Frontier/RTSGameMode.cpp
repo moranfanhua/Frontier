@@ -50,6 +50,14 @@ void ARTSGameMode::FinishBattle(ERTSBattleResult Result)
 	UE_LOG(LogTemp, Display, TEXT("RTS Battle ended: %s"), *UEnum::GetValueAsString(Result));
 }
 
+void ARTSGameMode::OnRelicCaptured()
+{
+	if (Relic.IsValid() && Relic->GetCaptureState() == ERTSRelicState::Captured)
+	{
+		FinishBattle(ERTSBattleResult::Victory);
+	}
+}
+
 void ARTSGameMode::SetupRelic()
 {
 	auto* PC = GetWorld()->GetFirstPlayerController<ARTSPlayerController>();
@@ -72,6 +80,7 @@ void ARTSGameMode::SetupRelic()
 		return;
 	}
 	PC->TrackRelic(Relic.Get());
+	Relic->OnCaptured.AddUObject(this, &ARTSGameMode::OnRelicCaptured);
 	Relic->StartCapture(Player);
 	UE_LOG(LogTemp, Display, TEXT("RTS Relic ready %s"), *Relic->GetActorLocation().ToString());
 }
