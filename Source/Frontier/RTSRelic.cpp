@@ -1,4 +1,8 @@
 #include "RTSRelic.h"
+#include "EngineUtils.h"
+#include "RTSOwnershipComponent.h"
+#include "RTSPlayerState.h"
+#include "RTSUnit.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
@@ -52,4 +56,25 @@ void ARTSRelic::BeginPlay()
 bool ARTSRelic::ContainsPoint(const FVector& Point) const
 {
 	return FVector::DistSquared2D(GetActorLocation(), Point) <= FMath::Square(CaptureRadius);
+}
+
+FRTSRelicOccupants ARTSRelic::CountOccupants(const ARTSPlayerState* Player) const
+{
+	FRTSRelicOccupants Result;
+	if (!IsValid(Player) || !Player->HasValidIdentity())
+		return Result;
+	// 每次重算，死亡、改归属或传送都不依赖 EndOverlap 清账。
+	for (TActorIterator<ARTSUnit> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead() || It->IsActorBeingDestroyed() || !ContainsPoint(It->GetActorLocation()))
+			continue;
+		const auto* OwnerInfo = It->FindComponentByClass<URTSOwnershipComponent>();
+		if (!OwnerInfo || !OwnerInfo->HasValidPlayer())
+			continue;
+		if (!OwnerInfo->IsFriendlyTo(Player))
+			++Result.Enemies;
+		else if (It->GetUnitType() == ERTSUnitType::Soldier && It->HasAbility(ERTSUnitAbility::Capture))
+			++Result.Soldiers;
+	}
+	return Result;
 }
