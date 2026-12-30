@@ -60,8 +60,10 @@ void ARTSPlayerController::TrackRelic(ARTSRelic* Relic)
 	}
 }
 
-void ARTSPlayerController::LockBattlefield()
+void ARTSPlayerController::LockBattlefield(ERTSBattleResult Result)
 {
+	if (bBattlefieldLocked)
+		return;
 	bBattlefieldLocked = true;
 	SelectionComponent->CancelDrag();
 	SelectionComponent->ClearSelection();
@@ -74,6 +76,13 @@ void ARTSPlayerController::LockBattlefield()
 	if (IsValid(ResourceWidget))
 		ResourceWidget->SetVisibility(ESlateVisibility::Collapsed);
 	SetInputMode(FInputModeUIOnly());
+	auto* Viewport = GetWorld()->GetGameViewport();
+	auto* LocalState = GetPlayerState<ARTSPlayerState>();
+	if (Viewport && LocalState)
+	{
+		ResultWidget = RTSMatchUI::MakeResult(Result, *LocalState, GetWorld()->GetTimeSeconds());
+		Viewport->AddViewportWidgetContent(ResultWidget.ToSharedRef(), 100);
+	}
 }
 
 void ARTSPlayerController::RemoveObjective()
@@ -89,6 +98,12 @@ void ARTSPlayerController::RemoveObjective()
 
 void ARTSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (ResultWidget.IsValid())
+	{
+		if (auto* Viewport = GetWorld()->GetGameViewport())
+			Viewport->RemoveViewportWidgetContent(ResultWidget.ToSharedRef());
+		ResultWidget.Reset();
+	}
 	RemoveObjective();
 	// 解除选择变化监听
 	SelectionComponent->OnSelectionChanged.RemoveAll(this);

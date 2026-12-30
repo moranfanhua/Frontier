@@ -13,6 +13,7 @@ class URTSResourceWidget;
 class URTSFoundationWidget;
 class URTSSelectionWidget;
 class URTSCommandComponent;
+enum class ERTSBattleResult : uint8;
 
 UCLASS()
 class FRONTIER_API ARTSPlayerController : public APlayerController
@@ -23,7 +24,7 @@ public:
 	ARTSPlayerController();
 	void TrackRelic(class ARTSRelic* Relic);
 	ARTSRelic* GetRelic() const;
-	void LockBattlefield();
+	void LockBattlefield(ERTSBattleResult Result);
 	bool IsBattlefieldLocked() const
 	{
 		return bBattlefieldLocked;
@@ -54,6 +55,7 @@ private:
 	bool bBattlefieldLocked = false;
 	TWeakObjectPtr<ARTSRelic> Objective;
 	TSharedPtr<SWidget> ObjectiveWidget;
+	TSharedPtr<SWidget> ResultWidget;
 	void RemoveObjective();
 
 	// 玩家选择组件

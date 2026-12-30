@@ -45,7 +45,7 @@ void ARTSGameMode::FinishBattle(ERTSBattleResult Result)
 		Relic->StopCapture();
 	if (auto* PC = GetWorld()->GetFirstPlayerController<ARTSPlayerController>())
 	{
-		PC->LockBattlefield();
+		PC->LockBattlefield(Result);
 		SetPause(PC);
 	}
 	UE_LOG(LogTemp, Display, TEXT("RTS Battle ended: %s"), *UEnum::GetValueAsString(Result));

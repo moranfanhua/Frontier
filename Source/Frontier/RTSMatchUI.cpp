@@ -1,6 +1,8 @@
 #include "RTSMatchUI.h"
 #include "RTSRelic.h"
 #include "RTSGameMode.h"
+#include "RTSPlayerState.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Engine/World.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Layout/SBorder.h"
@@ -99,6 +101,63 @@ TSharedRef<SWidget> MakeObjective(ARTSRelic* Relic)
 					[
 						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",12)).ColorAndOpacity(Mist)
 						.Text_Lambda([Target](){ return Target.IsValid()?Describe(*Target.Get()):FText::GetEmpty(); })
+					]
+				]
+			]
+		];
+	// clang-format on
+}
+
+TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& Player, float Time)
+{
+	const bool bWon = Result == ERTSBattleResult::Victory;
+	const auto Accent = bWon ? Aqua : FLinearColor(1.f, 0.22f, 0.16f);
+	const int32 Seconds = FMath::Max(0, FMath::FloorToInt(Time));
+	const FText Clock = FText::FromString(FString::Printf(TEXT("%02d:%02d"), Seconds / 60, Seconds % 60));
+	auto Stat = [](const FText& Label, const FText& Value)
+	{
+		// clang-format off
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[ SNew(STextBlock).Text(Label).Font(FCoreStyle::GetDefaultFontStyle("Regular",12)).ColorAndOpacity(Mist) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,5,0,0)
+			[ SNew(STextBlock).Text(Value).Font(FCoreStyle::GetDefaultFontStyle("Bold",20)).ColorAndOpacity(FLinearColor::White) ];
+		// clang-format on
+	};
+	// 结算数值在进入时取快照，界面无须持有世界中的单位或基地引用。
+	// clang-format off
+	return SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0.003f,0.009f,0.02f,0.68f))
+		.HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(20)
+		[
+			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+			[
+				SNew(SBox).WidthOverride(488)
+				[
+					SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Panel).Padding(0)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[ SNew(SBox).HeightOverride(4)[ SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Accent) ] ]
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,30,0,4)
+						[
+							SNew(STextBlock).Text(bWon ? LOCTEXT("Win","胜利") : LOCTEXT("Loss","战败"))
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold",36)).ColorAndOpacity(Accent)
+						]
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+						[
+							SNew(STextBlock).Text(bWon ? LOCTEXT("WinReason","已成功占领遗迹") : LOCTEXT("LossReason","我方基地已被摧毁"))
+							.Font(FCoreStyle::GetDefaultFontStyle("Regular",15)).ColorAndOpacity(FLinearColor::White)
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(32,28)
+						[
+							SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0.06f,0.10f,0.15f,0.7f)).Padding(15)
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Time","对局用时"),Clock) ]
+								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Units","存活单位"),FText::AsNumber(Player.GetCurrentPopulation())) ]
+								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Resources","剩余资源"),FText::AsNumber(Player.GetResources())) ]
+							]
+						]
 					]
 				]
 			]
