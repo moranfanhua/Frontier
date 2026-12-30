@@ -9,6 +9,7 @@
 #include "RTSUnit.generated.h"
 
 class UStaticMeshComponent;
+class URTSHealthComponent;
 
 // 单位行为状态
 UENUM(BlueprintType)
@@ -16,7 +17,8 @@ enum class ERTSUnitState : uint8
 {
 	Idle,        // 待机
 	Moving,      // 移动
-	Constructing // 施工
+	Constructing, // 施工
+	Dead          // 已死亡，等待清理表现
 };
 
 // 单位状态变化事件
@@ -32,6 +34,12 @@ class FRONTIER_API ARTSUnit : public ACharacter, public IRTSSelectable
 
 public:
 	ARTSUnit();
+
+	URTSHealthComponent* GetHealthComponent() const
+	{
+		return Health;
+	}
+	bool IsDead() const;
 
 	// ==================== 单位状态系统 ====================
 
@@ -79,6 +87,11 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	UPROPERTY(VisibleAnywhere, Category = "RTS|Health")
+	TObjectPtr<URTSHealthComponent> Health;
+
+	void HandleDeath();
+
 	// ==================== 单位状态系统 ====================
 
 	// 当前单位行为状态

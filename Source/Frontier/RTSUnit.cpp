@@ -1,6 +1,7 @@
 #include "RTSUnit.h"
 #include "RTSUnitDefinition.h"
 #include "RTSBuilderComponent.h"
+#include "RTSHealthComponent.h"
 
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
@@ -13,6 +14,7 @@ ARTSUnit::ARTSUnit()
 {
 	// 暂时关闭单位自身的 Tick
 	PrimaryActorTick.bCanEverTick = false;
+	Health = CreateDefaultSubobject<URTSHealthComponent>(TEXT("Health"));
 
 	// 设置 AI 控制器
 	AIControllerClass = AAIController::StaticClass();
@@ -75,7 +77,7 @@ ARTSUnit::ARTSUnit()
 bool ARTSUnit::ApplyUnitDefinition(URTSUnitDefinition* InDefinition)
 {
 	// 检查数据资产是否合法
-	if (!IsValid(InDefinition) || !InDefinition->IsConfigured() || !IsA(InDefinition->UnitClass.Get()))
+	if (IsDead() || !IsValid(InDefinition) || !InDefinition->IsConfigured() || !IsA(InDefinition->UnitClass.Get()))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Definition invalid: Unit=%s"), *GetName());
 		return false;
@@ -83,6 +85,7 @@ bool ARTSUnit::ApplyUnitDefinition(URTSUnitDefinition* InDefinition)
 
 	// 保存当前兵种配置
 	UnitDefinition = InDefinition;
+	Health->Configure(UnitDefinition->MaxHealth);
 
 	// 应用移动速度
 	GetCharacterMovement()->MaxWalkSpeed = UnitDefinition->MoveSpeed;
@@ -99,6 +102,7 @@ bool ARTSUnit::ApplyUnitDefinition(URTSUnitDefinition* InDefinition)
 void ARTSUnit::BeginPlay()
 {
 	Super::BeginPlay();
+	Health->OnDeath.AddUObject(this, &ARTSUnit::HandleDeath);
 
 	// 监听单位状态变化，刷新模型颜色
 	OnUnitStateChanged.AddUObject(this, &ARTSUnit::RefreshStateColor);
@@ -126,18 +130,39 @@ void ARTSUnit::BeginPlay()
 	}
 }
 
+bool ARTSUnit::IsDead() const
+{
+	return Health->IsDead() || UnitState == ERTSUnitState::Dead;
+}
+
+void ARTSUnit::HandleDeath()
+{
+	SetUnitState(ERTSUnitState::Dead);
+	OnCommandInterrupted.Broadcast();
+	if (auto* AI = Cast<AAIController>(GetController()))
+	{
+		AI->StopMovement();
+	}
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	SetActorEnableCollision(false);
+	SetRTSSelected(false);
+	// 灰盒死亡表现，真实动画以后可提前结束。
+	SetLifeSpan(1.2f);
+}
+
 void ARTSUnit::SetRTSSelected(bool bSelected)
 {
 	if (SelectionRing)
 	{
-		SelectionRing->SetHiddenInGame(!bSelected);
+		SelectionRing->SetHiddenInGame(!bSelected || IsDead());
 	}
 }
 
 void ARTSUnit::MoveToLocationCommand(const FVector& TargetLocation)
 {
 	// 施工期间禁止接受移动指令
-	if (IsConstructing())
+	if (IsConstructing() || IsDead())
 	{
 		return;
 	}
@@ -201,7 +226,7 @@ void ARTSUnit::SetConstructing(bool bActive)
 void ARTSUnit::SetUnitState(ERTSUnitState NewState)
 {
 	// 状态没有变化，无需重复处理
-	if (UnitState == NewState)
+	if (UnitState == NewState || UnitState == ERTSUnitState::Dead)
 	{
 		return;
 	}
@@ -220,7 +245,7 @@ void ARTSUnit::HandleMovementUpdated(float DeltaSeconds, FVector OldLocation, FV
 {
 	// 防止无效的时间间隔
 	// 施工期间由建造系统管理状态
-	if (IsConstructing() || DeltaSeconds <= 0.f)
+	if (IsDead() || IsConstructing() || DeltaSeconds <= 0.f)
 	{
 		return;
 	}
@@ -279,6 +304,11 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 	else if (NewState == ERTSUnitState::Constructing)
 	{
 		Color = FVector(0.1, 0.9, 0.25);
+	}
+
+	if (NewState == ERTSUnitState::Dead)
+	{
+		Color = FVector(0.03, 0.03, 0.035);
 	}
 
 	// 修改材质中的颜色参数
