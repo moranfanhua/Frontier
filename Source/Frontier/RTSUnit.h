@@ -15,8 +15,8 @@ class URTSHealthComponent;
 UENUM(BlueprintType)
 enum class ERTSUnitState : uint8
 {
-	Idle,        // 待机
-	Moving,      // 移动
+	Idle,         // 待机
+	Moving,       // 移动
 	Constructing, // 施工
 	Dead,         // 已死亡，等待清理表现
 	Attacking
@@ -45,6 +45,10 @@ public:
 	const URTSUnitDefinition* GetDefinition() const
 	{
 		return UnitDefinition;
+	}
+	void RefreshAppearance()
+	{
+		RefreshStateColor(UnitState);
 	}
 
 	// ==================== 单位状态系统 ====================

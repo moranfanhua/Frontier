@@ -1,6 +1,10 @@
 #include "RTSGameMode.h"
 #include "RTSPlayerState.h"
 #include "RTSUnit.h"
+#include "RTSGuardComponent.h"
+#include "RTSFoundation.h"
+#include "NavigationSystem.h"
+#include "Components/CapsuleComponent.h"
 
 #include "GameFramework/PlayerController.h"
 #include "RTSOwnershipComponent.h"
@@ -11,6 +15,71 @@ ARTSGameMode::ARTSGameMode()
 {
 	// 默认使用自定义玩家状态类
 	PlayerStateClass = ARTSPlayerState::StaticClass();
+	GuardPosts.AddDefaulted();
+	auto& Elite = GuardPosts.AddDefaulted_GetRef();
+	Elite.Location = FVector(3100.f, -2400.f, 0.f);
+	Elite.MaxHealth = 180;
+	Elite.Damage = 24;
+}
+
+void ARTSGameMode::StartPlay()
+{
+	Super::StartPlay();
+	UWorld* World = GetWorld();
+	if (!World->GetMapName().EndsWith(TEXT("RTSTestMap")) || GuardPosts.IsEmpty())
+		return;
+
+	const URTSUnitDefinition* Soldier = nullptr;
+	for (TActorIterator<ARTSFoundation> It(World); It; ++It)
+	{
+		Soldier = It->FindTrainableUnit(ERTSUnitType::Soldier);
+		if (Soldier)
+			break;
+	}
+	auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!Soldier || !Soldier->IsConfigured() || !Nav || !Soldier->Abilities.Contains(ERTSUnitAbility::Attack))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RTS Guard spawn: check soldier definition and navigation"));
+		return;
+	}
+
+	// 独立 PvE 身份，无玩家控制器，也不占用玩家人口。
+	auto* Enemy = World->SpawnActor<ARTSPlayerState>();
+	if (!Enemy)
+		return;
+	Enemy->InitializePlayerIdentity(MAX_int32, MAX_int32);
+	for (const auto& Post : GuardPosts)
+	{
+		FNavLocation Feet;
+		if (!Nav->ProjectPointToNavigation(Post.Location, Feet, FVector(150, 150, 150)))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("RTS Guard spawn: no navigation at %s"), *Post.Location.ToString());
+			continue;
+		}
+		const float Height = Soldier->UnitClass.GetDefaultObject()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		auto* Unit = World->SpawnActor<ARTSUnit>(Soldier->UnitClass, Feet.Location + FVector(0, 0, Height + 2.f),
+		                                         FRotator::ZeroRotator);
+		if (!Unit)
+			continue;
+		auto* OwnerInfo = Unit->FindComponentByClass<URTSOwnershipComponent>();
+		// 复制运行时配置，避免改写共享的士兵数据资产。
+		auto* Stats = DuplicateObject<URTSUnitDefinition>(Soldier, Unit);
+		Stats->MaxHealth = Post.MaxHealth;
+		Stats->AttackDamage = Post.Damage;
+		if (!OwnerInfo || !Unit->ApplyUnitDefinition(Stats))
+		{
+			Unit->Destroy();
+			continue;
+		}
+		OwnerInfo->AssignToPlayer(Enemy);
+		auto* Guard = NewObject<URTSGuardComponent>(Unit);
+		Guard->SightRadius = Post.SightRadius;
+		Guard->LeashRadius = FMath::Max(Post.SightRadius, Post.LeashRadius);
+		Guard->RegisterComponent();
+		Unit->RefreshAppearance();
+		UE_LOG(LogTemp, Display, TEXT("RTS Guard spawn: %s HP=%d Damage=%d %s"), *Unit->GetName(), Stats->MaxHealth,
+		       Stats->AttackDamage, *Unit->GetActorLocation().ToString());
+	}
 }
 
 void ARTSGameMode::PostLogin(APlayerController* NewPlayer)

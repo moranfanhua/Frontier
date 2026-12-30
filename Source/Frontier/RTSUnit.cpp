@@ -3,6 +3,7 @@
 #include "RTSBuilderComponent.h"
 #include "RTSHealthComponent.h"
 #include "RTSAttackComponent.h"
+#include "RTSGuardComponent.h"
 
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
@@ -305,12 +306,13 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 	}
 
 	// 默认使用待机状态颜色
-	FVector Color(0.06, 0.38, 1.0);
+	const bool bGuard = FindComponentByClass<URTSGuardComponent>() != nullptr;
+	FVector Color = bGuard ? FVector(0.85f, 0.018f, 0.025f) : FVector(0.06, 0.38, 1.0);
 
 	// 移动状态使用橙色
 	if (NewState == ERTSUnitState::Moving)
 	{
-		Color = FVector(1.0, 0.32, 0.04);
+		Color = bGuard ? FVector(0.96f, 0.025f, 0.16f) : FVector(1.0, 0.32, 0.04);
 	}
 	// 施工状态使用绿色
 	else if (NewState == ERTSUnitState::Constructing)
@@ -320,7 +322,7 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 
 	if (NewState == ERTSUnitState::Attacking)
 	{
-		Color = FVector(1.f, 0.62f, 0.03f);
+		Color = bGuard ? FVector(1.f, 0.012f, 0.005f) : FVector(1.f, 0.62f, 0.03f);
 	}
 	if (NewState == ERTSUnitState::Dead)
 	{

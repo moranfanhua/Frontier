@@ -1,5 +1,6 @@
 #include "RTSAttackComponent.h"
 #include "RTSHealthComponent.h"
+#include "RTSGuardComponent.h"
 #include "RTSOwnershipComponent.h"
 #include "RTSUnit.h"
 #include "AIController.h"
@@ -38,6 +39,10 @@ bool URTSAttackComponent::CanTarget(const AActor* Enemy) const
 	if (!HasBegunPlay() || !IsValid(Unit) || !Unit->HasAuthority() || GetNetMode() == NM_Client || Unit->IsDead() ||
 	    Unit->IsConstructing() || !Unit->HasAbility(ERTSUnitAbility::Attack) ||
 	    !URTSOwnershipComponent::AreHostile(Unit, Enemy) || Enemy->IsHidden() || !Enemy->CanBeDamaged())
+	{
+		return false;
+	}
+	if (const auto* Guard = Unit->FindComponentByClass<URTSGuardComponent>(); Guard && !Guard->AllowsTarget(Enemy))
 	{
 		return false;
 	}

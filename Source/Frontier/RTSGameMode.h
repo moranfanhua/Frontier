@@ -6,6 +6,27 @@
 
 class ARTSPlayerState;
 
+USTRUCT(BlueprintType)
+struct FRTSGuardPost
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "RTS|Guard")
+	FVector Location = FVector(2350.f, -1400.f, 0.f);
+
+	UPROPERTY(EditAnywhere, Category = "RTS|Guard", meta = (ClampMin = "1"))
+	int32 MaxHealth = 110;
+
+	UPROPERTY(EditAnywhere, Category = "RTS|Guard", meta = (ClampMin = "1"))
+	int32 Damage = 16;
+
+	UPROPERTY(EditAnywhere, Category = "RTS|Guard", meta = (ClampMin = "100"))
+	float SightRadius = 600.f;
+
+	UPROPERTY(EditAnywhere, Category = "RTS|Guard", meta = (ClampMin = "100"))
+	float LeashRadius = 1050.f;
+};
+
 UCLASS()
 class FRONTIER_API ARTSGameMode : public AGameModeBase
 {
@@ -13,6 +34,11 @@ class FRONTIER_API ARTSGameMode : public AGameModeBase
 
 public:
 	ARTSGameMode();
+	virtual void StartPlay() override;
+
+	// 仅在 RTSTestMap 中按此配置生成守卫，无需修改关卡资产。
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Guard")
+	TArray<FRTSGuardPost> GuardPosts;
 
 	// 玩家成功加入游戏后调用
 	virtual void PostLogin(APlayerController* NewPlayer) override;
