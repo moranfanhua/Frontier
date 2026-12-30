@@ -33,6 +33,23 @@ ARTSRelic* ARTSGameMode::GetRelic() const
 	return Relic.Get();
 }
 
+void ARTSGameMode::FinishBattle(ERTSBattleResult Result)
+{
+	if (BattleResult != ERTSBattleResult::InProgress || Result == ERTSBattleResult::InProgress ||
+	    GetWorld()->bIsTearingDown)
+		return;
+	// 在通知界面和暂停之前锁定结果，同帧的另一个终局事件不能覆盖它。
+	BattleResult = Result;
+	if (Relic.IsValid())
+		Relic->StopCapture();
+	if (auto* PC = GetWorld()->GetFirstPlayerController<ARTSPlayerController>())
+	{
+		PC->LockBattlefield();
+		SetPause(PC);
+	}
+	UE_LOG(LogTemp, Display, TEXT("RTS Battle ended: %s"), *UEnum::GetValueAsString(Result));
+}
+
 void ARTSGameMode::SetupRelic()
 {
 	auto* PC = GetWorld()->GetFirstPlayerController<ARTSPlayerController>();

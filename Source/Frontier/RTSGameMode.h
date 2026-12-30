@@ -7,6 +7,14 @@
 class ARTSPlayerState;
 class ARTSRelic;
 
+UENUM()
+enum class ERTSBattleResult : uint8
+{
+	InProgress,
+	Victory,
+	Defeat
+};
+
 USTRUCT(BlueprintType)
 struct FRTSGuardPost
 {
@@ -48,11 +56,18 @@ public:
 	TSubclassOf<ARTSRelic> RelicClass;
 
 	ARTSRelic* GetRelic() const;
+	ERTSBattleResult GetBattleResult() const
+	{
+		return BattleResult;
+	}
 
 	// 玩家成功加入游戏后调用
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 
 private:
+	ERTSBattleResult BattleResult = ERTSBattleResult::InProgress;
+	void FinishBattle(ERTSBattleResult Result);
+
 	TWeakObjectPtr<ARTSRelic> Relic;
 	void SetupRelic();
 

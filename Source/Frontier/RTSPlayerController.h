@@ -23,6 +23,11 @@ public:
 	ARTSPlayerController();
 	void TrackRelic(class ARTSRelic* Relic);
 	ARTSRelic* GetRelic() const;
+	void LockBattlefield();
+	bool IsBattlefieldLocked() const
+	{
+		return bBattlefieldLocked;
+	}
 
 	bool CanControlActor(const AActor* TargetActor) const;
 
@@ -46,6 +51,7 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 
 private:
+	bool bBattlefieldLocked = false;
 	TWeakObjectPtr<ARTSRelic> Objective;
 	TSharedPtr<SWidget> ObjectiveWidget;
 	void RemoveObjective();

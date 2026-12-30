@@ -30,6 +30,8 @@ ERTSContextResult URTSCommandComponent::HandleContextCommand(AActor* Target, con
 	// 先处理敌方目标，混编时只为能攻击的单位替换指令。
 	const auto* Ownership = Target->FindComponentByClass<URTSOwnershipComponent>();
 	auto* PC = GetOwner<ARTSPlayerController>();
+	if (!PC || PC->IsBattlefieldLocked())
+		return ERTSContextResult::Ignored;
 	auto* Player = PC ? PC->GetPlayerState<ARTSPlayerState>() : nullptr;
 	if (Ownership && Ownership->HasValidPlayer() && Player && !Ownership->IsFriendlyTo(Player))
 	{

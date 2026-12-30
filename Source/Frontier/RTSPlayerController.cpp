@@ -60,6 +60,22 @@ void ARTSPlayerController::TrackRelic(ARTSRelic* Relic)
 	}
 }
 
+void ARTSPlayerController::LockBattlefield()
+{
+	bBattlefieldLocked = true;
+	SelectionComponent->CancelDrag();
+	SelectionComponent->ClearSelection();
+	StopObservingFoundation();
+	RemoveObjective();
+	if (IsValid(FoundationWidget))
+		FoundationWidget->SetVisibility(ESlateVisibility::Collapsed);
+	if (IsValid(SelectionWidget))
+		SelectionWidget->SetVisibility(ESlateVisibility::Collapsed);
+	if (IsValid(ResourceWidget))
+		ResourceWidget->SetVisibility(ESlateVisibility::Collapsed);
+	SetInputMode(FInputModeUIOnly());
+}
+
 void ARTSPlayerController::RemoveObjective()
 {
 	Objective.Reset();
@@ -376,6 +392,8 @@ void ARTSPlayerController::CancelSelectionDrag()
 
 bool ARTSPlayerController::CanControlActor(const AActor* TargetActor) const
 {
+	if (bBattlefieldLocked)
+		return false;
 	// 检查目标对象是否有效
 	if (!IsValid(TargetActor))
 	{
