@@ -5,6 +5,7 @@
 #include "Widgets/Layout/SScaleBox.h"
 #include "Engine/World.h"
 #include "Styling/CoreStyle.h"
+#include "Brushes/SlateColorBrush.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SProgressBar.h"
@@ -47,6 +48,9 @@ static FText Describe(const ARTSRelic& Relic)
 
 TSharedRef<SWidget> MakeObjective(ARTSRelic* Relic)
 {
+	static const FProgressBarStyle Meter = FProgressBarStyle()
+	                                           .SetBackgroundImage(FSlateColorBrush(FLinearColor(0.06f, 0.11f, 0.15f)))
+	                                           .SetFillImage(FSlateColorBrush(FLinearColor::White));
 	TWeakObjectPtr<ARTSRelic> Target(Relic);
 	auto Accent = [Target]()
 	{
@@ -92,7 +96,7 @@ TSharedRef<SWidget> MakeObjective(ARTSRelic* Relic)
 					[
 						SNew(SBox).HeightOverride(6)
 						[
-							SNew(SProgressBar).BorderPadding(FVector2D::ZeroVector)
+							SNew(SProgressBar).Style(&Meter).BorderPadding(FVector2D::ZeroVector)
 							.FillColorAndOpacity_Lambda(Accent)
 							.Percent_Lambda([Target](){ return TOptional<float>(Target.IsValid()?Target->GetFraction():0.f); })
 						]
@@ -108,9 +112,16 @@ TSharedRef<SWidget> MakeObjective(ARTSRelic* Relic)
 	// clang-format on
 }
 
-TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& Player, float Time)
+TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& Player, float Time, FOnClicked Restart,
+                               TSharedPtr<SButton>& Button)
 {
 	const bool bWon = Result == ERTSBattleResult::Victory;
+	// 使用独立画刷，避免编辑器主题色与按钮颜色相乘后文字难以辨认。
+	static const FButtonStyle Replay = FButtonStyle()
+	                                       .SetNormal(FSlateColorBrush(Aqua))
+	                                       .SetHovered(FSlateColorBrush(FLinearColor(0.29f, 1.f, 0.87f)))
+	                                       .SetPressed(FSlateColorBrush(FLinearColor(0.03f, 0.58f, 0.45f)))
+	                                       .SetPressedPadding(FMargin(0, 2, 0, 0));
 	const auto Accent = bWon ? Aqua : FLinearColor(1.f, 0.22f, 0.16f);
 	const int32 Seconds = FMath::Max(0, FMath::FloorToInt(Time));
 	const FText Clock = FText::FromString(FString::Printf(TEXT("%02d:%02d"), Seconds / 60, Seconds % 60));
@@ -156,6 +167,18 @@ TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& P
 								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Time","对局用时"),Clock) ]
 								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Units","存活单位"),FText::AsNumber(Player.GetCurrentPopulation())) ]
 								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Resources","剩余资源"),FText::AsNumber(Player.GetResources())) ]
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(32,0,32,32)
+						[
+							SNew(SBox).HeightOverride(50)
+							[
+								SAssignNew(Button,SButton).HAlign(HAlign_Center).VAlign(VAlign_Center)
+								.ButtonStyle(&Replay).OnClicked(Restart)
+								[
+									SNew(STextBlock).Text(LOCTEXT("Restart","重新开局"))
+									.Font(FCoreStyle::GetDefaultFontStyle("Bold",16)).ColorAndOpacity(FLinearColor(0.004f,0.02f,0.025f))
+								]
 							]
 						]
 					]

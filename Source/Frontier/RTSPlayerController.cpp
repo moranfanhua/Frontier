@@ -1,6 +1,7 @@
 #include "RTSPlayerController.h"
 #include "RTSRelic.h"
 #include "RTSMatchUI.h"
+#include "Kismet/GameplayStatics.h"
 #include "Engine/GameViewportClient.h"
 #include "Widgets/SWidget.h"
 #include "RTSSelectionComponent.h"
@@ -80,9 +81,24 @@ void ARTSPlayerController::LockBattlefield(ERTSBattleResult Result)
 	auto* LocalState = GetPlayerState<ARTSPlayerState>();
 	if (Viewport && LocalState)
 	{
-		ResultWidget = RTSMatchUI::MakeResult(Result, *LocalState, GetWorld()->GetTimeSeconds());
+		ResultWidget = RTSMatchUI::MakeResult(Result, *LocalState, GetWorld()->GetTimeSeconds(),
+		                                      FOnClicked::CreateUObject(this, &ARTSPlayerController::HandleRestart),
+		                                      RestartButton);
 		Viewport->AddViewportWidgetContent(ResultWidget.ToSharedRef(), 100);
+		SetInputMode(FInputModeUIOnly().SetWidgetToFocus(RestartButton));
 	}
+}
+
+FReply ARTSPlayerController::HandleRestart()
+{
+	if (!bBattlefieldLocked || bRestartRequested || GetNetMode() != NM_Standalone)
+		return FReply::Handled();
+	bRestartRequested = true;
+	RestartButton->SetEnabled(false);
+	// 重载当前地图，移除 PIE 前缀。保持旧世界暂停至切换，防止再结算一帧。
+	const FString Map = UGameplayStatics::GetCurrentLevelName(this, true);
+	UGameplayStatics::OpenLevel(this, FName(*Map), true);
+	return FReply::Handled();
 }
 
 void ARTSPlayerController::RemoveObjective()
@@ -103,6 +119,7 @@ void ARTSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 		if (auto* Viewport = GetWorld()->GetGameViewport())
 			Viewport->RemoveViewportWidgetContent(ResultWidget.ToSharedRef());
 		ResultWidget.Reset();
+		RestartButton.Reset();
 	}
 	RemoveObjective();
 	// 解除选择变化监听

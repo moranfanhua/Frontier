@@ -56,6 +56,9 @@ private:
 	TWeakObjectPtr<ARTSRelic> Objective;
 	TSharedPtr<SWidget> ObjectiveWidget;
 	TSharedPtr<SWidget> ResultWidget;
+	TSharedPtr<class SButton> RestartButton;
+	FReply HandleRestart();
+	bool bRestartRequested = false;
 	void RemoveObjective();
 
 	// 玩家选择组件

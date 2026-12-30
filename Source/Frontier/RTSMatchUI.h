@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Widgets/Input/SButton.h"
 
 class ARTSRelic;
 class SWidget;
@@ -11,5 +12,6 @@ enum class ERTSBattleResult : uint8;
 namespace RTSMatchUI
 {
 TSharedRef<SWidget> MakeObjective(ARTSRelic* Relic);
-TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& Player, float Time);
+TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& Player, float Time, FOnClicked Restart,
+                               TSharedPtr<SButton>& Button);
 }
