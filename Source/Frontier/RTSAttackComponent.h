@@ -1,0 +1,41 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "TimerManager.h"
+#include "RTSAttackComponent.generated.h"
+
+class ARTSUnit;
+
+// 只装配到具备攻击能力的单位。玩家命令与守卫共用寻路、距离检查和伤害计算。
+UCLASS(ClassGroup = (RTS))
+class FRONTIER_API URTSAttackComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	URTSAttackComponent();
+	bool TryAttack(AActor* Enemy);
+	void StopAttack();
+	bool CanTarget(const AActor* Enemy) const;
+	AActor* GetTarget() const
+	{
+		return Target.Get();
+	}
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+private:
+	TWeakObjectPtr<AActor> Target;
+	FTimerHandle PursuitTimer;
+	FTimerHandle CooldownTimer;
+	bool bChasing = false;
+	float ChaseStart = 0.f;
+
+	FVector AimPoint(const AActor* Enemy) const;
+	bool InReach(const AActor* Enemy) const;
+	void UpdateAttack();
+	void Strike();
+};

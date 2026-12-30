@@ -2,6 +2,7 @@
 #include "RTSUnitDefinition.h"
 #include "RTSBuilderComponent.h"
 #include "RTSHealthComponent.h"
+#include "RTSAttackComponent.h"
 
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
@@ -214,6 +215,17 @@ void ARTSUnit::MoveToLocationCommand(const FVector& TargetLocation)
 	}
 }
 
+void ARTSUnit::SetAttacking(bool bActive)
+{
+	if (IsDead() || IsConstructing())
+		return;
+	if (bActive || UnitState == ERTSUnitState::Attacking)
+	{
+		StationarySeconds = 0.f;
+		SetUnitState(bActive ? ERTSUnitState::Attacking : ERTSUnitState::Idle);
+	}
+}
+
 void ARTSUnit::SetConstructing(bool bActive)
 {
 	// 清空之前的静止计时
@@ -245,7 +257,7 @@ void ARTSUnit::HandleMovementUpdated(float DeltaSeconds, FVector OldLocation, FV
 {
 	// 防止无效的时间间隔
 	// 施工期间由建造系统管理状态
-	if (IsDead() || IsConstructing() || DeltaSeconds <= 0.f)
+	if (IsDead() || IsConstructing() || UnitState == ERTSUnitState::Attacking || DeltaSeconds <= 0.f)
 	{
 		return;
 	}
@@ -306,6 +318,10 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 		Color = FVector(0.1, 0.9, 0.25);
 	}
 
+	if (NewState == ERTSUnitState::Attacking)
+	{
+		Color = FVector(1.f, 0.62f, 0.03f);
+	}
 	if (NewState == ERTSUnitState::Dead)
 	{
 		Color = FVector(0.03, 0.03, 0.035);
@@ -339,6 +355,17 @@ void ARTSUnit::RefreshAbilityComponents()
 	if (GetNetMode() == NM_Client || !HasAuthority())
 	{
 		return;
+	}
+
+	auto* Attack = FindComponentByClass<URTSAttackComponent>();
+	if (HasAbility(ERTSUnitAbility::Attack))
+	{
+		if (!Attack)
+			NewObject<URTSAttackComponent>(this)->RegisterComponent();
+	}
+	else if (Attack)
+	{
+		Attack->DestroyComponent();
 	}
 
 	// 查找单位当前是否已经拥有建造组件

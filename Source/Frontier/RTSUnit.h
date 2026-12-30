@@ -18,7 +18,8 @@ enum class ERTSUnitState : uint8
 	Idle,        // 待机
 	Moving,      // 移动
 	Constructing, // 施工
-	Dead          // 已死亡，等待清理表现
+	Dead,         // 已死亡，等待清理表现
+	Attacking
 };
 
 // 单位状态变化事件
@@ -40,6 +41,11 @@ public:
 		return Health;
 	}
 	bool IsDead() const;
+	void SetAttacking(bool bActive);
+	const URTSUnitDefinition* GetDefinition() const
+	{
+		return UnitDefinition;
+	}
 
 	// ==================== 单位状态系统 ====================
 
