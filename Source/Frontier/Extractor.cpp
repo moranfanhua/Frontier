@@ -1,5 +1,6 @@
 #include "Extractor.h"
 #include "RTSIncomeComponent.h"
+#include "RTSHealthComponent.h"
 #include "RTSOwnershipComponent.h"
 #include "RTSPlayerState.h"
 
@@ -12,6 +13,8 @@ AExtractor::AExtractor()
 {
 	// 采集设施不需要每帧更新
 	PrimaryActorTick.bCanEverTick = false;
+	Health = CreateDefaultSubobject<URTSHealthComponent>(TEXT("Health"));
+	Health->SetDefaultHealth(180);
 
 	// 创建根组件
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
@@ -36,8 +39,10 @@ AExtractor::AExtractor()
 	// 让模型底部对齐设施原点
 	ExtractorMesh->SetRelativeLocation(FVector(0.f, 0.f, 60.f));
 
-	// 禁用模型碰撞
-	ExtractorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// 可被右键射线命中，同时允许单位通过。
+	ExtractorMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	ExtractorMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	ExtractorMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 
 	// 不重复影响导航网格
 	ExtractorMesh->SetCanEverAffectNavigation(false);
@@ -47,6 +52,18 @@ AExtractor::AExtractor()
 
 	// 创建资源收入组件
 	Income = CreateDefaultSubobject<URTSIncomeComponent>(TEXT("Income"));
+}
+
+void AExtractor::BeginPlay()
+{
+	Super::BeginPlay();
+	Health->OnDeath.AddUObject(this, &AExtractor::HandleDeath);
+}
+
+void AExtractor::HandleDeath()
+{
+	Income->StopIncome();
+	Destroy();
 }
 
 bool AExtractor::InitializeExtractor(ARTSPlayerState* Player, int32 Amount, float Interval)

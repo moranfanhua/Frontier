@@ -1,5 +1,6 @@
 #include "RTSFoundation.h"
 #include "RTSOwnershipComponent.h"
+#include "RTSHealthComponent.h"
 #include "RTSPlayerState.h"
 #include "RTSUnit.h"
 #include "RTSUnitDefinition.h"
@@ -21,6 +22,8 @@ ARTSFoundation::ARTSFoundation()
 {
 	// 基地暂时不需要每帧更新
 	PrimaryActorTick.bCanEverTick = false;
+	Health = CreateDefaultSubobject<URTSHealthComponent>(TEXT("Health"));
+	Health->SetDefaultHealth(600);
 
 	// 创建资源收入组件
 	IncomeComponent = CreateDefaultSubobject<URTSIncomeComponent>(TEXT("IncomeComponent"));
@@ -111,6 +114,7 @@ ARTSFoundation::ARTSFoundation()
 void ARTSFoundation::BeginPlay()
 {
 	Super::BeginPlay();
+	Health->OnDeath.AddUObject(this, &ARTSFoundation::HandleDeath);
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Foundation initialized: %s"), *GetName());
 
@@ -140,6 +144,12 @@ void ARTSFoundation::SetRTSSelected(bool bSelected)
 	RefreshRallyVisual();
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Foundation Selected: %s"), bSelected ? TEXT("True") : TEXT("False"));
+}
+
+void ARTSFoundation::HandleDeath()
+{
+	// 复用 EndPlay 的队列退款与人口解锁，避免重复结算。
+	Destroy();
 }
 
 void ARTSFoundation::EndPlay(const EEndPlayReason::Type EndPlayReason)

@@ -33,6 +33,12 @@ public:
 
 	// 变更最大值时保留已损生命，不能通过重复应用配置复活或回血。
 	void Configure(int32 NewMax);
+	// 原生建筑构造时指定默认值，蓝图可覆盖。
+	void SetDefaultHealth(int32 Value)
+	{
+		if (!IsRegistered())
+			Health = MaxHealth = FMath::Max(1, Value);
+	}
 	int32 ApplyDamage(int32 Amount, AActor* Source = nullptr);
 	int32 Heal(int32 Amount, AActor* Source = nullptr);
 

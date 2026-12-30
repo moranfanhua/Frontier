@@ -1,6 +1,7 @@
 #include "RTSCommandComponent.h"
 
 #include "ResourceNode.h"
+#include "Extractor.h"
 #include "RTSBuilderComponent.h"
 #include "RTSFormationSolver.h"
 #include "RTSFoundation.h"
@@ -23,7 +24,8 @@ ERTSContextResult URTSCommandComponent::HandleContextCommand(AActor* Target, con
 		return ERTSContextResult::Ignored;
 	}
 
-	if (auto* Node = Cast<AResourceNode>(Target))
+	// 命中已建设施时，沿用所属矿点的重复建造提示。
+	if (auto* Node = Cast<AResourceNode>(Target->IsA<AExtractor>() ? Target->GetOwner() : Target))
 	{
 		UE_LOG(LogTemp, Display, TEXT("RTS Node: %s | +%d every %.1fs"), *Node->GetName(), Node->GetIncomeAmount(),
 		       Node->GetIncomeInterval());

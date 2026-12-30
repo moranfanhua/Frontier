@@ -153,6 +153,11 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	UPROPERTY(VisibleAnywhere, Category = "RTS|Health")
+	TObjectPtr<class URTSHealthComponent> Health;
+
+	void HandleDeath();
+
 	// 根组件
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Foundation")
 	TObjectPtr<USceneComponent> SceneRoot;

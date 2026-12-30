@@ -22,6 +22,12 @@ public:
 	bool InitializeExtractor(ARTSPlayerState* Player, int32 Amount, float Interval);
 
 private:
+	UPROPERTY(VisibleAnywhere, Category = "RTS|Health")
+	TObjectPtr<class URTSHealthComponent> Health;
+
+	virtual void BeginPlay() override;
+	void HandleDeath();
+
 	// ==================== 场景组件 ====================
 
 	// 根组件
