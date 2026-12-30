@@ -2,6 +2,7 @@
 #include "RTSPlayerController.h"
 #include "RTSSelectable.h"
 #include "RTSUnit.h"
+#include "RTSHealthComponent.h"
 
 #include "EngineUtils.h"
 
@@ -39,10 +40,18 @@ void URTSSelectionComponent::SetSelected(AActor* Actor, bool bSelected)
 	}
 	if (bSelected)
 	{
+		if (auto* Unit = Cast<ARTSUnit>(Actor))
+		{
+			Unit->GetHealthComponent()->OnDeath.AddUObject(this, &URTSSelectionComponent::CleanupInvalidUnits);
+		}
 		Actor->OnEndPlay.AddUniqueDynamic(this, &URTSSelectionComponent::OnSelectedActorEnded);
 	}
 	else
 	{
+		if (auto* Unit = Cast<ARTSUnit>(Actor))
+		{
+			Unit->GetHealthComponent()->OnDeath.RemoveAll(this);
+		}
 		Actor->OnEndPlay.RemoveDynamic(this, &URTSSelectionComponent::OnSelectedActorEnded);
 	}
 

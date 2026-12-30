@@ -317,7 +317,7 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 	ARTSUnit* Unit = GetOwner<ARTSUnit>();
 
 	// 检查单位、施工状态、权限和建造能力
-	if (!IsValid(Unit) || Unit->IsConstructing() || !HasBegunPlay() || GetNetMode() == NM_Client ||
+	if (!IsValid(Unit) || Unit->IsDead() || Unit->IsConstructing() || !HasBegunPlay() || GetNetMode() == NM_Client ||
 	    !Unit->HasAuthority() || Unit->IsActorBeingDestroyed() || !IsValid(RequestingPlayer) || !IsValid(Node) ||
 	    Node->IsActorBeingDestroyed() || !Unit->HasAbility(ERTSUnitAbility::BuildExtractor))
 	{
@@ -479,8 +479,9 @@ bool URTSBuilderComponent::CanConstruct() const
 	auto* Node = PendingBuildNode.Get();
 
 	// 检查单位、权限和矿点状态
-	if (!IsValid(Unit) || Unit->IsActorBeingDestroyed() || !Unit->HasAuthority() || GetNetMode() == NM_Client ||
-	    !Node || Node->IsActorBeingDestroyed() || Node->IsBuilt() || !Node->IsReservedBy(this))
+	if (!IsValid(Unit) || Unit->IsDead() || Unit->IsActorBeingDestroyed() || !Unit->HasAuthority() ||
+	    GetNetMode() == NM_Client || !Node || Node->IsActorBeingDestroyed() || Node->IsBuilt() ||
+	    !Node->IsReservedBy(this))
 	{
 		return false;
 	}

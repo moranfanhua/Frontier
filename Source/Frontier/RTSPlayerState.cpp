@@ -1,5 +1,6 @@
 #include "RTSPlayerState.h"
 #include "RTSUnit.h"
+#include "RTSHealthComponent.h"
 #include "RTSOwnershipComponent.h"
 #include "RTSFoundation.h"
 
@@ -193,7 +194,7 @@ bool ARTSPlayerState::RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* Tra
 	}
 
 	// 检查单位是否有效
-	if (!IsValid(Unit))
+	if (!IsValid(Unit) || Unit->IsDead())
 	{
 		return false;
 	}
@@ -237,6 +238,9 @@ bool ARTSPlayerState::RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* Tra
 	// 登记正式人口
 	PopulationUnits.Add(UnitKey);
 
+	// 生命归零时立即归还人口，直接 Destroy 时仍由 OnEndPlay 兜底。
+	Unit->GetHealthComponent()->OnDeath.AddUObject(this, &ARTSPlayerState::UnregisterPopulationUnit, Unit);
+
 	// 监听单位离开游戏世界
 	Unit->OnEndPlay.AddUniqueDynamic(this, &ARTSPlayerState::HandlePopulationUnitEndPlay);
 
@@ -274,6 +278,7 @@ void ARTSPlayerState::UnregisterPopulationUnit(ARTSUnit* Unit)
 
 	// 解除生命周期监听
 	Unit->OnEndPlay.RemoveDynamic(this, &ARTSPlayerState::HandlePopulationUnitEndPlay);
+	Unit->GetHealthComponent()->OnDeath.RemoveAll(this);
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Population Unregistered: %s"), *Unit->GetName());
 

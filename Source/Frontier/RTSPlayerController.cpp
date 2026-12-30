@@ -344,6 +344,11 @@ bool ARTSPlayerController::CanControlActor(const AActor* TargetActor) const
 		return false;
 	}
 
+	if (const auto* Unit = Cast<ARTSUnit>(TargetActor); Unit && Unit->IsDead())
+	{
+		return false;
+	}
+
 	// 获取当前玩家自己的 PlayerState
 	const ARTSPlayerState* MyPlayerState = GetPlayerState<ARTSPlayerState>();
 
