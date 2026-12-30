@@ -85,3 +85,16 @@ bool URTSOwnershipComponent::IsFriendlyTo(const ARTSPlayerState* PlayerState) co
 
 	return OwningPlayerState->IsSameTeam(PlayerState);
 }
+
+bool URTSOwnershipComponent::AreHostile(const AActor* A, const AActor* B)
+{
+	if (!IsValid(A) || !IsValid(B) || A == B || A->IsActorBeingDestroyed() || B->IsActorBeingDestroyed() ||
+	    A->GetWorld() != B->GetWorld())
+	{
+		return false;
+	}
+	const auto* Left = A->FindComponentByClass<URTSOwnershipComponent>();
+	const auto* Right = B->FindComponentByClass<URTSOwnershipComponent>();
+	return Left && Right && Left->HasValidPlayer() && Right->HasValidPlayer() &&
+	       Left->GetTeamID() != Right->GetTeamID();
+}

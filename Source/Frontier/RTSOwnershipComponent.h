@@ -35,6 +35,9 @@ public:
 	// 判断是否与指定玩家属于同一阵营
 	bool IsFriendlyTo(const ARTSPlayerState* PlayerState) const;
 
+	// 仅归属有效且阵营不同的对象互为敌对，未分配阵营视为中立。
+	static bool AreHostile(const AActor* A, const AActor* B);
+
 private:
 	// 编辑器中指定初始所属玩家
 	UPROPERTY(EditInstanceOnly, Category = "RTS|Ownership", meta = (ClampMin = "-1"))
