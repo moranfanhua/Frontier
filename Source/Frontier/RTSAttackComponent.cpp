@@ -92,6 +92,8 @@ bool URTSAttackComponent::TryAttack(AActor* Enemy)
 void URTSAttackComponent::StopAttack()
 {
 	Target.Reset();
+	// 改令取消尚未命中的挥击，保留已开始的冷却，防止反复点击加速。
+	GetWorld()->GetTimerManager().ClearTimer(WindupTimer);
 	GetWorld()->GetTimerManager().ClearTimer(PursuitTimer);
 	if (auto* Unit = GetOwner<ARTSUnit>(); IsValid(Unit) && !Unit->IsActorBeingDestroyed())
 	{
@@ -124,6 +126,7 @@ void URTSAttackComponent::UpdateAttack()
 
 	if (!InReach(Enemy))
 	{
+		GetWorld()->GetTimerManager().ClearTimer(WindupTimer);
 		Unit->SetAttacking(false);
 		const float Now = GetWorld()->GetTimeSeconds();
 		if (!bChasing)
@@ -159,20 +162,35 @@ void URTSAttackComponent::UpdateAttack()
 	if (!CanTarget(Enemy) || Target.Get() != Enemy)
 		return;
 	auto& Timers = GetWorld()->GetTimerManager();
-	if (!Timers.TimerExists(CooldownTimer))
+	if (!Timers.TimerExists(CooldownTimer) && !IsWindingUp())
 	{
-		Timers.SetTimer(CooldownTimer, this, &URTSAttackComponent::UpdateAttack, Unit->GetDefinition()->AttackInterval,
-		                false);
-		Strike();
+		const auto* Def = Unit->GetDefinition();
+		Timers.SetTimer(CooldownTimer, this, &URTSAttackComponent::CooldownEnded, Def->AttackInterval, false);
+		Timers.SetTimer(WindupTimer, this, &URTSAttackComponent::Strike, Def->AttackWindup, false);
+		OnAttackStarted.Broadcast();
 	}
+}
+
+bool URTSAttackComponent::IsWindingUp() const
+{
+	return GetWorld() && GetWorld()->GetTimerManager().TimerExists(WindupTimer);
+}
+
+void URTSAttackComponent::CooldownEnded()
+{
+	CooldownTimer.Invalidate();
+	if (Target.IsValid())
+		UpdateAttack();
 }
 
 void URTSAttackComponent::Strike()
 {
 	auto* Enemy = Target.Get();
-	if (CanTarget(Enemy) && InReach(Enemy))
+	if (CanTarget(Enemy) && InReach(Enemy) && GetOwner<ARTSUnit>()->GetUnitState() == ERTSUnitState::Attacking)
 	{
 		auto* Unit = GetOwner<ARTSUnit>();
 		Enemy->FindComponentByClass<URTSHealthComponent>()->ApplyDamage(Unit->GetDefinition()->AttackDamage, Unit);
+		if (IsValid(this) && Target.Get() == Enemy && !CanTarget(Enemy))
+			StopAttack();
 	}
 }

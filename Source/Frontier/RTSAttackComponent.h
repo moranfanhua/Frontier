@@ -15,6 +15,9 @@ class FRONTIER_API URTSAttackComponent : public UActorComponent
 
 public:
 	URTSAttackComponent();
+	// 每次出手单独通知，表现层是否播放动画不影响命中。
+	FSimpleMulticastDelegate OnAttackStarted;
+	bool IsWindingUp() const;
 	bool TryAttack(AActor* Enemy);
 	void StopAttack();
 	bool CanTarget(const AActor* Enemy) const;
@@ -31,6 +34,8 @@ private:
 	TWeakObjectPtr<AActor> Target;
 	FTimerHandle PursuitTimer;
 	FTimerHandle CooldownTimer;
+	FTimerHandle WindupTimer;
+	void CooldownEnded();
 	bool bChasing = false;
 	float ChaseStart = 0.f;
 
