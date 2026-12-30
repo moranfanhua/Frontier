@@ -21,6 +21,8 @@ class FRONTIER_API ARTSPlayerController : public APlayerController
 
 public:
 	ARTSPlayerController();
+	void TrackRelic(class ARTSRelic* Relic);
+	ARTSRelic* GetRelic() const;
 
 	bool CanControlActor(const AActor* TargetActor) const;
 
@@ -44,6 +46,10 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 
 private:
+	TWeakObjectPtr<ARTSRelic> Objective;
+	TSharedPtr<SWidget> ObjectiveWidget;
+	void RemoveObjective();
+
 	// 玩家选择组件
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Selection")
 	TObjectPtr<URTSSelectionComponent> SelectionComponent;

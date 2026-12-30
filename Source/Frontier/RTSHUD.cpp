@@ -1,4 +1,5 @@
 #include "RTSHUD.h"
+#include "RTSRelic.h"
 #include "RTSPlayerController.h"
 #include "Math/Box2D.h"
 #include "RTSHealthComponent.h"
@@ -25,6 +26,7 @@ void ARTSHUD::DrawHUD()
     }
 
 	// 血条与框选相互独立，画在 HUD 上，不参与鼠标命中。
+	DrawRelic(PC);
 	DrawHealthBars(PC);
 
 	// 获取实时框选矩形
@@ -89,6 +91,60 @@ void ARTSHUD::DrawHUD()
         Max.X, Max.Y,
         BorderColor, Thickness
     );
+}
+
+void ARTSHUD::DrawRelic(ARTSPlayerController* PC)
+{
+	const auto* Relic = PC->GetRelic();
+	if (!Canvas || !Relic)
+		return;
+	const FVector Center = Relic->GetActorLocation() + FVector(0, 0, 5);
+	const FVector2D Half(Canvas->SizeX * 0.5, Canvas->SizeY * 0.5);
+	const FLinearColor Ink(0.006f, 0.055f, 0.095f, 0.92f);
+	const FLinearColor Cyan(0.02f, 0.93f, 0.84f);
+	auto Stroke = [&](FVector2D A, FVector2D B, FLinearColor Color, float Width)
+	{
+		DrawLine(A.X, A.Y, B.X, B.Y, Ink, Width + 3);
+		DrawLine(A.X, A.Y, B.X, B.Y, Color, Width);
+	};
+	FVector2D Screen;
+	const bool bProjected = PC->ProjectWorldLocationToScreen(Center, Screen, true);
+	if (!bProjected || Screen.X < 0 || Screen.X > Canvas->SizeX || Screen.Y < 0 || Screen.Y > Canvas->SizeY)
+	{
+		// 由相机坐标的横向、垂直分量求方位，处理目标落在摄像机背后的情况。
+		FVector Eye;
+		FRotator Orientation;
+		PC->GetPlayerViewPoint(Eye, Orientation);
+		const FVector Local = Orientation.UnrotateVector(Center - Eye);
+		const FVector2D D = FVector2D(Local.Y, -Local.Z).GetSafeNormal();
+		if (D.IsNearlyZero())
+			return;
+		const FVector2D Side(-D.Y, D.X);
+		const FVector2D Tip = Half + D / FMath::Max(FMath::Abs(D.X) / FMath::Max(1., Half.X - 42.),
+		                                            FMath::Abs(D.Y) / FMath::Max(1., Half.Y - 148.));
+		for (double Sign : {-1., 1.})
+		{
+			const FVector2D Wing = Tip - 22. * D + Sign * 12. * Side;
+			Stroke(Wing, Tip, Cyan, 4);
+			Stroke(Wing, Tip - 16. * D, Cyan, 3);
+		}
+		return;
+	}
+	const int32 Segments = 96;
+	FVector2D Previous;
+	bool bPrevious = false;
+	for (int32 I = 0; I <= Segments; ++I)
+	{
+		const double Angle = UE_TWO_PI * I / Segments;
+		FVector2D Point;
+		const bool bVisible = PC->ProjectWorldLocationToScreen(
+		    Center + Relic->GetRadius() * FVector(FMath::Sin(Angle), -FMath::Cos(Angle), 0), Point, true);
+		if (bVisible && bPrevious)
+			Stroke(Previous, Point, I <= Relic->GetFraction() * Segments ? FLinearColor(1.f, 0.67f, 0.1f) : Cyan, 2.5f);
+		if (bVisible)
+			Previous = Point;
+		bPrevious = bVisible;
+	}
 }
 
 void ARTSHUD::DrawHealthBars(ARTSPlayerController* PC)

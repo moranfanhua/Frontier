@@ -1,4 +1,8 @@
 #include "RTSPlayerController.h"
+#include "RTSRelic.h"
+#include "RTSMatchUI.h"
+#include "Engine/GameViewportClient.h"
+#include "Widgets/SWidget.h"
 #include "RTSSelectionComponent.h"
 #include "RTSOwnershipComponent.h"
 #include "RTSPlayerState.h"
@@ -38,8 +42,38 @@ void ARTSPlayerController::StopObservingFoundation()
 	ObservedFoundation.Reset();
 }
 
+ARTSRelic* ARTSPlayerController::GetRelic() const
+{
+	return Objective.Get();
+}
+
+void ARTSPlayerController::TrackRelic(ARTSRelic* Relic)
+{
+	RemoveObjective();
+	if (!IsLocalController() || !IsValid(Relic))
+		return;
+	Objective = Relic;
+	if (auto* Viewport = GetWorld()->GetGameViewport())
+	{
+		ObjectiveWidget = RTSMatchUI::MakeObjective(Relic);
+		Viewport->AddViewportWidgetContent(ObjectiveWidget.ToSharedRef(), 2);
+	}
+}
+
+void ARTSPlayerController::RemoveObjective()
+{
+	Objective.Reset();
+	if (ObjectiveWidget.IsValid())
+	{
+		if (auto* Viewport = GetWorld()->GetGameViewport())
+			Viewport->RemoveViewportWidgetContent(ObjectiveWidget.ToSharedRef());
+		ObjectiveWidget.Reset();
+	}
+}
+
 void ARTSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+	RemoveObjective();
 	// 解除选择变化监听
 	SelectionComponent->OnSelectionChanged.RemoveAll(this);
 

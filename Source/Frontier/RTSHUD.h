@@ -19,5 +19,6 @@ public:
 	virtual void DrawHUD() override;
 
 private:
+	void DrawRelic(class ARTSPlayerController* PC);
 	void DrawHealthBars(class ARTSPlayerController* PC);
 };
