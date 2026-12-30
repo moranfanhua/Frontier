@@ -21,6 +21,8 @@ enum class ERTSContextResult : uint8
 	NeedsBuilder,  // 缺少可用建造单位
 	NodeReserved,  // 目标已被预占
 	NodeBuilt,     // 矿点已经完工
+	AttackIssued,
+	NeedsAttacker,
 	BuildRejected, // 建造请求被拒绝
 	BuildAssigned  // 建造任务已分派
 };

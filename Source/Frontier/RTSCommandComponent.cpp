@@ -3,6 +3,9 @@
 #include "ResourceNode.h"
 #include "Extractor.h"
 #include "RTSBuilderComponent.h"
+#include "RTSAttackComponent.h"
+#include "RTSHealthComponent.h"
+#include "RTSOwnershipComponent.h"
 #include "RTSFormationSolver.h"
 #include "RTSFoundation.h"
 #include "RTSPlayerController.h"
@@ -22,6 +25,30 @@ ERTSContextResult URTSCommandComponent::HandleContextCommand(AActor* Target, con
 	if (GetNetMode() == NM_Client || !IsValid(Target) || Selection.GetOwner() != GetOwner())
 	{
 		return ERTSContextResult::Ignored;
+	}
+
+	// 先处理敌方目标，混编时只为能攻击的单位替换指令。
+	const auto* Ownership = Target->FindComponentByClass<URTSOwnershipComponent>();
+	auto* PC = GetOwner<ARTSPlayerController>();
+	auto* Player = PC ? PC->GetPlayerState<ARTSPlayerState>() : nullptr;
+	if (Ownership && Ownership->HasValidPlayer() && Player && !Ownership->IsFriendlyTo(Player))
+	{
+		const auto* HP = Target->FindComponentByClass<URTSHealthComponent>();
+		if (!HP || HP->IsDead() || Selection.GetUnits().IsEmpty())
+			return ERTSContextResult::Ignored;
+		bool bIssued = false;
+		const auto Recipients = Selection.GetUnits();
+		for (const auto& Entry : Recipients)
+		{
+			auto* Unit = Entry.Get();
+			if (!PC->CanControlActor(Unit))
+				continue;
+			if (auto* Attack = Unit->FindComponentByClass<URTSAttackComponent>())
+			{
+				bIssued |= Attack->TryAttack(Target);
+			}
+		}
+		return bIssued ? ERTSContextResult::AttackIssued : ERTSContextResult::NeedsAttacker;
 	}
 
 	// 命中已建设施时，沿用所属矿点的重复建造提示。

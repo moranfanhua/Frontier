@@ -240,6 +240,10 @@ void ARTSPlayerController::OnRightClick()
 	// 根据指令执行结果显示反馈
 	switch (Result)
 	{
+	case ERTSContextResult::NeedsAttacker:
+		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "AttackRejected", "请选中能够到达目标的士兵"));
+		break;
+
 	case ERTSContextResult::NeedsBuilder:
 
 		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "BuildNeedsBuilder", "请选择能建设采集设施的单位"));
