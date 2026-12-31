@@ -244,6 +244,8 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 	       FVector::Dist2D(Unit->GetActorLocation(), Node->GetActorLocation()));
 
 	// 检查资源是否充足
+	BuildCost = Node->GetBuildCost();
+	BuildSeconds = Node->GetBuildSeconds();
 	if (!Requester->CanAfford(BuildCost))
 	{
 		UE_LOG(LogTemp, Display, TEXT("RTS Build: Need %d resources"), BuildCost);
@@ -291,7 +293,8 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 	UE_LOG(LogTemp, Display, TEXT("RTS Build: Started %s %.1fs"), *Node->GetName(), BuildSeconds);
 
 	// 显示开工反馈
-	Requester->OnBuildFeedback.Broadcast(NSLOCTEXT("RTS", "BuildStarted", "采集设施开始施工"));
+	Requester->OnBuildFeedback.Broadcast(Node->IsPlanterSite() ? NSLOCTEXT("RTS", "FarmStarted", "种植机开始施工")
+	                                                           : NSLOCTEXT("RTS", "BuildStarted", "采集设施开始施工"));
 
 	// 刷新右下角快捷面板
 	OnBuildOrderChanged.Broadcast();
@@ -515,7 +518,8 @@ void URTSBuilderComponent::FinishConstruction()
 			UE_LOG(LogTemp, Display, TEXT("RTS Build: Completed %s"), *Node->GetName());
 
 			// 设置建造成功反馈
-			Message = NSLOCTEXT("RTS", "BuildFinished", "采集设施已完工，开始生产资源");
+			Message = Node->IsPlanterSite() ? NSLOCTEXT("RTS", "FarmFinished", "种植机已完工，开始生产食物")
+			                                : NSLOCTEXT("RTS", "BuildFinished", "采集设施已完工，开始生产资源");
 		}
 		else if (IsValid(Player))
 		{

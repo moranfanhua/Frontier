@@ -17,6 +17,22 @@ class FRONTIER_API AResourceNode : public AActor
 
 public:
 	AResourceNode();
+	int32 GetBuildCost() const
+	{
+		return BuildCost;
+	}
+	float GetBuildSeconds() const
+	{
+		return BuildSeconds;
+	}
+	AExtractor* GetFacility() const
+	{
+		return ActiveExtractor.Get();
+	}
+	virtual bool IsPlanterSite() const
+	{
+		return false;
+	}
 
 	// ==================== 资源收益查询 ====================
 
@@ -59,6 +75,12 @@ protected:
 	// 矿点退出游戏世界时清理关联设施
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
+protected:
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build", meta = (ClampMin = "1"))
+	int32 BuildCost = 20;
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build", meta = (ClampMin = "0.1"))
+	float BuildSeconds = 12.f;
+
 private:
 	// ==================== 矿点预占 ====================
 
@@ -66,6 +88,7 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Build")
 	TWeakObjectPtr<URTSBuilderComponent> ReservedBy;
 
+protected:
 	// 采集设施生成时使用的建筑类
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build")
 	TSubclassOf<AExtractor> ExtractorClass;

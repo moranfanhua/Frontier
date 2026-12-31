@@ -199,12 +199,12 @@ void URTSSelectionWidget::RefreshBuildSummary()
 	// 当前没有建造任务
 	if (!Builder || !Builder->HasBuildOrder())
 	{
-		StatusText->SetText(NSLOCTEXT("RTS", "BuilderHint", "右键矿点建造采集设施"));
+		StatusText->SetText(NSLOCTEXT("RTS", "BuilderHint", "右键矿点或绿色种植地基"));
 
 		return;
 	}
 
 	// 根据施工状态设置文字
-	StatusText->SetText(bBuilding ? NSLOCTEXT("RTS", "BuildingExtractor", "正在建造采集设施")
-	                              : NSLOCTEXT("RTS", "ApproachingNode", "正在前往矿点"));
+	StatusText->SetText(bBuilding ? NSLOCTEXT("RTS", "BuildingExtractor", "正在建造设施")
+	                              : NSLOCTEXT("RTS", "ApproachingNode", "正在前往工地"));
 }

@@ -21,7 +21,8 @@ public:
 	// 初始化采集设施的归属和资源生产
 	bool InitializeExtractor(ARTSPlayerState* Player, int32 Amount, float Interval);
 
-private:
+protected:
+	bool bProducesFood = false;
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Health")
 	TObjectPtr<class URTSHealthComponent> Health;
 

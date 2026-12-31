@@ -6,6 +6,12 @@
 
 #include "RTSIncomeComponent.generated.h"
 
+enum class ERTSIncomeType : uint8
+{
+	Resources,
+	Food
+};
+
 UCLASS(ClassGroup = (RTS))
 class FRONTIER_API URTSIncomeComponent : public UActorComponent
 {
@@ -15,7 +21,10 @@ public:
 	URTSIncomeComponent();
 
 	// 启动资源生产
-	bool StartIncome(int32 Amount, float Interval);
+	bool StartIncome(int32 Amount, float Interval, ERTSIncomeType Type = ERTSIncomeType::Resources);
+	void TogglePaused();
+	bool IsPaused() const;
+	float GetProgress() const;
 
 	// 停止资源生产
 	void StopIncome();
@@ -34,5 +43,5 @@ private:
 	bool CanRunIncome() const;
 
 	// 执行一次资源生产
-	void GenerateIncome(int32 Amount);
+	void GenerateIncome(int32 Amount, ERTSIncomeType Type);
 };

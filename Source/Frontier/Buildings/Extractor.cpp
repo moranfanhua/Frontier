@@ -79,5 +79,6 @@ bool AExtractor::InitializeExtractor(ARTSPlayerState* Player, int32 Amount, floa
 	Ownership->AssignToPlayer(Player);
 
 	// 确认归属成功，并启动资源生产
-	return Ownership->IsOwnedByPlayer(Player) && Income->StartIncome(Amount, Interval);
+	return Ownership->IsOwnedByPlayer(Player) &&
+	       Income->StartIncome(Amount, Interval, bProducesFood ? ERTSIncomeType::Food : ERTSIncomeType::Resources);
 }

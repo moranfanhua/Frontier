@@ -5,6 +5,7 @@
 #include "UObject/ObjectKey.h"
 #include "RTSPlayerState.generated.h"
 
+class URTSPopulationGrowthComponent;
 class ARTSUnit;
 class ARTSFoundation;
 
@@ -29,6 +30,12 @@ class FRONTIER_API ARTSPlayerState : public APlayerState
 	GENERATED_BODY()
 
 public:
+	ARTSPlayerState();
+	URTSPopulationGrowthComponent* GetGrowth() const
+	{
+		return Growth;
+	}
+	bool ApplyFamineLoss();
 	// ==================== 事件通知 ====================
 
 	// 资源变化事件
@@ -112,6 +119,8 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	UPROPERTY(VisibleAnywhere, Category = "RTS|Economy")
+	TObjectPtr<URTSPopulationGrowthComponent> Growth;
 	// ==================== 资源数据 ====================
 
 	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Economy")

@@ -63,10 +63,10 @@ private:
 	// ==================== 施工数据 ====================
 
 	// 建造采集设施需要消耗的资源
-	static constexpr int32 BuildCost = 20;
+	int32 BuildCost = 20;
 
 	// 建造采集设施所需要的时间，单位为秒
-	static constexpr float BuildSeconds = 12.f;
+	float BuildSeconds = 12.f;
 
 	// 施工定时器句柄
 	FTimerHandle ConstructionTimer;

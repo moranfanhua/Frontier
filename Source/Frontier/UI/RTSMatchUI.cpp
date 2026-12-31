@@ -1,4 +1,9 @@
 #include "RTSMatchUI.h"
+#include "Match/RTSPopulationGrowthComponent.h"
+#include "Buildings/RTSPlanter.h"
+#include "Buildings/RTSIncomeComponent.h"
+#include "Combat/RTSHealthComponent.h"
+#include "Player/RTSSelectionComponent.h"
 #include "Match/RTSRelic.h"
 #include "Match/RTSGameMode.h"
 #include "Match/RTSPlayerState.h"
@@ -22,6 +27,107 @@ static const FLinearColor Mist(0.68f, 0.79f, 0.87f);
 static const FSlateBrush* White()
 {
 	return FCoreStyle::Get().GetBrush("WhiteBrush");
+}
+
+TSharedRef<SWidget> MakeFood(ARTSPlayerState* Player, URTSSelectionComponent* Selection)
+{
+	TWeakObjectPtr<ARTSPlayerState> Account(Player);
+	TWeakObjectPtr<URTSSelectionComponent> Selected(Selection);
+	auto Farm = [Selected]() { return Selected.IsValid() ? Cast<ARTSPlanter>(Selected->GetNonUnit()) : nullptr; };
+	auto Status = [Account]() -> FText
+	{
+		if (!Account.IsValid())
+			return FText::GetEmpty();
+		auto* Growth = Account->GetGrowth();
+		const int32 Hunger = Growth->GetHungerSeconds();
+		if (Hunger > 0)
+		{
+			const int32 Left = Hunger < 120 ? 120 - Hunger : 30 - (Hunger - 120) % 30;
+			return FText::FromString(FString::Printf(TEXT("%s · %d 秒后随机减员"),
+			                                         Hunger >= 60   ? TEXT("饥荒")
+			                                         : Hunger >= 30 ? TEXT("饥饿")
+			                                                        : TEXT("断粮"),
+			                                         Left));
+		}
+		if (!Account->GetTotalPopulation())
+			return LOCTEXT("NoPeople", "无人存活 · 增长停止");
+		if (!Account->HasPopulationSpace(1))
+			return LOCTEXT("NoRoom", "人口已满 · 增长暂停");
+		if (Growth->IsWaitingForExit())
+			return LOCTEXT("NoExit", "请腾出基地出口");
+		if (Growth->GetRate() <= 0)
+			return LOCTEXT("LowFood", "食物不足 · 增长暂停");
+		return FText::FromString(FString::Printf(TEXT("人口增长  %.0f%%   ·   预计 %d 秒"), 100 * Growth->GetProgress(),
+		                                         FMath::CeilToInt32((1 - Growth->GetProgress()) / Growth->GetRate())));
+	};
+	static const FProgressBarStyle Bar = FProgressBarStyle()
+	                                         .SetBackgroundImage(FSlateColorBrush(FLinearColor(.05f, .1f, .15f)))
+	                                         .SetFillImage(FSlateColorBrush(FLinearColor::White));
+
+	auto Supply = [Account]()
+	{
+		if (!Account.IsValid())
+			return FText::GetEmpty();
+		const auto* G = Account->GetGrowth();
+		return FText::FromString(FString::Printf(TEXT("食物  %.1f / %d     口粮  %d / 分"), G->GetFood(),
+		                                         G->GetFoodCap(), Account->GetTotalPopulation()));
+	};
+	auto Progress = [Account]()
+	{ return TOptional<float>(Account.IsValid() ? Account->GetGrowth()->GetProgress() : 0); };
+	auto WarningColor = [Account]()
+	{
+		const int32 H = Account.IsValid() ? Account->GetGrowth()->GetHungerSeconds() : 0;
+		return FSlateColor(H >= 60 ? FLinearColor(1, .18f, .12f) : H > 0 ? Gold : Mist);
+	};
+	auto Details = [Farm]()
+	{
+		auto* Plant = Farm();
+		if (!Plant)
+			return LOCTEXT("FarmHint", "工人右键绿色地基 · 建造种植机");
+		auto* Site = Cast<ARTSPlanterSite>(Plant->GetOwner());
+		if (!Site)
+			return FText::GetEmpty();
+		auto* Prod = Plant->GetProduction();
+		return FText::FromString(FString::Printf(
+		    TEXT("种植机  %d HP   +%d / %.0f秒   %.0f%%   P %s"),
+		    Plant->FindComponentByClass<URTSHealthComponent>()->GetHealth(), Site->GetIncomeAmount(),
+		    Site->GetIncomeInterval(), 100 * Prod->GetProgress(), Prod->IsPaused() ? TEXT("恢复") : TEXT("暂停")));
+	};
+	// clang-format off
+	return SNew(SBox).Visibility(EVisibility::HitTestInvisible)
+		.HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(20)
+		[
+			SNew(SBox).WidthOverride(392)
+			[
+				SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Panel).Padding(FMargin(16,10))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",16))
+						.ColorAndOpacity(Aqua).Text_Lambda(Supply)
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0,6)
+					[
+						SNew(SBox).HeightOverride(6)
+						[
+							SNew(SProgressBar).Style(&Bar).FillColorAndOpacity(Aqua).Percent_Lambda(Progress)
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",14))
+						.Text_Lambda(Status).ColorAndOpacity_Lambda(WarningColor)
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0,5,0,0)
+					[
+						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13))
+						.ColorAndOpacity(Gold).Text_Lambda(Details)
+					]
+				]
+			]
+		];
+	// clang-format on
 }
 
 static FText Describe(const ARTSRelic& Relic)

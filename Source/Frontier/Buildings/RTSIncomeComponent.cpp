@@ -1,4 +1,6 @@
 #include "RTSIncomeComponent.h"
+#include "Match/RTSPopulationGrowthComponent.h"
+#include "Match/RTSGameMode.h"
 #include "Match/RTSOwnershipComponent.h"
 #include "Match/RTSPlayerState.h"
 
@@ -19,7 +21,7 @@ bool URTSIncomeComponent::CanRunIncome() const
 	       GetNetMode() != NM_Client && Owner->HasAuthority();
 }
 
-bool URTSIncomeComponent::StartIncome(int32 Amount, float Interval)
+bool URTSIncomeComponent::StartIncome(int32 Amount, float Interval, ERTSIncomeType Type)
 {
 	if (!CanRunIncome())
 	{
@@ -35,7 +37,8 @@ bool URTSIncomeComponent::StartIncome(int32 Amount, float Interval)
 	}
 
 	// 创建定时器委托
-	const FTimerDelegate Callback = FTimerDelegate::CreateUObject(this, &URTSIncomeComponent::GenerateIncome, Amount);
+	const FTimerDelegate Callback =
+	    FTimerDelegate::CreateUObject(this, &URTSIncomeComponent::GenerateIncome, Amount, Type);
 
 	// 启动循环定时器
 	GetWorld()->GetTimerManager().SetTimer(IncomeTimerHandle, Callback, Interval, true);
@@ -60,7 +63,27 @@ bool URTSIncomeComponent::IsIncomeActive() const
 	return World && World->GetTimerManager().IsTimerActive(IncomeTimerHandle);
 }
 
-void URTSIncomeComponent::GenerateIncome(int32 Amount)
+void URTSIncomeComponent::TogglePaused()
+{
+	if (!CanRunIncome())
+		return;
+	auto& Timers = GetWorld()->GetTimerManager();
+	if (IsPaused())
+		Timers.UnPauseTimer(IncomeTimerHandle);
+	else
+		Timers.PauseTimer(IncomeTimerHandle);
+}
+bool URTSIncomeComponent::IsPaused() const
+{
+	return GetWorld() && GetWorld()->GetTimerManager().IsTimerPaused(IncomeTimerHandle);
+}
+float URTSIncomeComponent::GetProgress() const
+{
+	auto& Timers = GetWorld()->GetTimerManager();
+	const float Rate = Timers.GetTimerRate(IncomeTimerHandle);
+	return Rate > 0 ? FMath::Clamp(Timers.GetTimerElapsed(IncomeTimerHandle) / Rate, 0.f, 1.f) : 0.f;
+}
+void URTSIncomeComponent::GenerateIncome(int32 Amount, ERTSIncomeType Type)
 {
 	// 再次检查执行权限
 	if (!CanRunIncome())
@@ -78,7 +101,14 @@ void URTSIncomeComponent::GenerateIncome(int32 Amount)
 	}
 
 	// 向当前所属玩家发放资源
-	Ownership->GetOwningPlayerState()->AddResources(Amount);
+	const auto* Mode = GetWorld()->GetAuthGameMode<ARTSGameMode>();
+	if (Mode && Mode->GetBattleResult() != ERTSBattleResult::InProgress)
+		return;
+	auto* Account = Ownership->GetOwningPlayerState();
+	if (Type == ERTSIncomeType::Food)
+		Account->GetGrowth()->AddFood(Amount);
+	else
+		Account->AddResources(Amount);
 }
 
 void URTSIncomeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)

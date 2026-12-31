@@ -1,4 +1,6 @@
 #include "RTSPlayerController.h"
+#include "Buildings/RTSPlanter.h"
+#include "Buildings/RTSIncomeComponent.h"
 #include "EngineUtils.h"
 #include "Match/RTSRelic.h"
 #include "UI/RTSMatchUI.h"
@@ -59,6 +61,8 @@ void ARTSPlayerController::TrackRelic(ARTSRelic* Relic)
 	{
 		ObjectiveWidget = RTSMatchUI::MakeObjective(Relic);
 		Viewport->AddViewportWidgetContent(ObjectiveWidget.ToSharedRef(), 2);
+		FoodWidget = RTSMatchUI::MakeFood(GetPlayerState<ARTSPlayerState>(), SelectionComponent);
+		Viewport->AddViewportWidgetContent(FoodWidget.ToSharedRef(), 2);
 	}
 }
 
@@ -105,6 +109,12 @@ FReply ARTSPlayerController::HandleRestart()
 void ARTSPlayerController::RemoveObjective()
 {
 	Objective.Reset();
+	if (FoodWidget.IsValid())
+	{
+		if (auto* Viewport = GetWorld()->GetGameViewport())
+			Viewport->RemoveViewportWidgetContent(FoodWidget.ToSharedRef());
+		FoodWidget.Reset();
+	}
 	if (ObjectiveWidget.IsValid())
 	{
 		if (auto* Viewport = GetWorld()->GetGameViewport())
@@ -198,6 +208,7 @@ void ARTSPlayerController::BeginPlay()
 void ARTSPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ARTSPlayerController::TogglePlanter);
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARTSPlayerController::RetireSelected);
 
 	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
@@ -796,6 +807,15 @@ void ARTSPlayerController::OnCancelTraining(FGuid OrderId)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Cancel rejected: %s"), *OrderId.ToString());
 	}
+}
+
+void ARTSPlayerController::TogglePlanter()
+{
+	if (!HasAuthority() || bBattlefieldLocked || IsFoundationWindowOpen())
+		return;
+	auto* Farm = Cast<ARTSPlanter>(SelectionComponent->GetNonUnit());
+	if (Farm && CanControlActor(Farm))
+		Farm->GetProduction()->TogglePaused();
 }
 
 void ARTSPlayerController::RetireSelected()

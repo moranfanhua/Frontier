@@ -1,4 +1,5 @@
 #include "RTSPlayerState.h"
+#include "RTSPopulationGrowthComponent.h"
 #include "AIController.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Player/RTSSelectionComponent.h"
@@ -7,6 +8,58 @@
 #include "Combat/RTSHealthComponent.h"
 #include "RTSOwnershipComponent.h"
 #include "Buildings/RTSFoundation.h"
+
+ARTSPlayerState::ARTSPlayerState()
+{
+	Growth = CreateDefaultSubobject<URTSPopulationGrowthComponent>(TEXT("PopulationGrowth"));
+}
+
+// 在全部人口中等概率抽取一人，零人口单位不参加抽签。
+bool ARTSPlayerState::ApplyFamineLoss()
+{
+	if (!HasAuthority() || GetNetMode() == NM_Client || GetTotalPopulation() <= 0)
+		return false;
+	int32 Ticket = FMath::RandHelper(GetTotalPopulation());
+	ARTSUnit* Victim = nullptr;
+	if (Civilians.IsValidIndex(Ticket))
+		Victim = Civilians[Ticket].Get();
+	else
+	{
+		Ticket -= Civilians.Num();
+		for (const auto& Entry : PopulationUnits)
+		{
+			if (Ticket < Entry.Value)
+			{
+				Victim = Cast<ARTSUnit>(Entry.Key.ResolveObjectPtr());
+				break;
+			}
+			Ticket -= Entry.Value;
+		}
+		if (!Victim)
+		{
+			FGuid Order;
+			ARTSFoundation* Source = nullptr;
+			for (const auto& Entry : PopulationReservations)
+			{
+				if (Entry.Value.People.IsValidIndex(Ticket))
+				{
+					Order = Entry.Key;
+					Source = Cast<ARTSFoundation>(Entry.Value.Source.ResolveObjectPtr());
+					Victim = Entry.Value.People[Ticket].Get();
+					break;
+				}
+				Ticket -= Entry.Value.People.Num();
+			}
+			// 先走正常撤单流程，恢复同单人员，避免悬空预留。
+			if (!IsValid(Source) || !Source->TryCancelTraining(this, Order))
+				return false;
+		}
+	}
+	if (!IsValid(Victim) || Victim->IsDead())
+		return false;
+	UE_LOG(LogTemp, Display, TEXT("RTS famine loss: %s"), *Victim->GetName());
+	return Victim->GetHealthComponent()->ApplyDamage(MAX_int32) > 0;
+}
 
 void ARTSPlayerState::BeginPlay()
 {

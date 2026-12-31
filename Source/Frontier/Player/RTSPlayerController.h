@@ -57,6 +57,8 @@ private:
 	bool bBattlefieldLocked = false;
 	TWeakObjectPtr<ARTSRelic> Objective;
 	TSharedPtr<SWidget> ObjectiveWidget;
+	TSharedPtr<SWidget> FoodWidget;
+	void TogglePlanter();
 	TSharedPtr<SWidget> ResultWidget;
 	TSharedPtr<class SButton> RestartButton;
 	FReply HandleRestart();
