@@ -64,8 +64,6 @@ public:
 		for (int i = 0; i < 3; ++i)
 			if (FMath::Abs(p.X - (84 + i * 128)) < 60 && FMath::Abs(p.Y - (h - 53)) < 29)
 				return 20 + i;
-		if (FMath::Abs(p.X - 1622) < 48 && FMath::Abs(p.Y - (h - 68)) < 26)
-			return 20;
 		return -1;
 	}
 	int Pick(const FGeometry& g, const FPointerEvent& e) const
@@ -180,15 +178,9 @@ public:
 				Path({{-8, 4}, {-5, 9}, {5, 9}, {8, 4}});
 				Path({{0, -12}, {0, -4}});
 				break;
-			case 6:
-				Path({{-10, -11}, {11, -2}, {2, 1}, {-1, 11}, {-10, -11}});
-				break;
 			case 7:
 				Path({{-11, 8}, {1, -4}, {5, 0}, {-7, 12}, {-11, 8}});
 				Path({{-3, -8}, {3, -11}, {8, -6}, {12, -2}, {8, 2}, {-3, -8}});
-				break;
-			case 8:
-				Path({{-8, -8}, {8, -8}, {8, 8}, {-8, 8}, {-8, -8}});
 				break;
 			case 10:
 				Path({{-12, 0}, {0, -11}, {12, 0}});
@@ -199,11 +191,6 @@ public:
 				Path({{0, -12}, {10, -8}, {9, 3}, {5, 8}, {0, 11}, {-5, 8}, {-9, 3}, {-10, -8}, {0, -12}});
 				Path({{-5, 0}, {5, 0}});
 				Path({{0, -5}, {0, 5}});
-				break;
-			case 9:
-				Path({{-1, -10}, {-10, -10}, {-10, 10}, {-1, 10}});
-				Path({{-4, 0}, {11, 0}});
-				Path({{5, -6}, {11, 0}, {5, 6}});
 				break;
 			}
 		};
@@ -221,24 +208,11 @@ public:
 		};
 		auto Unit = [&](float x, float y)
 		{
-			Box(x, y - 26, 52, 52, Tile, 2);
-			Icon(5, x + 26, y, Mint, 1.3f);
-			Label(x + 70, y - 7, TEXT("工人"), 16, White);
+			Box(x, y - 21, 42, 42, Tile, 2);
+			Icon(5, x + 21, y, Mint, 1.1f);
+			Label(x + 58, y - 7, TEXT("工人"), 16, White);
 			Label(x + 137, y - 7, Values[6], 13, Grey);
-			Box(x + 70, y + 14, 134, 4, Mint, 3);
-		};
-		auto Actions = [&](float x, float y, bool words)
-		{
-			const TCHAR* names[] = {TEXT("移动"), TEXT("建造"), TEXT("停止"), TEXT("退役")};
-			for (int i = 0; i < 4; i++)
-			{
-				float a = x + i * (words ? 104 : 62);
-				Box(a, y - 26, words ? 96 : 54, 52, i == 1 ? C(.02f, .13f, .14f) : Tile, 2);
-				C col = i == 1 ? Mint : White;
-				Icon(i + 6, a + (words ? 24 : 27), y, col);
-				if (words)
-					Label(a + 46, y, names[i], 13, col, false);
-			}
+			Box(x + 58, y + 14, 146, 4, Mint, 3);
 		};
 		Panel(0, 0, 1920, 58);
 		Box(0, 57, 1920, 1, Edge, 2);
@@ -252,9 +226,8 @@ public:
 		Label(117, 29, Values[7], 13, Mint, false);
 		Label(365, 29, Values[8], 13, Red, false);
 		Relic(1730, 29);
-		Panel(1452, H - 181, 444, 157);
-		Unit(1470, H - 139);
-		Actions(1470, H - 68, true);
+		Panel(1660, H - 82, 236, 58);
+		Unit(1676, H - 53);
 		// 只有悬停时才展开人口与提醒详情。
 		static const FSlateRoundedBoxBrush Disc(C::White, 32.f);
 		auto Circle = [&](float x, float y, float r, C c, int layer)
@@ -450,7 +423,7 @@ static void Run(UWorld* W)
 				    UI->Hover = UI->Hit(V(49, 101), 1080);
 				    UI->Choose(UI->Hover, false);
 			    }
-			    auto Name = FString::Printf(TEXT("HUD-A%d.png"), (Frame - 70) / 10);
+			    auto Name = FString::Printf(TEXT("HUD-Context%d.png"), (Frame - 70) / 10);
 			    FScreenshotRequest::RequestScreenshot(
 			        FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Name), true, false);
 		    }
