@@ -115,7 +115,7 @@ void ARTSCameraPawn::MoveCamera(const FInputActionValue& Value)
 	const ARTSPlayerController* PC = Cast<ARTSPlayerController>(GetController());
 
 	// 管理窗口打开时禁止移动摄像机
-	if (PC && PC->IsFoundationWindowOpen())
+	if (PC && (PC->IsFoundationWindowOpen() || PC->IsResearchOpen()))
 	{
 		return;
 	}
@@ -158,7 +158,7 @@ void ARTSCameraPawn::ZoomCamera(const FInputActionValue& Value)
 	const ARTSPlayerController* PC = Cast<ARTSPlayerController>(GetController());
 
 	// 管理窗口打开时禁止摄像机缩放
-	if (PC && PC->IsFoundationWindowOpen())
+	if (PC && (PC->IsFoundationWindowOpen() || PC->IsResearchOpen()))
 	{
 		return;
 	}

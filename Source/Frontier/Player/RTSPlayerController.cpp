@@ -629,6 +629,8 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 
 void ARTSPlayerController::RefreshSelectionPanel()
 {
+	if (IsResearchOpen())
+		return;
 	// 只有本地玩家需要显示UI
 	if (!IsLocalController())
 	{
@@ -917,7 +919,8 @@ void ARTSPlayerController::OpenBuildMenu()
 }
 void ARTSPlayerController::CancelPlacement()
 {
-	CloseResearch();
+	if (IsResearchOpen())
+		ToggleResearch();
 	Placement->Cancel();
 }
 void ARTSPlayerController::ChooseFarm()
@@ -948,6 +951,7 @@ void ARTSPlayerController::ToggleResearch()
 	if (ResearchPanel.IsValid())
 	{
 		CloseResearch();
+		RefreshSelectionPanel();
 		return;
 	}
 	if (!IsLocalController() || !HasAuthority() || bBattlefieldLocked || IsFoundationWindowOpen() ||
@@ -957,6 +961,8 @@ void ARTSPlayerController::ToggleResearch()
 	{
 		Placement->Cancel();
 		SelectionComponent->CancelDrag();
+		if (IsValid(SelectionWidget))
+			SelectionWidget->SetVisibility(ESlateVisibility::Collapsed);
 		ResearchPanel = RTSResearchUI::Panel(this);
 		V->AddViewportWidgetContent(ResearchPanel.ToSharedRef(), 25);
 	}

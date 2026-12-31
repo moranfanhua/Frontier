@@ -48,6 +48,7 @@ private:
 	friend struct FRTSGrowthCheck;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	void AdvanceSecond();
+	int32 RequiredFood() const;
 	void SetFoodTicks(int64 Value);
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Food", meta = (ClampMin = "0"))
 	int32 InitialFood = 50;

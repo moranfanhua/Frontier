@@ -74,6 +74,10 @@ private:
 
 public:
 	void ToggleResearch();
+	bool IsResearchOpen() const
+	{
+		return ResearchPanel.IsValid();
+	}
 
 private:
 	void TogglePlanter();

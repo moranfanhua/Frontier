@@ -22,9 +22,10 @@ public:
 
 	// 启动资源生产
 	bool StartIncome(int32 Amount, float Interval, ERTSIncomeType Type = ERTSIncomeType::Resources);
+	int32 Yield() const;
 	float PerMinute() const
 	{
-		return IsIncomeActive() && !IsPaused() ? OutputRate : 0;
+		return IsIncomeActive() && !IsPaused() ? Yield() * Cycles : 0;
 	}
 	ERTSIncomeType Kind() const
 	{
@@ -44,7 +45,8 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	float OutputRate = 0;
+	float Cycles = 0;
+	int32 BaseAmount = 0;
 	ERTSIncomeType OutputType = ERTSIncomeType::Resources;
 	// 收入定时器句柄
 	FTimerHandle IncomeTimerHandle;
@@ -53,5 +55,5 @@ private:
 	bool CanRunIncome() const;
 
 	// 执行一次资源生产
-	void GenerateIncome(int32 Amount, ERTSIncomeType Type);
+	void GenerateIncome();
 };

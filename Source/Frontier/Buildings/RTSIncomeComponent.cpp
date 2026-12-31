@@ -1,4 +1,6 @@
 #include "RTSIncomeComponent.h"
+#include "RTSResearchLab.h"
+#include "RTSFoundation.h"
 #include "Match/RTSPopulationGrowthComponent.h"
 #include "Match/RTSGameMode.h"
 #include "Match/RTSOwnershipComponent.h"
@@ -37,10 +39,10 @@ bool URTSIncomeComponent::StartIncome(int32 Amount, float Interval, ERTSIncomeTy
 	}
 
 	// 创建定时器委托
-	OutputRate = 60.f * Amount / Interval;
+	Cycles = 60.f / Interval;
+	BaseAmount = Amount;
 	OutputType = Type;
-	const FTimerDelegate Callback =
-	    FTimerDelegate::CreateUObject(this, &URTSIncomeComponent::GenerateIncome, Amount, Type);
+	const FTimerDelegate Callback = FTimerDelegate::CreateUObject(this, &URTSIncomeComponent::GenerateIncome);
 
 	// 启动循环定时器
 	GetWorld()->GetTimerManager().SetTimer(IncomeTimerHandle, Callback, Interval, true);
@@ -85,7 +87,19 @@ float URTSIncomeComponent::GetProgress() const
 	const float Rate = Timers.GetTimerRate(IncomeTimerHandle);
 	return Rate > 0 ? FMath::Clamp(Timers.GetTimerElapsed(IncomeTimerHandle) / Rate, 0.f, 1.f) : 0.f;
 }
-void URTSIncomeComponent::GenerateIncome(int32 Amount, ERTSIncomeType Type)
+int32 URTSIncomeComponent::Yield() const
+{
+	auto* R = URTSResearchComponent::For(GetOwner());
+	if (!R)
+		return BaseAmount;
+	if (OutputType == ERTSIncomeType::Food)
+		return BaseAmount + int32(R->Has(ERTSTech::Hydro)) +
+		       (GetOwner()->IsA<ARTSGreenhouse>() && R->Has(ERTSTech::Biosphere) ? 2 : 0);
+	if (GetOwner()->IsA<ARTSFoundation>())
+		return BaseAmount + int32(R->Has(ERTSTech::Robotics));
+	return BaseAmount + int32(R->Has(ERTSTech::Mining)) + int32(R->Has(ERTSTech::Smelting));
+}
+void URTSIncomeComponent::GenerateIncome()
 {
 	// 再次检查执行权限
 	if (!CanRunIncome())
@@ -107,7 +121,8 @@ void URTSIncomeComponent::GenerateIncome(int32 Amount, ERTSIncomeType Type)
 	if (Mode && Mode->GetBattleResult() != ERTSBattleResult::InProgress)
 		return;
 	auto* Account = Ownership->GetOwningPlayerState();
-	if (Type == ERTSIncomeType::Food)
+	const int32 Amount = Yield();
+	if (OutputType == ERTSIncomeType::Food)
 		Account->GetGrowth()->AddFood(Amount);
 	else
 		Account->AddResources(Amount);

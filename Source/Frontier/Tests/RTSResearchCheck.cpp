@@ -16,6 +16,7 @@
 #include "Combat/RTSHealthComponent.h"
 #include "Buildings/RTSFoundation.h"
 #include "UI/RTSHUD.h"
+#include "UI/RTSResearchUI.h"
 
 #include "Buildings/RTSBuilderComponent.h"
 #include "Buildings/RTSPlanter.h"
@@ -81,8 +82,24 @@ struct FRTSResearchCheck
 		auto* R = P->GetResearch();
 		VERIFY_TECH(R && R->UsingAsset() && R->Current() == T::None && R->Rate() == 0);
 		VERIFY_TECH(!R->Request(T::Cultivation));
-		VERIFY_TECH(R->Request(T::Greenhouse) && R->Request(T::Cultivation));
-		VERIFY_TECH(!R->Request(T::Cultivation, true) && R->Remove(T::Greenhouse) && R->Current() == T::None);
+		auto* Sample = NewObject<URTSTechnologyTree>(World);
+		VERIFY_TECH(Sample->IsUsable());
+		Sample->Rows[int32(T::Storage)].Parents = {T::Biosphere};
+		VERIFY_TECH(!Sample->IsUsable());
+		Sample->Rows[int32(T::Storage)].Parents.Reset();
+		VERIFY_TECH(!Sample->IsUsable());
+		VERIFY_TECH(R->Has(T::Origin) && !R->Request(T::Origin));
+		VERIFY_TECH(R->Request(T::Storage) && R->Request(T::Greenhouse) && !R->Request(T::Cultivation));
+		VERIFY_TECH(R->Request(T::Instruments) && R->Request(T::Cultivation) && R->Request(T::Hydro));
+		VERIFY_TECH(R->Remove(T::Instruments) && R->Position(T::Hydro) < 0 && R->Position(T::Cultivation) < 0 &&
+		            R->Position(T::Greenhouse) == 1);
+		VERIFY_TECH(R->Remove(T::Storage) && R->EnqueuePath(T::Biosphere));
+		VERIFY_TECH(R->Position(T::Instruments) >= 0 && R->Position(T::Housing) >= 0 && R->Orders().Num() == 10);
+		VERIFY_TECH(R->Remove(T::Storage) && R->Position(T::Biosphere) < 0);
+		VERIFY_TECH(R->Remove(T::Instruments) && R->Remove(T::Housing) && R->EnqueuePath(T::Cultivation));
+		VERIFY_TECH(R->Remove(T::Storage) && R->Remove(T::Instruments) && R->Current() == T::None);
+		VERIFY_TECH(R->EnqueuePath(T::Greenhouse));
+		VERIFY_TECH(!R->Request(T::Cultivation, true) && R->Remove(T::Storage) && R->Current() == T::None);
 		VERIFY_TECH(R->Request(T::Instruments) && R->Request(T::Network) && !R->Request(T::Instruments));
 		Sel->SelectActor(First, false);
 		FVector Spot(110, -675, 0);
@@ -139,10 +156,11 @@ struct FRTSResearchCheck
 			Later(20,
 			      [=]()
 			      {
-				      VERIFY_TECH(IsValid(Greenhouse) && Greenhouse->IsBuilt() && Greenhouse->GetIncomeAmount() == 4);
+				      VERIFY_TECH(IsValid(Greenhouse) && Greenhouse->IsBuilt() && Greenhouse->GetIncomeAmount() == 4 &&
+				                  Greenhouse->GetProduction()->Yield() == 7 && Greenhouse->GetBuildCost() == 52);
 				      Greenhouse->GetProduction()->TogglePaused();
 				      VERIFY_TECH(Greenhouse->Upgrade(P) && Greenhouse->GetIncomeAmount() == 6 &&
-				                  Greenhouse->GetProduction()->IsPaused());
+				                  Greenhouse->GetProduction()->Yield() == 9 && Greenhouse->GetProduction()->IsPaused());
 				      Greenhouse->Destroy();
 				      Later(.5f, VerifyHouse);
 			      });
@@ -193,6 +211,12 @@ struct FRTSResearchCheck
 				                  {
 					                  VERIFY_TECH(R->Points(T::Storage) > 0 && R->Points(T::Instruments) == Saved);
 					                  Shot(TEXT("Research13.png"));
+					                  if (FParse::Param(FCommandLine::Get(), TEXT("ResearchShot")))
+					                  {
+						                  Later(.2f, [=]()
+						                        { VERIFY_TECH(RTSResearchUI::CheckMapInput(*PC->ResearchPanel)); });
+						                  Later(.6f, [=]() { Shot(TEXT("Cross13.png")); });
+					                  }
 				                  });
 				            Later(3,
 				                  [=]()
@@ -220,8 +244,8 @@ struct FRTSResearchCheck
 					                  int32 Funds = P->GetResources();
 					                  for (int32 i = 0; i < int32(T::None); ++i)
 						                  if (!R->Has(T(i)) && R->Position(T(i)) < 0)
-							                  VERIFY_TECH(R->Request(T(i)));
-					                  for (int32 i = 0; i < 1500; ++i)
+							                  VERIFY_TECH(R->EnqueuePath(T(i)));
+					                  for (int32 i = 0; i < 4500; ++i)
 						                  R->Advance();
 					                  for (int32 i = 0; i < int32(T::None); ++i)
 						                  VERIFY_TECH(R->Has(T(i)));

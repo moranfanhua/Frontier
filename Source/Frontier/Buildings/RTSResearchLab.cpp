@@ -210,7 +210,10 @@ void ARTSTower::Completed(ARTSPlayerState* Account)
 void ARTSTower::Fire()
 {
 	ARTSUnit* Target = nullptr;
-	double Range = 700;
+	auto* R = URTSResearchComponent::For(this);
+	if (!R)
+		return;
+	double Range = R->Has(ERTSTech::Radar) ? 950 : 700;
 	const FVector Origin = GetActorLocation() + FVector(0, 0, 160);
 	for (TActorIterator<ARTSUnit> It(GetWorld()); It; ++It)
 	{
@@ -228,5 +231,6 @@ void ARTSTower::Fire()
 		Range = Dist;
 	}
 	if (Target)
-		Target->GetHealthComponent()->ApplyDamage(IsUpgraded() ? 20 : 12, this);
+		Target->GetHealthComponent()->ApplyDamage((IsUpgraded() ? 20 : 12) + (R->Has(ERTSTech::Artillery) ? 12 : 0),
+		                                          this);
 }

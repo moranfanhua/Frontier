@@ -11,18 +11,39 @@ class ARTSUnit;
 UENUM()
 enum class ERTSTech : uint8
 {
-	Greenhouse,
-	Cultivation,
+	Origin,
 	Storage,
+	Greenhouse,
+	Nutrition,
+	Cultivation,
+	Medicine,
+	Hydro,
 	Ecology,
+	Biosphere,
 	Housing,
+	Prefab,
+	Mining,
 	Construction,
+	Smelting,
+	Recycling,
+	Robotics,
+	Industry,
 	Instruments,
 	Network,
-	Defense,
-	Targeting,
+	Field,
+	Compute,
+	Training,
+	Relay,
+	Simulation,
+	Academy,
 	Drill,
+	Defense,
 	Weapons,
+	Targeting,
+	Rifling,
+	Radar,
+	Loader,
+	Artillery,
 	None
 };
 
@@ -37,7 +58,7 @@ struct FRTSTechRow
 	UPROPERTY(EditAnywhere, meta = (ClampMin = "1"))
 	int32 Cost = 60;
 	UPROPERTY(EditAnywhere)
-	ERTSTech Requires = ERTSTech::None;
+	TArray<ERTSTech> Parents;
 };
 
 UCLASS()
@@ -75,6 +96,18 @@ public:
 		return Progress.FindRef(Id);
 	}
 	float Rate() const;
+	float RateFor(ERTSTech Id) const;
+	bool Ready(ERTSTech Id, bool AllowQueue = false) const;
+	TArray<ERTSTech> Plan(ERTSTech Id) const;
+	bool EnqueuePath(ERTSTech Id);
+	const TArray<ERTSTech>& Orders() const
+	{
+		return Queue;
+	}
+	static int32 Branch(ERTSTech Id)
+	{
+		return Id == ERTSTech::Origin || Id == ERTSTech::None ? -1 : (int32(Id) - 1) / 8;
+	}
 	int32 Staff() const;
 	void Register(ARTSResearchLab* Lab);
 	void Unregister(ARTSResearchLab* Lab);

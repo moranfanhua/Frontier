@@ -9,6 +9,15 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
 
+static bool SoldierTech(const ARTSUnit* Unit, ERTSTech Tech)
+{
+	const auto* R = URTSResearchComponent::For(Unit);
+	return Unit->GetUnitType() == ERTSUnitType::Soldier && R && R->Has(Tech);
+}
+static float EffectiveRange(const ARTSUnit* Unit)
+{
+	return Unit->GetDefinition()->AttackRange * (SoldierTech(Unit, ERTSTech::Rifling) ? 1.15f : 1.f);
+}
 URTSAttackComponent::URTSAttackComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -67,7 +76,7 @@ bool URTSAttackComponent::InReach(const AActor* Enemy) const
 	const auto* Unit = GetOwner<ARTSUnit>();
 	const FVector From = Unit->GetActorLocation();
 	const FVector To = AimPoint(Enemy);
-	if (FVector::Dist(From, To) > Unit->GetDefinition()->AttackRange)
+	if (FVector::Dist(From, To) > EffectiveRange(Unit))
 	{
 		return false;
 	}
@@ -147,7 +156,7 @@ void URTSAttackComponent::UpdateAttack()
 
 		bChasing = true;
 		const FVector Goal = AimPoint(Enemy);
-		const float Radius = Unit->GetDefinition()->AttackRange * 0.65f;
+		const float Radius = EffectiveRange(Unit) * 0.65f;
 		// 追逐移动目标时由路径跟随组件跟踪 Actor。建筑从外沿接近。
 		const auto Result =
 		    Enemy->IsA<ARTSUnit>()
@@ -171,7 +180,8 @@ void URTSAttackComponent::UpdateAttack()
 	if (!Timers.TimerExists(CooldownTimer) && !IsWindingUp())
 	{
 		const auto* Def = Unit->GetDefinition();
-		Timers.SetTimer(CooldownTimer, this, &URTSAttackComponent::CooldownEnded, Def->AttackInterval, false);
+		Timers.SetTimer(CooldownTimer, this, &URTSAttackComponent::CooldownEnded,
+		                Def->AttackInterval * (SoldierTech(Unit, ERTSTech::Loader) ? .8f : 1.f), false);
 		Timers.SetTimer(WindupTimer, this, &URTSAttackComponent::Strike, Def->AttackWindup, false);
 		OnAttackStarted.Broadcast();
 	}

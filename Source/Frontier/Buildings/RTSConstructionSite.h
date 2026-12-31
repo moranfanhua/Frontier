@@ -23,7 +23,14 @@ public:
 	{
 		return bUpgraded;
 	}
-	static constexpr int32 UpgradeCost = 30;
+	static int32 UpgradeCost(const URTSResearchComponent* R)
+	{
+		return R->Has(ERTSTech::Recycling) ? 20 : 30;
+	}
+	int32 Price(const URTSResearchComponent* R) const
+	{
+		return FMath::Max(1, BuildCost - (R->Has(ERTSTech::Prefab) ? 5 : 0) - (R->Has(ERTSTech::Industry) ? 8 : 0));
+	}
 	bool Upgrade(ARTSPlayerState* Account);
 	bool Plan(ARTSPlayerState* Account);
 	bool BelongsTo(const ARTSPlayerState* Account) const;

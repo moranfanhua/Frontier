@@ -1,5 +1,6 @@
 #include "RTSPopulationGrowthComponent.h"
 #include "RTSPlayerState.h"
+#include "RTSResearchComponent.h"
 #include "RTSGameMode.h"
 #include "Buildings/RTSFoundation.h"
 #include "Engine/World.h"
@@ -61,11 +62,12 @@ double URTSPopulationGrowthComponent::PopulationFactor(int32 People, int32 Capac
 double URTSPopulationGrowthComponent::GetRate() const
 {
 	const auto* P = GetOwner<ARTSPlayerState>();
-	if (!P || !Base.IsValid() || FoodTicks < int64(BirthCost) * 60)
+	if (!P || !Base.IsValid() || FoodTicks < int64(RequiredFood()) * 60)
 		return 0;
 	const double Food = GetFood();
 	const double Factor = Food >= 150 ? 1.5 : Food >= 100 ? 1.25 : Food >= 50 ? 1.0 : 0.75;
-	return PopulationFactor(P->GetTotalPopulation(), P->GetPopulationCap()) * Factor / PeakSeconds;
+	return PopulationFactor(P->GetTotalPopulation(), P->GetPopulationCap()) * Factor / PeakSeconds *
+	       (P->GetResearch()->Has(ERTSTech::Medicine) ? 1.2 : 1.);
 }
 
 void URTSPopulationGrowthComponent::AdvanceSecond()
@@ -108,5 +110,11 @@ void URTSPopulationGrowthComponent::AdvanceSecond()
 		return;
 	}
 	Progress = 0;
-	SetFoodTicks(FoodTicks - int64(BirthCost) * 60);
+	SetFoodTicks(FoodTicks - int64(RequiredFood()) * 60);
+}
+
+int32 URTSPopulationGrowthComponent::RequiredFood() const
+{
+	return GetOwner<ARTSPlayerState>()->GetResearch()->Has(ERTSTech::Nutrition) ? FMath::Max(1, BirthCost - 4)
+	                                                                            : BirthCost;
 }

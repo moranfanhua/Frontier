@@ -123,7 +123,7 @@ ARTSConstructionSite* URTSPlacementComponent::PlaceAt(int32 Index, FVector Point
 	const FRotator Rot(0, (Turns % 4) * 90, 0);
 	auto* Type = Catalog[Index].GetDefaultObject();
 	const FString Error = Check(Type, Worker, Point, Rot);
-	if (!Error.IsEmpty() || !P || !P->CanAfford(Type->GetBuildCost()))
+	if (!Error.IsEmpty() || !P || !P->CanAfford(Type->Price(P->GetResearch())))
 	{
 		Status = FText::FromString(Error.IsEmpty() ? TEXT("可用资源不足") : Error);
 		return nullptr;
@@ -153,7 +153,7 @@ void URTSPlacementComponent::Open()
 		return;
 	bActive = true;
 	GetOwner<ARTSPlayerController>()->FindComponentByClass<URTSSelectionComponent>()->CancelDrag();
-	Status = FText::FromString(TEXT("选择建筑   ·   右键 / Esc 取消"));
+	Status = FText::GetEmpty();
 	ShowPanel();
 }
 void URTSPlacementComponent::Choose(int32 Index)
@@ -225,11 +225,12 @@ void URTSPlacementComponent::UpdateCursor(bool bConfirm)
 		return;
 	NextCheck = Now + .075;
 	const FString Error = Check(Preview.Get(), BuilderFor(Point), Point, Rot);
-	const bool Funds = PC->GetPlayerState<ARTSPlayerState>()->CanAfford(Preview->GetBuildCost());
+	const bool Funds = PC->GetPlayerState<ARTSPlayerState>()->CanAfford(
+	    Preview->Price(PC->GetPlayerState<ARTSPlayerState>()->GetResearch()));
 	Preview->SetPreview(Error.IsEmpty(), Funds);
-	Status = FText::FromString(FString::Printf(TEXT("%s  ·  R 旋转  ·  右键取消"), !Error.IsEmpty() ? *Error
-	                                                                               : Funds ? TEXT("左键放置")
-	                                                                                       : TEXT("可用资源不足")));
+	Status = !Error.IsEmpty() ? FText::FromString(Error)
+	         : Funds          ? FText::GetEmpty()
+	                          : FText::FromString(TEXT("可用资源不足"));
 }
 void URTSPlacementComponent::Cancel()
 {
@@ -278,8 +279,8 @@ void URTSPlacementComponent::ShowPanel()
 			continue;
 		const float Duration =
 		    CDO->GetBuildSeconds() * (Account->GetResearch()->Has(ERTSTech::Construction) ? .75f : 1.f);
-		const auto Title = FText::FromString(
-		    FString::Printf(TEXT("%d  %s    %d资源 · %g秒"), i + 1, *CDO->Label(), CDO->GetBuildCost(), Duration));
+		const auto Title = FText::FromString(FString::Printf(TEXT("%d  %s    %d资源 · %g秒"), i + 1, *CDO->Label(),
+		                                                     CDO->Price(Account->GetResearch()), Duration));
 		auto Click = [Weak, i]()
 		{
 			if (Weak.IsValid())
@@ -311,7 +312,7 @@ void URTSPlacementComponent::ShowPanel()
 				+ SVerticalBox::Slot().AutoHeight()[Row]
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,7)
 				[
-					SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",15))
+					SNew(STextBlock).Visibility_Lambda([Description](){return Description().IsEmpty()?EVisibility::Collapsed:EVisibility::HitTestInvisible;}).Font(FCoreStyle::GetDefaultFontStyle("Regular",15))
 					.Text_Lambda(Description).ColorAndOpacity(FLinearColor(.45f,.95f,.8f))
 				]
 			]

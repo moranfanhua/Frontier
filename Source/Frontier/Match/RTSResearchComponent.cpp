@@ -10,38 +10,73 @@
 using Tech = ERTSTech;
 URTSTechnologyTree::URTSTechnologyTree()
 {
-	auto Add = [this](const TCHAR* Name, const TCHAR* Effect, int32 Cost, Tech Parent = Tech::None)
+	auto Add = [this](const TCHAR* Title, const TCHAR* Effect, int32 Cost, TArray<Tech> Parents)
 	{
 		auto& R = Rows.AddDefaulted_GetRef();
-		R.Title = Name;
+		R.Title = Title;
 		R.Effect = Effect;
 		R.Cost = Cost;
-		R.Requires = Parent;
+		R.Parents = MoveTemp(Parents);
 	};
-	Add(TEXT("温室农业"), TEXT("解锁温室 · 每 5 秒产 4 食物"), 45);
-	Add(TEXT("高效栽培"), TEXT("种植机与温室可升级 · 每轮 +2"), 85, Tech::Greenhouse);
-	Add(TEXT("食品保存"), TEXT("解锁粮仓 · 食物容量 +150"), 35);
-	Add(TEXT("生态调控"), TEXT("粮仓可升级 · 再增 150 容量"), 70, Tech::Storage);
-	Add(TEXT("建筑工程"), TEXT("住宅可升级 · 容量 6 → 10"), 45);
-	Add(TEXT("模块化施工"), TEXT("新放置建筑工期缩短 25%"), 80, Tech::Housing);
-	Add(TEXT("精密仪器"), TEXT("研究所可升级 · 增加一个岗位"), 40);
-	Add(TEXT("协同研究"), TEXT("降低多所协作损耗"), 75, Tech::Instruments);
-	Add(TEXT("防御工程"), TEXT("解锁防御塔 · 自动攻击敌军"), 55);
-	Add(TEXT("火控系统"), TEXT("防御塔可升级 · 伤害 12 → 20"), 90, Tech::Defense);
-	Add(TEXT("军事组织"), TEXT("新训练订单用时缩短 25%"), 40);
-	Add(TEXT("武器改良"), TEXT("己方士兵伤害提高 25%"), 90, Tech::Drill);
+	Add(TEXT("殖民基础"), TEXT("开启农业、工业、科研和军事四个方向"), 1, {});
+	Add(TEXT("食品保存"), TEXT("解锁粮仓，食物容量增加150"), 35, {Tech::Origin});
+	Add(TEXT("温室农业"), TEXT("解锁温室，基础产量4食物/轮"), 45, {Tech::Storage});
+	Add(TEXT("营养配给"), TEXT("新生人口耗粮从20降至16"), 45, {Tech::Storage});
+	Add(TEXT("高效栽培"), TEXT("种植机和温室可升级，每轮额外产粮2"), 70, {Tech::Greenhouse, Tech::Instruments});
+	Add(TEXT("公共卫生"), TEXT("自然增长速度提高20%"), 65, {Tech::Nutrition});
+	Add(TEXT("水耕农艺"), TEXT("所有种植设施每轮额外产粮1"), 90, {Tech::Cultivation});
+	Add(TEXT("生态调控"), TEXT("粮仓可升级，额外增加150容量"), 80, {Tech::Medicine, Tech::Housing});
+	Add(TEXT("闭环生态"), TEXT("每座温室每轮额外产粮2"), 125, {Tech::Hydro, Tech::Ecology});
+	Add(TEXT("建筑工程"), TEXT("住宅可升级，容量从6增至10"), 40, {Tech::Origin});
+	Add(TEXT("预制构件"), TEXT("新放置的自由建筑节省5资源"), 45, {Tech::Housing});
+	Add(TEXT("深层采掘"), TEXT("每座矿场每轮多产1资源"), 50, {Tech::Housing});
+	Add(TEXT("模块施工"), TEXT("新放置的自由建筑工期缩短25%"), 75, {Tech::Prefab});
+	Add(TEXT("精炼工艺"), TEXT("每座矿场每轮再多产1资源"), 75, {Tech::Mining, Tech::Instruments});
+	Add(TEXT("循环建材"), TEXT("逐栋升级费用从30降至20"), 95, {Tech::Construction, Tech::Ecology});
+	Add(TEXT("自动装配"), TEXT("基地每轮多产1资源"), 95, {Tech::Smelting});
+	Add(TEXT("无人工厂"), TEXT("新放置的自由建筑再节省8资源"), 130, {Tech::Recycling, Tech::Robotics});
+	Add(TEXT("精密仪器"), TEXT("研究所可升级，增加一个岗位"), 40, {Tech::Origin});
+	Add(TEXT("协同研究"), TEXT("多所效率递减系数从0.5降至0.25"), 60, {Tech::Instruments});
+	Add(TEXT("田野调查"), TEXT("农业研究速度提高35%"), 45, {Tech::Instruments});
+	Add(TEXT("并行计算"), TEXT("全部研究速度提高15%"), 80, {Tech::Network, Tech::Mining});
+	Add(TEXT("技能培训"), TEXT("工业研究速度提高35%"), 65, {Tech::Field});
+	Add(TEXT("量子通信"), TEXT("多所效率递减系数降至0.1"), 105, {Tech::Compute});
+	Add(TEXT("战术模拟"), TEXT("军事研究速度提高35%"), 85, {Tech::Training, Tech::Drill});
+	Add(TEXT("科研学院"), TEXT("每座有人工作的研究所额外贡献1点/秒"), 115, {Tech::Relay, Tech::Simulation});
+	Add(TEXT("军事组织"), TEXT("新训练订单用时缩短25%"), 40, {Tech::Origin});
+	Add(TEXT("防御工程"), TEXT("解锁自动攻击敌人的防御塔"), 50, {Tech::Drill});
+	Add(TEXT("武器改良"), TEXT("士兵每次攻击伤害提高25%"), 60, {Tech::Drill});
+	Add(TEXT("火控系统"), TEXT("防御塔可升级，伤害从12增至20"), 75, {Tech::Defense, Tech::Instruments});
+	Add(TEXT("精密膛线"), TEXT("士兵攻击射程提高15%"), 75, {Tech::Weapons});
+	Add(TEXT("阵地雷达"), TEXT("防御塔射程从700提高至950"), 100, {Tech::Targeting, Tech::Compute});
+	Add(TEXT("快速装填"), TEXT("士兵攻击冷却缩短20%"), 95, {Tech::Rifling, Tech::Smelting});
+	Add(TEXT("联合火力"), TEXT("防御塔每次攻击额外造成12伤害"), 135, {Tech::Radar, Tech::Loader});
 }
 bool URTSTechnologyTree::IsUsable() const
 {
-	if (Rows.Num() != int32(Tech::None))
+	if (Rows.Num() != int32(Tech::None) || !Rows[0].Parents.IsEmpty())
 		return false;
-	for (int32 i = 0; i < Rows.Num(); ++i)
+	// 从唯一根节点向外逐轮标记，不能到达的节点含断链或循环。
+	TSet<Tech> Reached;
+	for (int32 pass = 0; pass < Rows.Num(); ++pass)
 	{
-		const auto& R = Rows[i];
-		if (R.Cost <= 0 || R.Title.IsEmpty() || (R.Requires != Tech::None && int32(R.Requires) >= i))
+		int32 Before = Reached.Num();
+		for (int32 i = 0; i < Rows.Num(); ++i)
+		{
+			const auto& R = Rows[i];
+			if (R.Cost <= 0 || R.Title.IsEmpty() || (i > 0 && R.Parents.IsEmpty()) || R.Parents.Num() > 2)
+				return false;
+			if (R.Parents.Num() == 2 && R.Parents[0] == R.Parents[1])
+				return false;
+			if (!R.Parents.ContainsByPredicate([&](Tech Parent) { return !Reached.Contains(Parent); }))
+				Reached.Add(Tech(i));
+		}
+		if (Reached.Num() == Rows.Num())
+			return true;
+		if (Before == Reached.Num())
 			return false;
 	}
-	return true;
+	return false;
 }
 URTSResearchComponent::URTSResearchComponent()
 {
@@ -83,14 +118,44 @@ bool URTSResearchComponent::Active() const
 }
 bool URTSResearchComponent::Has(Tech Id) const
 {
-	return Id == Tech::None || (Id < Tech::None && Points(Id) >= Row(Id).Cost);
+	return Id == Tech::None || Id == Tech::Origin || (Id < Tech::None && Points(Id) >= Row(Id).Cost);
+}
+bool URTSResearchComponent::Ready(Tech Id, bool AllowQueue) const
+{
+	if (Id >= Tech::None || Has(Id))
+		return false;
+	for (auto Parent : Row(Id).Parents)
+		if (!Has(Parent) && (!AllowQueue || !Queue.Contains(Parent)))
+			return false;
+	return true;
+}
+TArray<Tech> URTSResearchComponent::Plan(Tech Id) const
+{
+	TArray<Tech> Path;
+	TFunction<void(Tech)> Visit = [&](Tech Node)
+	{
+		if (Node >= Tech::None || Has(Node) || Queue.Contains(Node) || Path.Contains(Node))
+			return;
+		for (auto Parent : Row(Node).Parents)
+			Visit(Parent);
+		Path.Add(Node);
+	};
+	Visit(Id);
+	return Path;
+}
+bool URTSResearchComponent::EnqueuePath(Tech Id)
+{
+	if (!Active())
+		return false;
+	auto Path = Plan(Id);
+	if (Path.IsEmpty())
+		return false;
+	Queue.Append(Path);
+	return true;
 }
 bool URTSResearchComponent::Request(Tech Id, bool Priority)
 {
-	if (!Active() || Id >= Tech::None || Has(Id))
-		return false;
-	const Tech Parent = Row(Id).Requires;
-	if (!Has(Parent) && (Priority || !Queue.Contains(Parent)))
+	if (!Active() || !Ready(Id, !Priority))
 		return false;
 	if (Priority)
 	{
@@ -111,8 +176,8 @@ bool URTSResearchComponent::Remove(Tech Id)
 	TArray<Tech> Kept;
 	for (auto Pending : Queue)
 	{
-		auto Parent = Row(Pending).Requires;
-		if (Has(Parent) || Kept.Contains(Parent))
+		if (!Row(Pending).Parents.ContainsByPredicate([&](Tech Parent)
+		                                              { return !Has(Parent) && !Kept.Contains(Parent); }))
 			Kept.Add(Pending);
 	}
 	Queue = MoveTemp(Kept);
@@ -123,6 +188,8 @@ void URTSResearchComponent::Advance()
 	if (!Active() || Queue.IsEmpty())
 		return;
 	const Tech Id = Current();
+	if (!Ready(Id))
+		return;
 	const float Delta = Rate() * .25f;
 	if (Delta <= 0)
 		return;
@@ -152,6 +219,10 @@ int32 URTSResearchComponent::Staff() const
 }
 float URTSResearchComponent::Rate() const
 {
+	return RateFor(Current());
+}
+float URTSResearchComponent::RateFor(Tech Id) const
+{
 	// 人数最多的研究所先计入，空楼不影响效率。
 	TArray<int32, TInlineAllocator<8>> Counts;
 	for (auto Lab : Labs)
@@ -160,7 +231,14 @@ float URTSResearchComponent::Rate() const
 	Counts.Sort(TGreater<int32>());
 	float Sum = 0;
 	for (int32 i = 0; i < Counts.Num(); ++i)
-		Sum += Counts[i] / (1.f + i * (Has(Tech::Network) ? .25f : .5f));
+		Sum += Counts[i] / (1.f + i * (Has(Tech::Relay) ? .1f : Has(Tech::Network) ? .25f : .5f));
+	if (Has(Tech::Academy))
+		Sum += Counts.Num();
+	if (Has(Tech::Compute))
+		Sum *= 1.15f;
+	const int32 B = Branch(Id);
+	if ((B == 0 && Has(Tech::Field)) || (B == 1 && Has(Tech::Training)) || (B == 3 && Has(Tech::Simulation)))
+		Sum *= 1.35f;
 	return Sum;
 }
 bool URTSResearchComponent::Assigned(ARTSUnit* Unit) const

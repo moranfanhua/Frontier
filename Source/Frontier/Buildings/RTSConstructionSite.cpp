@@ -116,6 +116,7 @@ bool ARTSConstructionSite::Plan(ARTSPlayerState* Account)
 		return false;
 	if (Account->GetResearch()->Has(ERTSTech::Construction))
 		BuildSeconds *= .75f;
+	BuildCost = Price(Account->GetResearch());
 	Ownership->AssignToPlayer(Account);
 	if (!Account->ReserveConstruction(this))
 		return false;
@@ -281,7 +282,7 @@ void ARTSConstructionSite::Completed(ARTSPlayerState* P)
 bool ARTSConstructionSite::Upgrade(ARTSPlayerState* P)
 {
 	if (!HasAuthority() || !IsValid(P) || !BelongsTo(P) || !IsBuilt() || bUpgraded || UpgradeTech == ERTSTech::None ||
-	    !P->GetResearch()->Has(UpgradeTech) || !P->TrySpendResources(UpgradeCost))
+	    !P->GetResearch()->Has(UpgradeTech) || !P->TrySpendResources(UpgradeCost(P->GetResearch())))
 		return false;
 	bUpgraded = true;
 	if (UpgradeTech == ERTSTech::Housing)

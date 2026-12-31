@@ -87,30 +87,29 @@ TSharedRef<SWidget> MakeFood(ARTSPlayerState* Player, URTSSelectionComponent* Se
 			return Account.IsValid() && Account->GetReservedResources() > 0
 			           ? FText::FromString(FString::Printf(TEXT("建筑预留 %d  ·  可用 %d"),
 			                                               Account->GetReservedResources(), Account->GetSpendable()))
-			           : LOCTEXT("FarmHint", "B 建造  ·  平民右键研究所入驻");
+			           : FText::GetEmpty();
 		auto* Site = Plant;
 		if (!Site->IsBuilt())
 			return FText::FromString(FString::Printf(
-			    TEXT("%s %.0f%% · %s · Del 拆除"), *Site->Label(), Site->Fraction() * 100,
+			    TEXT("%s %.0f%% · %s"), *Site->Label(), Site->Fraction() * 100,
 			    Site->IsReserved() ? (Site->IsPaid() ? TEXT("施工中") : TEXT("准备中")) : TEXT("等待工人")));
 		FString Prompt;
 		if (Account.IsValid() && !Site->IsUpgraded() && Account->GetResearch()->Has(Site->UpgradeTech))
-			Prompt = TEXT("  U升级 30");
+			Prompt = FString::Printf(TEXT(" · 升级 %d"), Site->UpgradeCost(Account->GetResearch()));
 		if (auto* Lab = Cast<ARTSResearchLab>(Site))
-			return FText::FromString(FString::Printf(TEXT("研究所 %d/%d · 途中%d · J撤出%s · Del拆除"), Lab->Staff(),
+			return FText::FromString(FString::Printf(TEXT("研究所 %d/%d · 途中%d%s"), Lab->Staff(),
 			                                         Lab->IsUpgraded() ? 4 : 3, Lab->Incoming(), *Prompt));
 		if (Site->IsA<ARTSGranary>() || Site->IsA<ARTSTower>())
-			return FText::FromString(Site->Label() + Prompt + TEXT(" · Del拆除"));
+			return FText::FromString(Site->Label() + Prompt);
 		if (Site->GetHousing())
-			return FText::FromString(FString::Printf(TEXT("住宅 %d HP  +%d 容量%s · Del 拆除"),
+			return FText::FromString(FString::Printf(TEXT("住宅 %d HP  +%d 容量%s"),
 			                                         Site->FindComponentByClass<URTSHealthComponent>()->GetHealth(),
 			                                         Site->GetHousing(), *Prompt));
 		auto* Prod = Plant->GetProduction();
-		return FText::FromString(FString::Printf(TEXT("%s %dHP +%d/%.0f秒 %.0f%% P%s%s Del拆除"), *Site->Label(),
+		return FText::FromString(FString::Printf(TEXT("%s %dHP +%d/%.0f秒 %.0f%%%s%s"), *Site->Label(),
 		                                         Plant->FindComponentByClass<URTSHealthComponent>()->GetHealth(),
-		                                         Site->GetIncomeAmount(), Site->GetIncomeInterval(),
-		                                         100 * Prod->GetProgress(),
-		                                         Prod->IsPaused() ? TEXT("恢复") : TEXT("暂停"), *Prompt));
+		                                         Prod->Yield(), Site->GetIncomeInterval(), 100 * Prod->GetProgress(),
+		                                         Prod->IsPaused() ? TEXT(" · 已暂停") : TEXT(""), *Prompt));
 	};
 	// clang-format off
 	return SNew(SBox).Visibility(EVisibility::HitTestInvisible)
@@ -141,7 +140,8 @@ TSharedRef<SWidget> MakeFood(ARTSPlayerState* Player, URTSSelectionComponent* Se
 					+ SVerticalBox::Slot().AutoHeight().Padding(0,5,0,0)
 					[
 						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13))
-						.ColorAndOpacity(Gold).Text_Lambda(Details)
+ .Visibility_Lambda([Details](){return Details().IsEmpty()?EVisibility::Collapsed:EVisibility::HitTestInvisible;})
+ .ColorAndOpacity(Gold).Text_Lambda(Details)
 					]
 				]
 			]

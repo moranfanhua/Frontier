@@ -199,7 +199,7 @@ void URTSSelectionWidget::RefreshBuildSummary()
 	// 当前没有建造任务
 	if (!Builder || !Builder->HasBuildOrder())
 	{
-		StatusText->SetText(NSLOCTEXT("RTS", "BuilderHint", "B 建造 · 右键矿点或工地"));
+		StatusText->SetText(NSLOCTEXT("RTS", "BuilderIdle", "空闲"));
 
 		return;
 	}
