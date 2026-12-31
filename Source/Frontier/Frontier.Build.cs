@@ -16,9 +16,6 @@ public class Frontier : ModuleRules
 			"EnhancedInput",
 			"AIModule",
 			"NavigationSystem",
-			"StateTreeModule",
-			"GameplayStateTreeModule",
-			"Niagara",
 			"UMG",
 			"Slate",
 			"SlateCore"
@@ -29,13 +26,7 @@ public class Frontier : ModuleRules
 		});
 
 		PublicIncludePaths.AddRange(new string[] {
-			"Frontier",
-			"Frontier/Variant_Strategy",
-			"Frontier/Variant_Strategy/UI",
-			"Frontier/Variant_TwinStick",
-			"Frontier/Variant_TwinStick/AI",
-			"Frontier/Variant_TwinStick/Gameplay",
-			"Frontier/Variant_TwinStick/UI"
+			"Frontier"
 		});
 
 		// Uncomment if you are using Slate UI
