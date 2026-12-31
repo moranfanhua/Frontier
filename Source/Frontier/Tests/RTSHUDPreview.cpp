@@ -51,10 +51,13 @@ public:
 	TWeakObjectPtr<ACameraActor> Cam;
 	FVector Targets[4] = {};
 	bool Auto = false;
+	static constexpr float SlotWidth = 184.f;
+	static constexpr int FoodTip = 30, PopulationTip = 31;
+	FString FoodLimit, PopulationLimit;
 	int Hit(V p, float h) const
 	{
-		if (p.X >= 435 && p.X < 580 && p.Y < 58)
-			return 2;
+		if (p.Y >= 0 && p.Y < 58 && p.X >= SlotWidth && p.X < 3 * SlotWidth)
+			return p.X < 2 * SlotWidth ? FoodTip : PopulationTip;
 		for (int i = 0; i < Notices.Num(); ++i)
 			if ((p - V(49 + i * 62, 101)).Size() < 26)
 				return Notices[i];
@@ -97,7 +100,7 @@ public:
 		}
 		if (id >= 10 && id < 14 && Cam.IsValid())
 			Cam->SetActorLocation(Targets[id - 10] - Cam->GetActorForwardVector() * 2170);
-		Menu = Menu == id || id < 20 ? -1 : id;
+		Menu = Menu == id || id < 20 || id > 22 ? -1 : id;
 	}
 	virtual FReply OnMouseButtonDown(const FGeometry& g, const FPointerEvent& e) override
 	{
@@ -216,19 +219,18 @@ public:
 		};
 		Panel(0, 0, 1920, 58);
 		Box(0, 57, 1920, 1, Edge, 2);
-		float pos[] = {38, 238, 465, 606};
 		for (int i = 0; i < 4; i++)
 		{
-			Stat(i, pos[i], 29);
-			if (i)
-				Box(pos[i] - 37, 17, 1, 24, Edge, 2);
+			float x = i * SlotWidth;
+			Stat(i, x + 30, 29);
+			if (i < 2)
+				Label(x + 119, 29, Values[7 + i], 13, i ? Red : Mint, false);
+			Box(x + SlotWidth, 17, 1, 24, Edge, 2);
 		}
-		Label(117, 29, Values[7], 13, Mint, false);
-		Label(365, 29, Values[8], 13, Red, false);
 		Relic(1730, 29);
 		Panel(1660, H - 82, 236, 58);
 		Unit(1676, H - 53);
-		// 只有悬停时才展开人口与提醒详情。
+		// 只有悬停时才展开容量、人口与提醒详情。
 		static const FSlateRoundedBoxBrush Disc(C::White, 32.f);
 		auto Circle = [&](float x, float y, float r, C c, int layer)
 		{
@@ -249,21 +251,29 @@ public:
 			{
 				Panel(x - 25, 139, 238, 76);
 				Label(x - 9, 161, id ? TEXT("研究队列为空") : TEXT("食物赤字"), 14, col);
-				Label(x - 9, 191, id ? TEXT("尚未选择科技") : Values[8], 13, White, false);
+				Label(x - 9, 191, id ? TEXT("尚未选择科技") : Values[8] + TEXT(" /分"), 13, White, false);
 			}
 		}
-		if (Hover == 2)
+		if (Hover == FoodTip || Hover == PopulationTip)
 		{
-			Panel(435, 66, 214, 182);
-			Box(435, 66, 214, 2, Blue, 3);
-			const TCHAR* names[] = {TEXT("平民"), TEXT("工人"), TEXT("侦察兵"), TEXT("士兵")};
-			for (int i = 0; i < 4; ++i)
+			const bool food = Hover == FoodTip;
+			const float x = food ? SlotWidth : 2 * SlotWidth;
+			const C accent = food ? Mint : Blue;
+			Panel(x, 66, SlotWidth, food ? 56 : 218);
+			Box(x, 56, SlotWidth, 2, accent, 3);
+			Label(x + 16, 94, food ? TEXT("食物") : TEXT("人口"), 14, accent, false);
+			Label(x + 83, 94, food ? FoodLimit : PopulationLimit, 14, White);
+			if (!food)
 			{
-				float y = 91 + i * 43;
-				Label(455, y, names[i], 14, i ? White : Blue, false);
-				Label(608, y, i ? FString::FromInt(Counts[i - 1]) : Values[4], 15, White);
+				Box(x + 16, 119, SlotWidth - 32, 1, Edge, 2);
+				const TCHAR* names[] = {TEXT("平民"), TEXT("工人"), TEXT("侦察兵"), TEXT("士兵")};
+				for (int i = 0; i < 4; ++i)
+				{
+					float y = 141 + i * 40;
+					Label(x + 16, y, names[i], 14, Grey, false);
+					Label(x + 143, y, i ? FString::FromInt(Counts[i - 1]) : Values[4], 14, White);
+				}
 			}
-			Box(453, 112, 176, 1, Edge, 2);
 		}
 		const int nav[] = {10, 5, 0, 4};
 		const TCHAR* dest[] = {TEXT("基地"), TEXT("工人"), TEXT("矿点"), TEXT("遗迹")};
@@ -379,15 +389,17 @@ static void Run(UWorld* W)
 		return;
 	PC->FindComponentByClass<URTSSelectionComponent>()->SelectActor(Worker, false);
 	auto* HP = Worker->GetHealthComponent();
+	UI->FoodLimit = FString::Printf(TEXT("%.0f / %d"), P->GetGrowth()->GetFood(), P->GetGrowth()->GetFoodCap());
+	UI->PopulationLimit = FString::Printf(TEXT("%d / %d"), P->GetTotalPopulation(), P->GetPopulationCap());
 	UI->Values = {FString::FromInt(P->GetResources()),
-	              FString::Printf(TEXT("%.0f / %d"), P->GetGrowth()->GetFood(), P->GetGrowth()->GetFoodCap()),
-	              FString::Printf(TEXT("%d / %d"), P->GetTotalPopulation(), P->GetPopulationCap()),
+	              FString::Printf(TEXT("%.0f"), P->GetGrowth()->GetFood()),
+	              FString::FromInt(P->GetTotalPopulation()),
 	              FString::Printf(TEXT("%.1f /s"), P->GetResearch()->Rate()),
 	              FString::FromInt(P->GetCivilianPopulation()),
 	              FString::Printf(TEXT("%.0f / %.0f s"), PC->GetRelic()->GetElapsed(), PC->GetRelic()->GetDuration()),
 	              FString::Printf(TEXT("%d / %d"), HP->GetHealth(), HP->GetMaxHealth()),
-	              FString::Printf(TEXT("%+.0f /分"), Income),
-	              FString::Printf(TEXT("%+.0f /分"), Food)};
+	              FString::Printf(TEXT("%+.0f"), Income),
+	              FString::Printf(TEXT("%+.0f"), Food)};
 	FRotator Rot(-56, -24, 0);
 	auto* Cam = W->SpawnActor<ACameraActor>(FVector(-610, -180, 0) - Rot.Vector() * 2170, Rot);
 	UI->Cam = Cam;
@@ -414,20 +426,22 @@ static void Run(UWorld* W)
 		    if (!Weak.IsValid())
 			    return false;
 		    Frame++;
-		    if (Frame == 80 || Frame == 90 || Frame == 100)
+		    if (Frame == 80 || Frame == 90 || Frame == 100 || Frame == 110)
 		    {
 			    if (Frame == 90)
-				    UI->Hover = UI->Hit(V(480, 30), 1080);
+				    UI->Hover = UI->Hit(V(276, 29), 1080);
 			    if (Frame == 100)
+				    UI->Hover = UI->Hit(V(460, 29), 1080);
+			    if (Frame == 110)
 			    {
 				    UI->Hover = UI->Hit(V(49, 101), 1080);
 				    UI->Choose(UI->Hover, false);
 			    }
-			    auto Name = FString::Printf(TEXT("HUD-Context%d.png"), (Frame - 70) / 10);
+			    auto Name = FString::Printf(TEXT("HUD-Stats%d.png"), (Frame - 70) / 10);
 			    FScreenshotRequest::RequestScreenshot(
 			        FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Name), true, false);
 		    }
-		    if (Frame >= 116)
+		    if (Frame >= 126)
 		    {
 			    FPlatformMisc::RequestExit(false);
 			    return false;
