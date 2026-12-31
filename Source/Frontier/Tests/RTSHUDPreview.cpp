@@ -51,7 +51,7 @@ public:
 	TWeakObjectPtr<ACameraActor> Cam;
 	FVector Targets[4] = {};
 	bool Auto = false;
-	static constexpr float SlotWidth = 184.f;
+	static constexpr float SlotWidth = 152.f;
 	static constexpr int FoodTip = 30, PopulationTip = 31;
 	FString FoodLimit, PopulationLimit;
 	int Hit(V p, float h) const
@@ -135,6 +135,7 @@ public:
 			FSlateDrawElement::MakeText(Out, L + 6,
 			                            G.ToPaintGeometry(d, FSlateLayoutTransform(V(x, y) * Z - V(0, d.Y * .5f))), s,
 			                            f, ESlateDrawEffect::None, c);
+			return x + d.X / Z;
 		};
 		auto Line = [&](TArray<V> p, C c, float w = 2)
 		{
@@ -201,7 +202,9 @@ public:
 		{
 			const C colors[] = {Gold, Mint, Blue, Violet};
 			Icon(i, x, y, colors[i]);
-			Label(x + 25, y, Values[i], 16, White);
+			const float End = Label(x + 23, y, Values[i], 16, White);
+			if (i < 2)
+				Label(End + 10, y + 1, Values[7 + i], 12, i ? Red : Mint, false);
 		};
 		auto Relic = [&](float x, float y)
 		{
@@ -222,9 +225,7 @@ public:
 		for (int i = 0; i < 4; i++)
 		{
 			float x = i * SlotWidth;
-			Stat(i, x + 30, 29);
-			if (i < 2)
-				Label(x + 119, 29, Values[7 + i], 13, i ? Red : Mint, false);
+			Stat(i, x + 26, 29);
 			Box(x + SlotWidth, 17, 1, 24, Edge, 2);
 		}
 		Relic(1730, 29);
@@ -259,13 +260,14 @@ public:
 			const bool food = Hover == FoodTip;
 			const float x = food ? SlotWidth : 2 * SlotWidth;
 			const C accent = food ? Mint : Blue;
-			Panel(x, 66, SlotWidth, food ? 56 : 218);
+			constexpr float DetailWidth = 184.f;
+			Panel(x, 66, DetailWidth, food ? 56 : 218);
 			Box(x, 56, SlotWidth, 2, accent, 3);
 			Label(x + 16, 94, food ? TEXT("食物") : TEXT("人口"), 14, accent, false);
 			Label(x + 83, 94, food ? FoodLimit : PopulationLimit, 14, White);
 			if (!food)
 			{
-				Box(x + 16, 119, SlotWidth - 32, 1, Edge, 2);
+				Box(x + 16, 119, DetailWidth - 32, 1, Edge, 2);
 				const TCHAR* names[] = {TEXT("平民"), TEXT("工人"), TEXT("侦察兵"), TEXT("士兵")};
 				for (int i = 0; i < 4; ++i)
 				{
@@ -429,15 +431,15 @@ static void Run(UWorld* W)
 		    if (Frame == 80 || Frame == 90 || Frame == 100 || Frame == 110)
 		    {
 			    if (Frame == 90)
-				    UI->Hover = UI->Hit(V(276, 29), 1080);
+				    UI->Hover = UI->Hit(V(SPreview::SlotWidth * 1.5f, 29), 1080);
 			    if (Frame == 100)
-				    UI->Hover = UI->Hit(V(460, 29), 1080);
+				    UI->Hover = UI->Hit(V(SPreview::SlotWidth * 2.5f, 29), 1080);
 			    if (Frame == 110)
 			    {
 				    UI->Hover = UI->Hit(V(49, 101), 1080);
 				    UI->Choose(UI->Hover, false);
 			    }
-			    auto Name = FString::Printf(TEXT("HUD-Stats%d.png"), (Frame - 70) / 10);
+			    auto Name = FString::Printf(TEXT("HUD-Compact%d.png"), (Frame - 70) / 10);
 			    FScreenshotRequest::RequestScreenshot(
 			        FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Name), true, false);
 		    }
