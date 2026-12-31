@@ -128,9 +128,11 @@ public:
 			Box(x, y, w, h, Ink);
 			Box(x, y, w, 1, Edge, 2);
 		};
-		auto Label = [&](float x, float y, FString s, int n, C c, bool bold = true)
+		auto Font = [Z](int n, bool bold)
+		{ return FCoreStyle::GetDefaultFontStyle(bold ? "Bold" : "Regular", FMath::RoundToInt(n * Z)); };
+		auto Label = [&](float x, float y, const FString& s, int n, C c, bool bold = true)
 		{
-			auto f = FCoreStyle::GetDefaultFontStyle(bold ? "Bold" : "Regular", FMath::RoundToInt(n * Z));
+			auto f = Font(n, bold);
 			V d(Measure->Measure(FStringView(s), f));
 			FSlateDrawElement::MakeText(Out, L + 6,
 			                            G.ToPaintGeometry(d, FSlateLayoutTransform(V(x, y) * Z - V(0, d.Y * .5f))), s,
@@ -198,13 +200,19 @@ public:
 				break;
 			}
 		};
-		auto Stat = [&](int i, float x, float y)
+		auto Stat = [&](int i, float left, float y)
 		{
 			const C colors[] = {Gold, Mint, Blue, Violet};
+			constexpr float IconRadius = 12.f, TextOffset = 23.f, Gap = 10.f;
+			const float MainWidth = Measure->Measure(FStringView(Values[i]), Font(16, true)).X / Z;
+			const float DeltaWidth =
+			    i < 2 ? Gap + Measure->Measure(FStringView(Values[7 + i]), Font(12, false)).X / Z : 0.f;
+			const float GroupWidth = IconRadius + TextOffset + MainWidth + DeltaWidth;
+			const float x = left + (SlotWidth - GroupWidth) * .5f + IconRadius;
 			Icon(i, x, y, colors[i]);
-			const float End = Label(x + 23, y, Values[i], 16, White);
+			const float End = Label(x + TextOffset, y, Values[i], 16, White);
 			if (i < 2)
-				Label(End + 10, y + 1, Values[7 + i], 12, i ? Red : Mint, false);
+				Label(End + Gap, y + 1, Values[7 + i], 12, i ? Red : Mint, false);
 		};
 		auto Relic = [&](float x, float y)
 		{
@@ -225,7 +233,7 @@ public:
 		for (int i = 0; i < 4; i++)
 		{
 			float x = i * SlotWidth;
-			Stat(i, x + 26, 29);
+			Stat(i, x, 29);
 			Box(x + SlotWidth, 17, 1, 24, Edge, 2);
 		}
 		Relic(1730, 29);
@@ -439,7 +447,7 @@ static void Run(UWorld* W)
 				    UI->Hover = UI->Hit(V(49, 101), 1080);
 				    UI->Choose(UI->Hover, false);
 			    }
-			    auto Name = FString::Printf(TEXT("HUD-Compact%d.png"), (Frame - 70) / 10);
+			    auto Name = FString::Printf(TEXT("HUD-Centered%d.png"), (Frame - 70) / 10);
 			    FScreenshotRequest::RequestScreenshot(
 			        FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Name), true, false);
 		    }
