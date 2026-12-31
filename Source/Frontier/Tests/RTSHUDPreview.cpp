@@ -22,6 +22,7 @@
 #include "Combat/RTSHealthComponent.h"
 #include "Buildings/RTSFoundation.h"
 #include "Buildings/ResourceNode.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Buildings/RTSIncomeComponent.h"
 
 namespace HUDPreview
@@ -40,19 +41,71 @@ public:
 	SLATE_END_ARGS()
 	void Construct(const FArguments&)
 	{
-		SetVisibility(EVisibility::HitTestInvisible);
+		SetVisibility(EVisibility::Visible);
 		ForceVolatile(true);
 	}
-	int Mode = 0;
 	TArray<FString> Values;
-	struct FDot
+	TArray<int> Notices;
+	int Counts[3] = {};
+	int Hover = -1, Menu = -1;
+	TWeakObjectPtr<ACameraActor> Cam;
+	FVector Targets[4] = {};
+	bool Auto = false;
+	int Hit(V p, float h) const
 	{
-		V P;
-		C Color;
-		float Size;
-	};
-	TArray<FDot> Dots;
-	TArray<V> Footprint;
+		if (p.X >= 435 && p.X < 580 && p.Y < 58)
+			return 2;
+		for (int i = 0; i < Notices.Num(); ++i)
+			if ((p - V(49 + i * 62, 101)).Size() < 26)
+				return Notices[i];
+		for (int i = 0; i < 4; ++i)
+			if (FMath::Abs(p.X - 1868) < 28 && FMath::Abs(p.Y - (h * .44f - 96 + i * 64)) < 28)
+				return 10 + i;
+		for (int i = 0; i < 3; ++i)
+			if (FMath::Abs(p.X - (84 + i * 128)) < 60 && FMath::Abs(p.Y - (h - 53)) < 29)
+				return 20 + i;
+		if (FMath::Abs(p.X - 1622) < 48 && FMath::Abs(p.Y - (h - 68)) < 26)
+			return 20;
+		return -1;
+	}
+	int Pick(const FGeometry& g, const FPointerEvent& e) const
+	{
+		float z = g.GetLocalSize().X / 1920.f;
+		return Hit(V(g.AbsoluteToLocal(e.GetScreenSpacePosition())) / z, g.GetLocalSize().Y / z);
+	}
+	virtual FReply OnMouseMove(const FGeometry& g, const FPointerEvent& e) override
+	{
+		if (!Auto)
+			Hover = Pick(g, e);
+		return FReply::Handled();
+	}
+	virtual void OnMouseLeave(const FPointerEvent& e) override
+	{
+		SLeafWidget::OnMouseLeave(e);
+		if (!Auto)
+			Hover = -1;
+	}
+	void Choose(int id, bool dismiss)
+	{
+		if (id == 0 || id == 1)
+		{
+			if (dismiss)
+			{
+				Notices.Remove(id);
+				Hover = -1;
+				return;
+			}
+			id = id == 0 ? 20 : 22;
+		}
+		if (id >= 10 && id < 14 && Cam.IsValid())
+			Cam->SetActorLocation(Targets[id - 10] - Cam->GetActorForwardVector() * 2170);
+		Menu = Menu == id || id < 20 ? -1 : id;
+	}
+	virtual FReply OnMouseButtonDown(const FGeometry& g, const FPointerEvent& e) override
+	{
+		Choose(Pick(g, e), e.GetEffectingButton() == EKeys::RightMouseButton);
+		return FReply::Handled();
+	}
 	virtual FVector2D ComputeDesiredSize(float) const override
 	{
 		return FVector2D::ZeroVector;
@@ -137,6 +190,16 @@ public:
 			case 8:
 				Path({{-8, -8}, {8, -8}, {8, 8}, {-8, 8}, {-8, -8}});
 				break;
+			case 10:
+				Path({{-12, 0}, {0, -11}, {12, 0}});
+				Path({{-9, -2}, {-9, 10}, {9, 10}, {9, -2}});
+				Path({{-3, 10}, {-3, 2}, {3, 2}, {3, 10}});
+				break;
+			case 11:
+				Path({{0, -12}, {10, -8}, {9, 3}, {5, 8}, {0, 11}, {-5, 8}, {-9, 3}, {-10, -8}, {0, -12}});
+				Path({{-5, 0}, {5, 0}});
+				Path({{0, -5}, {0, 5}});
+				break;
 			case 9:
 				Path({{-1, -10}, {-10, -10}, {-10, 10}, {-1, 10}});
 				Path({{-4, 0}, {11, 0}});
@@ -149,39 +212,12 @@ public:
 			const C colors[] = {Gold, Mint, Blue, Violet};
 			Icon(i, x, y, colors[i]);
 			Label(x + 25, y, Values[i], 16, White);
-			if (i == 2)
-				Label(x + 104, y, Values[4], 13, Grey, false);
 		};
 		auto Relic = [&](float x, float y)
 		{
 			Icon(4, x, y, Gold);
 			Label(x + 24, y, TEXT("遗迹"), 14, White, false);
 			Label(x + 78, y, Values[5], 14, Gold);
-		};
-		auto Radar = [&](float x, float y, float size)
-		{
-			Panel(x, y, size, size);
-			float r = size - 16;
-			Box(x + 8, y + 8, r, r, Tile, 2);
-			for (int i = 1; i < 8; i++)
-			{
-				Box(x + 8 + i * r / 8, y + 8, 1, r, C(.06f, .11f, .15f, .55f), 3);
-				Box(x + 8, y + 8 + i * r / 8, r, 1, C(.06f, .11f, .15f, .55f), 3);
-			}
-			auto Outline = Footprint;
-			for (auto& Point : Outline)
-				Point = V(x + 8, y + 8) + Point * r;
-			Line(MoveTemp(Outline), C(.5f, .8f, 1, .55f), 1.25f);
-			for (auto d : Dots)
-			{
-				V a = V(x + 8, y + 8) + d.P * r;
-				if (d.Size == 0)
-					Icon(4, a.X, a.Y, Gold, .68f);
-				else
-					Box(a.X - d.Size / 2, a.Y - d.Size / 2, d.Size, d.Size, d.Color, 4);
-			}
-			Box(x, y, 25, 2, Mint, 5);
-			Box(x + size - 25, y + size - 2, 25, 2, Mint, 5);
 		};
 		auto Unit = [&](float x, float y)
 		{
@@ -204,51 +240,101 @@ public:
 					Label(a + 46, y, names[i], 13, col, false);
 			}
 		};
-		if (Mode == 0)
+		Panel(0, 0, 1920, 58);
+		Box(0, 57, 1920, 1, Edge, 2);
+		float pos[] = {38, 238, 465, 606};
+		for (int i = 0; i < 4; i++)
 		{
-			Panel(0, 0, 1920, 58);
-			Box(0, 57, 1920, 1, Edge, 2);
-			float pos[] = {38, 238, 465, 687};
-			for (int i = 0; i < 4; i++)
+			Stat(i, pos[i], 29);
+			if (i)
+				Box(pos[i] - 37, 17, 1, 24, Edge, 2);
+		}
+		Label(117, 29, Values[7], 13, Mint, false);
+		Label(365, 29, Values[8], 13, Red, false);
+		Relic(1730, 29);
+		Panel(1452, H - 181, 444, 157);
+		Unit(1470, H - 139);
+		Actions(1470, H - 68, true);
+		// 只有悬停时才展开人口与提醒详情。
+		static const FSlateRoundedBoxBrush Disc(C::White, 32.f);
+		auto Circle = [&](float x, float y, float r, C c, int layer)
+		{
+			FSlateDrawElement::MakeBox(
+			    Out, L + layer, G.ToPaintGeometry(V(2 * r, 2 * r) * Z, FSlateLayoutTransform(V(x - r, y - r) * Z)),
+			    &Disc, ESlateDrawEffect::None, c);
+		};
+		for (int i = 0; i < Notices.Num(); ++i)
+		{
+			int id = Notices[i];
+			float x = 49 + i * 62;
+			C col = id ? Violet : Gold;
+			Circle(x, 104, 26, C(0, 0, 0, .22f), 0);
+			Circle(x, 101, 26, col, 1);
+			Circle(x, 101, Hover == id ? 23 : 24, Hover == id ? Tile : Ink, 2);
+			Icon(id ? 3 : 1, x, 101, col);
+			if (Hover == id)
 			{
-				Stat(i, pos[i], 29);
-				if (i)
-					Box(pos[i] - 37, 17, 1, 24, Edge, 2);
+				Panel(x - 25, 139, 238, 76);
+				Label(x - 9, 161, id ? TEXT("研究队列为空") : TEXT("食物赤字"), 14, col);
+				Label(x - 9, 191, id ? TEXT("尚未选择科技") : Values[8], 13, White, false);
 			}
-			Label(117, 29, Values[7], 13, Mint, false);
-			Label(365, 29, Values[8], 13, Red, false);
-			Relic(1730, 29);
-			Radar(24, H - 260, 236);
-			Panel(1452, H - 181, 444, 157);
-			Unit(1470, H - 139);
-			Actions(1470, H - 68, true);
 		}
-		else if (Mode == 1)
+		if (Hover == 2)
 		{
-			Panel(605, 22, 710, 62);
-			float pos[] = {640, 780, 950, 1170};
-			for (int i = 0; i < 4; i++)
-				Stat(i, pos[i], 53);
-			Panel(24, 22, 202, 62);
-			Relic(51, 53);
-			Radar(24, H - 232, 208);
-			Panel(699, H - 115, 522, 88);
-			Unit(717, H - 71);
-			Box(938, H - 97, 1, 52, Edge, 3);
-			Actions(961, H - 71, false);
+			Panel(435, 66, 214, 182);
+			Box(435, 66, 214, 2, Blue, 3);
+			const TCHAR* names[] = {TEXT("平民"), TEXT("工人"), TEXT("侦察兵"), TEXT("士兵")};
+			for (int i = 0; i < 4; ++i)
+			{
+				float y = 91 + i * 43;
+				Label(455, y, names[i], 14, i ? White : Blue, false);
+				Label(608, y, i ? FString::FromInt(Counts[i - 1]) : Values[4], 15, White);
+			}
+			Box(453, 112, 176, 1, Edge, 2);
 		}
-		else
+		const int nav[] = {10, 5, 0, 4};
+		const TCHAR* dest[] = {TEXT("基地"), TEXT("工人"), TEXT("矿点"), TEXT("遗迹")};
+		for (int i = 0; i < 4; ++i)
 		{
-			Panel(24, 24, 232, 208);
-			for (int i = 0; i < 4; i++)
-				Stat(i, 54, 56 + i * 48);
-			Radar(1690, 24, 206);
-			Panel(1690, 236, 206, 48);
-			Relic(1715, 260);
-			Panel(24, H - 112, 682, 88);
-			Unit(42, H - 68);
-			Box(265, H - 94, 1, 52, Edge, 3);
-			Actions(280, H - 68, true);
+			float y = H * .44f - 96 + i * 64;
+			Panel(1840, y - 28, 56, 56);
+			Icon(nav[i], 1868, y, Hover == 10 + i ? Mint : White);
+			if (Hover == 10 + i)
+			{
+				Panel(1750, y - 21, 80, 42);
+				Label(1771, y, dest[i], 14, White, false);
+			}
+		}
+		const int tabs[] = {7, 11, 3};
+		const TCHAR* title[] = {TEXT("建造"), TEXT("训练"), TEXT("科技")};
+		for (int i = 0; i < 3; ++i)
+		{
+			float x = 24 + i * 128;
+			bool active = Menu == 20 + i || Hover == 20 + i;
+			Panel(x, H - 82, 120, 58);
+			if (active)
+				Box(x, H - 82, 120, 3, Mint, 3);
+			Icon(tabs[i], x + 30, H - 53, active ? Mint : Grey);
+			Label(x + 57, H - 53, title[i], 15, White, false);
+		}
+		if (Menu >= 20)
+		{
+			const TCHAR* rows[] = {TEXT("种植机"), TEXT("住宅"), TEXT("研究所"), TEXT("温室"), TEXT("粮仓"),
+			                       TEXT("防御塔"), TEXT("工人"), TEXT("侦察兵"), TEXT("士兵")};
+			if (Menu == 22)
+			{
+				Panel(24, H - 164, 376, 72);
+				Icon(3, 56, H - 128, Violet);
+				Label(87, H - 128, TEXT("科技星图"), 15, White);
+			}
+			else
+				for (int i = 0; i < (Menu == 20 ? 6 : 3); ++i)
+				{
+					float x = 24 + i % 3 * 128, y = H - 144 - i / 3 * 60;
+					Panel(x, y, 120, 52);
+					Label(x + 16, y + 26, FString::FromInt(i + 1), 12, Grey);
+					Label(x + 40, y + 26, rows[i + (Menu == 20 ? 0 : 6)], 14, White, false);
+				}
 		}
 		return L + 6;
 	}
@@ -265,7 +351,7 @@ static void Run(UWorld* W)
 		return;
 	ARTSUnit* Worker = nullptr;
 	auto UI = SNew(SPreview);
-	FBox Bounds(ForceInit);
+	double Nearest = DBL_MAX;
 	double Income = 0, Food = -P->GetTotalPopulation();
 	for (TActorIterator<AActor> It(W); It; ++It)
 	{
@@ -289,21 +375,31 @@ static void Run(UWorld* W)
 				}
 			}
 		}
-		if (It->IsA<ARTSUnit>() || It->IsA<ARTSFoundation>() || It->IsA<AResourceNode>() || It->IsA<ARTSRelic>())
+		auto Loc = It->GetActorLocation();
+		if (It->IsA<ARTSFoundation>() && PC->CanControlActor(*It))
+			UI->Targets[0] = Loc;
+		if (It->IsA<AResourceNode>() && Loc.SizeSquared() < Nearest)
 		{
-			auto Loc = It->GetActorLocation();
-			Bounds += Loc;
-			UE_LOG(LogTemp, Display, TEXT("HUDPreview %s %s"), *It->GetName(), *Loc.ToString());
-			bool mine = PC->CanControlActor(*It);
-			UI->Dots.Add({V(Loc.Y, -Loc.X),
-			              It->IsA<AResourceNode>() ? Gold
-			              : mine                   ? Mint
-			                                       : Red,
-			              It->IsA<ARTSRelic>()        ? 0.f
-			              : It->IsA<ARTSFoundation>() ? 10.f
-			                                          : 5.f});
-			if (auto* U = Cast<ARTSUnit>(*It); U && mine && U->GetUnitType() == ERTSUnitType::Worker)
+			Nearest = Loc.SizeSquared();
+			UI->Targets[2] = Loc;
+		}
+		if (auto* U = Cast<ARTSUnit>(*It); U && PC->CanControlActor(U))
+		{
+			switch (U->GetUnitType())
+			{
+			case ERTSUnitType::Worker:
+				++UI->Counts[0];
 				Worker = U;
+				break;
+			case ERTSUnitType::Scout:
+				++UI->Counts[1];
+				break;
+			case ERTSUnitType::Soldier:
+				++UI->Counts[2];
+				break;
+			default:
+				break;
+			}
 		}
 	}
 	if (!Worker)
@@ -314,56 +410,47 @@ static void Run(UWorld* W)
 	              FString::Printf(TEXT("%.0f / %d"), P->GetGrowth()->GetFood(), P->GetGrowth()->GetFoodCap()),
 	              FString::Printf(TEXT("%d / %d"), P->GetTotalPopulation(), P->GetPopulationCap()),
 	              FString::Printf(TEXT("%.1f /s"), P->GetResearch()->Rate()),
-	              FString::Printf(TEXT("平民 %d"), P->GetCivilianPopulation()),
+	              FString::FromInt(P->GetCivilianPopulation()),
 	              FString::Printf(TEXT("%.0f / %.0f s"), PC->GetRelic()->GetElapsed(), PC->GetRelic()->GetDuration()),
 	              FString::Printf(TEXT("%d / %d"), HP->GetHealth(), HP->GetMaxHealth()),
 	              FString::Printf(TEXT("%+.0f /分"), Income),
 	              FString::Printf(TEXT("%+.0f /分"), Food)};
 	FRotator Rot(-56, -24, 0);
 	auto* Cam = W->SpawnActor<ACameraActor>(FVector(-610, -180, 0) - Rot.Vector() * 2170, Rot);
-	// 演示镜头使用默认 90 度水平视野。四角射线与地面相交，得到小地图视野框。
-	const FVector Eye = Cam->GetActorLocation();
-	const V Corners[] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}, {-1, 1}};
-	for (V Corner : Corners)
-	{
-		auto Ray = Rot.RotateVector(FVector(1, Corner.X, Corner.Y * 9 / 16));
-		auto Hit = Eye - Ray * (Eye.Z / Ray.Z);
-		Bounds += Hit;
-		UI->Footprint.Add(V(Hit.Y, -Hit.X));
-	}
-	auto Center = Bounds.GetCenter();
-	auto Project = [&](V Point)
-	{ return V(.5f, .5f) + (Point - V(Center.Y, -Center.X)) / (Bounds.GetSize().GetMax() + 550); };
-	for (auto& d : UI->Dots)
-		d.P = Project(d.P);
-	for (auto& Point : UI->Footprint)
-		Point = Project(Point);
+	UI->Cam = Cam;
+	UI->Targets[1] = Worker->GetActorLocation();
+	UI->Targets[3] = PC->GetRelic()->GetActorLocation();
+	if (Food < 0)
+		UI->Notices.Add(0);
+	if (P->GetResearch()->Current() == ERTSTech::None)
+		UI->Notices.Add(1);
 	PC->SetViewTarget(Cam);
 	PC->GetHUD()->bShowHUD = false;
-	PC->bShowMouseCursor = false;
+	PC->bShowMouseCursor = !FParse::Param(FCommandLine::Get(), TEXT("HUDShots"));
 	W->GetGameViewport()->RemoveAllViewportWidgets();
 	W->GetGameViewport()->AddViewportWidgetContent(UI, 200);
-	const bool Shots = FParse::Param(FCommandLine::Get(), TEXT("HUDShots"));
+	UI->Auto = FParse::Param(FCommandLine::Get(), TEXT("HUDShots"));
+	if (!UI->Auto)
+	{
+		PC->SetInputMode(FInputModeUIOnly());
+		return;
+	}
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-	    [UI, Weak = TWeakObjectPtr<ARTSPlayerController>(PC), Shots, Frame = 0](float) mutable
+	    [UI, Weak = TWeakObjectPtr<ARTSPlayerController>(PC), Frame = 0](float) mutable
 	    {
 		    if (!Weak.IsValid())
 			    return false;
-		    if (!Shots)
-		    {
-			    if (Weak->WasInputKeyJustPressed(EKeys::F1))
-				    UI->Mode = 0;
-			    if (Weak->WasInputKeyJustPressed(EKeys::F2))
-				    UI->Mode = 1;
-			    if (Weak->WasInputKeyJustPressed(EKeys::F3))
-				    UI->Mode = 2;
-			    return true;
-		    }
 		    Frame++;
 		    if (Frame == 80 || Frame == 90 || Frame == 100)
 		    {
-			    UI->Mode = (Frame - 80) / 10;
-			    auto Name = FString::Printf(TEXT("HUD-%c.png"), 'A' + UI->Mode);
+			    if (Frame == 90)
+				    UI->Hover = UI->Hit(V(480, 30), 1080);
+			    if (Frame == 100)
+			    {
+				    UI->Hover = UI->Hit(V(49, 101), 1080);
+				    UI->Choose(UI->Hover, false);
+			    }
+			    auto Name = FString::Printf(TEXT("HUD-A%d.png"), (Frame - 70) / 10);
 			    FScreenshotRequest::RequestScreenshot(
 			        FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Name), true, false);
 		    }
