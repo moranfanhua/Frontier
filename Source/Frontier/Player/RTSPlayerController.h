@@ -44,6 +44,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	virtual void SetupInputComponent() override;
+	void RetireSelected();
 
 	// 玩家状态通过网络更新后重新绑定 UI
 	virtual void OnRep_PlayerState() override;

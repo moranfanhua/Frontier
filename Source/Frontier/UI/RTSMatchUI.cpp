@@ -165,7 +165,7 @@ TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& P
 							[
 								SNew(SHorizontalBox)
 								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Time","对局用时"),Clock) ]
-								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Units","存活单位"),FText::AsNumber(Player.GetCurrentPopulation())) ]
+								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Units","总人口"),FText::AsNumber(Player.GetTotalPopulation())) ]
 								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Resources","剩余资源"),FText::AsNumber(Player.GetResources())) ]
 							]
 						]

@@ -69,7 +69,7 @@ FRTSRelicOccupants ARTSRelic::CountOccupants(const ARTSPlayerState* Player) cons
 	// 每次重算，死亡、改归属或传送都不依赖 EndOverlap 清账。
 	for (TActorIterator<ARTSUnit> It(GetWorld()); It; ++It)
 	{
-		if (It->IsDead() || It->IsActorBeingDestroyed() || !ContainsPoint(It->GetActorLocation()))
+		if (It->IsDead() || It->IsHidden() || It->IsActorBeingDestroyed() || !ContainsPoint(It->GetActorLocation()))
 			continue;
 		const auto* OwnerInfo = It->FindComponentByClass<URTSOwnershipComponent>();
 		if (!OwnerInfo || !OwnerInfo->HasValidPlayer())

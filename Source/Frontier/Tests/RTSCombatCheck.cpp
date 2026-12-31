@@ -305,7 +305,7 @@ static void Run(UWorld* World)
 		      CHECK_RTS(P->GetReservedPopulation() == 1 && P->GetResources() == Before - 20);
 		      BuildingHP->ApplyDamage(999);
 		      CHECK_RTS(!IsValid(Base) && P->GetReservedPopulation() == 0 && P->GetResources() == Before &&
-		                !Sel->GetNonUnit());
+		                P->GetCivilianPopulation() == 3 && !Sel->GetNonUnit());
 		      UE_LOG(LogTemp, Display, TEXT("CombatCheck PASS"));
 		      FPlatformMisc::RequestExit(false);
 	      });

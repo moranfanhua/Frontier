@@ -17,6 +17,12 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnRTSBuildFeedback, const FText&);
 // 人口发生变化时触发
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnRTSPopulationChanged, int32, int32, int32);
 
+struct FRTSPopulationReservation
+{
+	FObjectKey Source;
+	TArray<TWeakObjectPtr<ARTSUnit>> People;
+};
+
 UCLASS()
 class FRONTIER_API ARTSPlayerState : public APlayerState
 {
@@ -50,8 +56,18 @@ public:
 
 	// ==================== 人口系统 ====================
 
-	// 获取已使用人口
+	// 获取在役人口
 	int32 GetCurrentPopulation() const;
+	int32 GetCivilianPopulation() const
+	{
+		return Civilians.Num();
+	}
+	int32 GetTotalPopulation() const
+	{
+		return CurrentPopulation + ReservedPopulation + Civilians.Num();
+	}
+	int32 GetServiceCost(ARTSUnit* Unit) const;
+	bool ReplaceWithCivilians(ARTSUnit* Unit, const TArray<ARTSUnit*>& People);
 
 	// 获取预留人口
 	int32 GetReservedPopulation() const;
@@ -59,14 +75,14 @@ public:
 	// 获取人口上限
 	int32 GetPopulationCap() const;
 
-	// 获取剩余可用人口
+	// 获取剩余居住空间
 	int32 GetAvailablePopulation() const;
 
 	// 检查人口是否足够
 	bool HasPopulationSpace(int32 Amount) const;
 
-	// 一个订单对应一个人口名额
-	bool TryReservePopulation(ARTSFoundation* Foundation, const FGuid& OrderId);
+	// 订单锁定具体平民，零人订单也保留来源
+	bool TryReservePopulation(ARTSFoundation* Foundation, const FGuid& OrderId, int32 Cost);
 	bool ReleasePopulationReservation(ARTSFoundation* Foundation, const FGuid& OrderId);
 
 	// 预放单位沿用单参数调用。训练单位必须同时提供基地和订单号。
@@ -109,14 +125,16 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Population")
 	int32 ReservedPopulation = 0;
 
-	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Population")
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Population", meta = (ClampMin = "0"))
 	int32 PopulationCap = 12;
 
 	// 当前已经登记人口的单位集合
-	TSet<FObjectKey> PopulationUnits;
+	TMap<FObjectKey, int32> PopulationUnits;
+	TArray<TWeakObjectPtr<ARTSUnit>> Civilians;
+	void TrackUnit(ARTSUnit* Unit);
 
 	// 订单号 → 下单基地。允许同一基地同时持有多个名额。
-	TMap<FGuid, FObjectKey> PopulationReservations;
+	TMap<FGuid, FRTSPopulationReservation> PopulationReservations;
 
 	// 单位退出游戏世界时的回调
 	UFUNCTION()

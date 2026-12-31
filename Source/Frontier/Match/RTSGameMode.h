@@ -48,6 +48,8 @@ class FRONTIER_API ARTSGameMode : public AGameModeBase
 public:
 	ARTSGameMode();
 	virtual void StartPlay() override;
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Population", meta = (ClampMin = "0"))
+	int32 InitialCivilians = 4;
 
 	// 仅在 RTSTestMap 中按此配置生成守卫，无需修改关卡资产。
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Guard")

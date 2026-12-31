@@ -8,6 +8,13 @@
 void URTSResourceWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	// 临时资源栏固定宽度，给双位数和满员标记留出空间。
+	if (PopulationText)
+	{
+		auto Font = PopulationText->GetFont();
+		Font.Size = 16;
+		PopulationText->SetFont(Font);
+	}
 
 	// 初始状态隐藏训练反馈
 	HideTrainingFeedback();
@@ -97,8 +104,11 @@ void URTSResourceWidget::HandlePopulationChanged(int32 Current, int32 Reserved, 
 	}
 
 	// 更新人口文本
-	PopulationText->SetText(FText::Format(NSLOCTEXT("RTS", "Population", "人口 {0} / {1}（预留 {2}）"),
-	                                      FText::AsNumber(Current), FText::AsNumber(Cap), FText::AsNumber(Reserved)));
+	const int32 Free = ObservedPlayerState.IsValid() ? ObservedPlayerState->GetCivilianPopulation() : 0;
+	PopulationText->SetText(
+	    FText::Format(NSLOCTEXT("RTS", "Population10", "平民{0}  人口{1}/{2}{4}  训练{3}"), FText::AsNumber(Free),
+	                  FText::AsNumber(Current + Reserved + Free), FText::AsNumber(Cap), FText::AsNumber(Reserved),
+	                  Current + Reserved + Free >= Cap ? NSLOCTEXT("RTS", "NoHousing", "满") : FText::GetEmpty()));
 }
 
 void URTSResourceWidget::ShowTrainingFeedback(const FText& Message)

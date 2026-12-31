@@ -165,7 +165,7 @@ URTSUnitDefinition* ARTSFoundation::FindTrainableUnit(ERTSUnitType Type) const
 	URTSUnitDefinition* Def = TrainableUnits.FindRef(Type).Get();
 
 	// 检查数据资产是否合法
-	if (!IsValid(Def) || Def->UnitType != Type || !Def->IsConfigured())
+	if (Type == ERTSUnitType::Civilian || !IsValid(Def) || Def->UnitType != Type || !Def->IsConfigured())
 	{
 		return nullptr;
 	}
@@ -242,9 +242,9 @@ ERTSTrainResult ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, 
 	}
 
 	// 检查剩余人口是否满足训练需求
-	if (!RequestingPlayer->HasPopulationSpace(Definition->PopulationCost))
+	if (RequestingPlayer->GetCivilianPopulation() < Definition->PopulationCost)
 	{
-		return ERTSTrainResult::PopulationFull;
+		return ERTSTrainResult::NotEnoughCivilians;
 	}
 
 	// 创建生产订单
@@ -262,7 +262,7 @@ ERTSTrainResult ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, 
 	Order.PaidCost = Definition->TrainingCost;
 	Order.ReservedPopulation = Definition->PopulationCost;
 
-	if (!RequestingPlayer->TryReservePopulation(this, Order.OrderId))
+	if (!RequestingPlayer->TryReservePopulation(this, Order.OrderId, Order.ReservedPopulation))
 	{
 		return ERTSTrainResult::Rejected;
 	}
@@ -1124,4 +1124,80 @@ bool ARTSFoundation::TryCancelTraining(ARTSPlayerState* RequestingPlayer, FGuid 
 	}
 
 	return true;
+}
+
+// 复用工人的单位蓝图和基地出口检测，平民不继承工人的建造能力。
+ARTSUnit* ARTSFoundation::SpawnCivilian(ARTSPlayerState* Player)
+{
+	auto* OwnerInfo = FindComponentByClass<URTSOwnershipComponent>();
+	if (!HasAuthority() || GetNetMode() == NM_Client || IsActorBeingDestroyed() || Health->IsDead() ||
+	    !IsValid(Player) || !OwnerInfo || !OwnerInfo->IsOwnedByPlayer(Player))
+		return nullptr;
+	if (!CivilianDefinition)
+	{
+		const auto* Worker = FindTrainableUnit(ERTSUnitType::Worker);
+		if (!Worker)
+			return nullptr;
+		CivilianDefinition = NewObject<URTSUnitDefinition>(this);
+		CivilianDefinition->UnitClass = Worker->UnitClass;
+		CivilianDefinition->UnitType = ERTSUnitType::Civilian;
+		CivilianDefinition->DisplayName = NSLOCTEXT("RTS", "Civilian", "平民");
+		CivilianDefinition->MoveSpeed = 320.f;
+	}
+	bool bBlocked = false;
+	auto* Person = SpawnUnitNearExit(CivilianDefinition->UnitClass, bBlocked);
+	if (!Person)
+		return nullptr;
+	auto* Info = Person->FindComponentByClass<URTSOwnershipComponent>();
+	if (Info && Person->ApplyUnitDefinition(CivilianDefinition) && Cast<AAIController>(Person->GetController()))
+	{
+		Info->AssignToPlayer(Player);
+		if (Info->IsOwnedByPlayer(Player))
+		{
+			Person->RefreshAppearance();
+			return Person;
+		}
+	}
+	Person->Destroy();
+	return nullptr;
+}
+
+bool ARTSFoundation::AddCivilian(ARTSPlayerState* Player)
+{
+	if (!IsValid(Player) || !Player->HasPopulationSpace(1))
+		return false;
+	auto* Person = SpawnCivilian(Player);
+	if (!Person)
+		return false;
+	if (Player->RegisterPopulationUnit(Person))
+		return true;
+	Person->Destroy();
+	return false;
+}
+
+bool ARTSFoundation::TryRetire(ARTSPlayerState* Player, ARTSUnit* Unit)
+{
+	if (!IsValid(Player) || !IsValid(Unit) || Unit->IsDead() || Unit->IsHidden() || Unit->IsConstructing() ||
+	    FVector::Dist2D(Unit->GetActorLocation(), GetUnitSpawnLocation()) > 450.f)
+		return false;
+	auto* Info = Unit->FindComponentByClass<URTSOwnershipComponent>();
+	if (!Info || !Info->IsOwnedByPlayer(Player))
+		return false;
+	const int32 Count = Player->GetServiceCost(Unit);
+	if (Count <= 0)
+		return false;
+	// 所有出口位置都可用才完成退役，失败时保留原单位。
+	TArray<ARTSUnit*> People;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		auto* Person = SpawnCivilian(Player);
+		if (!Person)
+			break;
+		People.Add(Person);
+	}
+	if (People.Num() == Count && Player->ReplaceWithCivilians(Unit, People))
+		return true;
+	for (auto* Person : People)
+		Person->Destroy();
+	return false;
 }

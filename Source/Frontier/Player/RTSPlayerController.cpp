@@ -1,4 +1,5 @@
 #include "RTSPlayerController.h"
+#include "EngineUtils.h"
 #include "Match/RTSRelic.h"
 #include "UI/RTSMatchUI.h"
 #include "Kismet/GameplayStatics.h"
@@ -197,6 +198,7 @@ void ARTSPlayerController::BeginPlay()
 void ARTSPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARTSPlayerController::RetireSelected);
 
 	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
 
@@ -328,7 +330,7 @@ void ARTSPlayerController::OnRightClick()
 
 	case ERTSContextResult::NeedsBuilder:
 
-		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "BuildNeedsBuilder", "请选择能建设采集设施的单位"));
+		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "BuildNeedsBuilder", "请选择能建造设施的工人"));
 
 		break;
 
@@ -346,13 +348,13 @@ void ARTSPlayerController::OnRightClick()
 
 	case ERTSContextResult::NodeReserved:
 
-		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "NodeReserved", "该矿点已被其他工人预占"));
+		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "NodeReserved", "该工地已有工人接单"));
 
 		break;
 
 	case ERTSContextResult::NodeBuilt:
 
-		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "NodeBuilt", "该矿点已完工"));
+		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "NodeBuilt", "该设施已完工"));
 
 		break;
 
@@ -432,7 +434,7 @@ bool ARTSPlayerController::CanControlActor(const AActor* TargetActor) const
 		return false;
 	}
 
-	if (const auto* Unit = Cast<ARTSUnit>(TargetActor); Unit && Unit->IsDead())
+	if (const auto* Unit = Cast<ARTSUnit>(TargetActor); Unit && (Unit->IsDead() || Unit->IsHidden()))
 	{
 		return false;
 	}
@@ -551,8 +553,8 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 		Message = NSLOCTEXT("RTS", "TrainNoFunds", "资源不足");
 		break;
 
-	case ERTSTrainResult::PopulationFull:
-		Message = NSLOCTEXT("RTS", "TrainNoSpace", "人口已满（含预留）");
+	case ERTSTrainResult::NotEnoughCivilians:
+		Message = NSLOCTEXT("RTS", "TrainNoCivilians", "平民不足，无法训练");
 		break;
 
 	default:
@@ -794,4 +796,32 @@ void ARTSPlayerController::OnCancelTraining(FGuid OrderId)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Cancel rejected: %s"), *OrderId.ToString());
 	}
+}
+
+void ARTSPlayerController::RetireSelected()
+{
+	if (!HasAuthority() || bBattlefieldLocked || IsFoundationWindowOpen())
+		return;
+	auto* Account = GetPlayerState<ARTSPlayerState>();
+	const auto Selected = SelectionComponent->GetUnits();
+	if (!Account || Selected.IsEmpty())
+		return;
+	int32 Retired = 0;
+	for (auto Ref : Selected)
+	{
+		if (!CanControlActor(Ref.Get()))
+			continue;
+		for (TActorIterator<ARTSFoundation> It(GetWorld()); It; ++It)
+		{
+			if (CanControlActor(*It) && It->TryRetire(Account, Ref.Get()))
+			{
+				++Retired;
+				break;
+			}
+		}
+	}
+	if (ResourceWidget)
+		ResourceWidget->ShowTrainingFeedback(
+		    FText::Format(NSLOCTEXT("RTS", "Retired", "退役 {0}/{1}（需靠近己方基地出口，非施工中）"),
+		                  FText::AsNumber(Retired), FText::AsNumber(Selected.Num())));
 }

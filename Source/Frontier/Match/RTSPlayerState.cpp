@@ -1,4 +1,8 @@
 #include "RTSPlayerState.h"
+#include "AIController.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Player/RTSSelectionComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Units/RTSUnit.h"
 #include "Combat/RTSHealthComponent.h"
 #include "RTSOwnershipComponent.h"
@@ -114,73 +118,138 @@ int32 ARTSPlayerState::GetPopulationCap() const
 
 int32 ARTSPlayerState::GetAvailablePopulation() const
 {
-	return FMath::Max(0, PopulationCap - CurrentPopulation - ReservedPopulation);
+	return FMath::Max(0, PopulationCap - GetTotalPopulation());
 }
 
 bool ARTSPlayerState::HasPopulationSpace(int32 Amount) const
 {
-	return Amount > 0 && GetAvailablePopulation() >= Amount;
+	return Amount >= 0 && GetAvailablePopulation() >= Amount;
 }
 
 void ARTSPlayerState::RefreshPopulation()
 {
-	// 更新实际人口
-	CurrentPopulation = PopulationUnits.Num();
-
-	// 更新预留人口
-	ReservedPopulation = PopulationReservations.Num();
-
-	// 检查人口数据是否合法
-	ensureMsgf(CurrentPopulation + ReservedPopulation <= PopulationCap, TEXT("RTS Population overflow!"));
-
+	CurrentPopulation = 0;
+	for (const auto& Entry : PopulationUnits)
+		CurrentPopulation += Entry.Value;
+	ReservedPopulation = 0;
+	for (const auto& Entry : PopulationReservations)
+		ReservedPopulation += Entry.Value.People.Num();
+	// 容量只限制新增人口，职业转换不占用新的住房。
 	UE_LOG(LogTemp, Display,
 	       TEXT("RTS Population Updated: "
-	            "Player=%s, Current=%d, Reserved=%d, Cap=%d"),
-	       *GetName(), CurrentPopulation, ReservedPopulation, PopulationCap);
+	            "Player=%s, Current=%d, Reserved=%d, Cap=%d, Civilians=%d, Total=%d"),
+	       *GetName(), CurrentPopulation, ReservedPopulation, PopulationCap, GetCivilianPopulation(),
+	       GetTotalPopulation());
 
 	// 通知 UI 更新人口
 	OnPopulationChanged.Broadcast(CurrentPopulation, ReservedPopulation, PopulationCap);
 }
 
-bool ARTSPlayerState::TryReservePopulation(ARTSFoundation* Foundation, const FGuid& OrderId)
+bool ARTSPlayerState::TryReservePopulation(ARTSFoundation* Foundation, const FGuid& OrderId, int32 Cost)
 {
-	if (GetNetMode() == NM_Client || !HasAuthority() || !IsValid(Foundation) || !OrderId.IsValid())
-	{
+	if (GetNetMode() == NM_Client || !HasAuthority() || !IsValid(Foundation) || !OrderId.IsValid() || Cost < 0 ||
+	    Cost > Civilians.Num() || PopulationReservations.Contains(OrderId))
 		return false;
-	}
-
 	const auto* Ownership = Foundation->FindComponentByClass<URTSOwnershipComponent>();
-	if (!Ownership || !Ownership->IsOwnedByPlayer(this) || PopulationReservations.Contains(OrderId))
-	{
+	if (!Ownership || !Ownership->IsOwnedByPlayer(this))
 		return false;
-	}
 
-	if (!HasPopulationSpace(1))
-	{
-		UE_LOG(LogTemp, Display, TEXT("RTS Queue: Population cap reached"));
+	// 先完整选人，再一次性修改名单。优先征召离出口最近的平民。
+	const FVector Exit = Foundation->GetUnitSpawnLocation();
+	auto Candidates = Civilians;
+	Candidates.RemoveAll(
+	    [this](const auto& Ref)
+	    {
+		    auto* Person = Ref.Get();
+		    auto* OwnerInfo = Person ? Person->template FindComponentByClass<URTSOwnershipComponent>() : nullptr;
+		    return !OwnerInfo || !OwnerInfo->IsOwnedByPlayer(this) || Person->IsDead() || Person->IsHidden();
+	    });
+	if (Candidates.Num() < Cost)
 		return false;
+	Candidates.StableSort(
+	    [Exit](const auto& A, const auto& B)
+	    {
+		    return FVector::DistSquared2D(A->GetActorLocation(), Exit) <
+		           FVector::DistSquared2D(B->GetActorLocation(), Exit);
+	    });
+	Candidates.SetNum(Cost);
+	PopulationReservations.Add(OrderId, FRTSPopulationReservation{FObjectKey(Foundation), Candidates});
+	for (auto Ref : Candidates)
+	{
+		Civilians.Remove(Ref);
+		auto* Person = Ref.Get();
+		Person->SetRTSSelected(false);
+		Person->SetActorHiddenInGame(true);
+		Person->SetCanBeDamaged(false);
+		Person->SetActorEnableCollision(false);
+		if (auto* AI = Cast<AAIController>(Person->GetController()))
+			AI->StopMovement();
+		Person->GetCharacterMovement()->StopMovementImmediately();
+		Person->GetCharacterMovement()->DisableMovement();
 	}
-
-	PopulationReservations.Add(OrderId, FObjectKey(Foundation));
+	if (auto* PC = Cast<APlayerController>(GetOwner()))
+		if (auto* Selection = PC->FindComponentByClass<URTSSelectionComponent>())
+			Selection->CleanupInvalidUnits();
 	RefreshPopulation();
 	return true;
 }
 
 bool ARTSPlayerState::ReleasePopulationReservation(ARTSFoundation* Foundation, const FGuid& OrderId)
 {
-	// EndPlay 期间基地可能已在销毁中，仍需用它的对象键清账。
 	if (GetNetMode() == NM_Client || !HasAuthority() || !Foundation)
-	{
 		return false;
-	}
-
-	const FObjectKey* SourceKey = PopulationReservations.Find(OrderId);
-	if (!SourceKey || *SourceKey != FObjectKey(Foundation))
-	{
+	const auto* Record = PopulationReservations.Find(OrderId);
+	if (!Record || Record->Source != FObjectKey(Foundation))
 		return false;
-	}
-
+	auto People = Record->People;
 	PopulationReservations.Remove(OrderId);
+	for (auto Ref : People)
+	{
+		if (auto* Person = Ref.Get())
+		{
+			Civilians.Add(Ref);
+			Person->SetActorEnableCollision(true);
+			FVector Spot = Person->GetActorLocation();
+			if (GetWorld()->FindTeleportSpot(Person, Spot, Person->GetActorRotation()))
+				Person->SetActorLocation(Spot);
+			Person->SetActorHiddenInGame(false);
+			Person->SetCanBeDamaged(true);
+			Person->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		}
+	}
+	RefreshPopulation();
+	return true;
+}
+
+int32 ARTSPlayerState::GetServiceCost(ARTSUnit* Unit) const
+{
+	return PopulationUnits.FindRef(FObjectKey(Unit));
+}
+
+bool ARTSPlayerState::ReplaceWithCivilians(ARTSUnit* Unit, const TArray<ARTSUnit*>& People)
+{
+	if (GetNetMode() == NM_Client || !HasAuthority() || !IsValid(Unit) || Unit->IsDead() || People.IsEmpty() ||
+	    GetServiceCost(Unit) != People.Num())
+		return false;
+	TSet<ARTSUnit*> Seen;
+	for (auto* Person : People)
+	{
+		if (!IsValid(Person) || Person->IsDead() || Person->IsHidden() ||
+		    Person->GetUnitType() != ERTSUnitType::Civilian || Civilians.Contains(Person) || Seen.Contains(Person))
+			return false;
+		auto* OwnerInfo = Person->FindComponentByClass<URTSOwnershipComponent>();
+		if (!OwnerInfo || !OwnerInfo->IsOwnedByPlayer(this))
+			return false;
+		Seen.Add(Person);
+	}
+	PopulationUnits.Remove(FObjectKey(Unit));
+	for (auto* Person : People)
+	{
+		Civilians.Add(Person);
+		TrackUnit(Person);
+	}
+	Unit->OnCommandInterrupted.Broadcast();
+	Unit->Destroy();
 	RefreshPopulation();
 	return true;
 }
@@ -212,44 +281,44 @@ bool ARTSPlayerState::RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* Tra
 
 	const FObjectKey UnitKey(Unit);
 
-	if (PopulationUnits.Contains(UnitKey))
-	{
-		// 不能让已有单位核销另一张订单
-		return TrainingSource == nullptr && !OrderId.IsValid();
-	}
-
+	if (PopulationUnits.Contains(UnitKey) || Civilians.Contains(Unit))
+		return !TrainingSource && !OrderId.IsValid();
+	if (Unit->IsHidden() || !Unit->GetDefinition())
+		return false;
+	const bool bCivilian = Unit->GetUnitType() == ERTSUnitType::Civilian;
+	const int32 Cost = Unit->GetDefinition()->PopulationCost;
+	if (Cost < 0)
+		return false;
 	if (TrainingSource || OrderId.IsValid())
 	{
-		const FObjectKey* SourceKey = PopulationReservations.Find(OrderId);
-		if (!IsValid(TrainingSource) || !SourceKey || *SourceKey != FObjectKey(TrainingSource))
-		{
-			UE_LOG(LogTemp, Warning, TEXT("RTS Queue: Reservation mismatch"));
+		const auto* Record = PopulationReservations.Find(OrderId);
+		if (bCivilian || !IsValid(TrainingSource) || !Record || Record->Source != FObjectKey(TrainingSource) ||
+		    Record->People.Num() != Cost)
 			return false;
-		}
-
-		// 先移除预留，增加已用后只广播一次
+		for (auto Ref : Record->People)
+			if (!Ref.IsValid())
+				return false;
+		auto People = Record->People;
 		PopulationReservations.Remove(OrderId);
+		for (auto Ref : People)
+			Ref->Destroy();
 	}
-	else if (!HasPopulationSpace(1))
-	{
+	else if (!HasPopulationSpace(Cost))
 		return false;
-	}
 
-	// 登记正式人口
-	PopulationUnits.Add(UnitKey);
-
-	// 生命归零时立即归还人口，直接 Destroy 时仍由 OnEndPlay 兜底。
-	Unit->GetHealthComponent()->OnDeath.AddUObject(this, &ARTSPlayerState::UnregisterPopulationUnit, Unit);
-
-	// 监听单位离开游戏世界
-	Unit->OnEndPlay.AddUniqueDynamic(this, &ARTSPlayerState::HandlePopulationUnitEndPlay);
-
-	UE_LOG(LogTemp, Display, TEXT("RTS Population Registered: %s"), *Unit->GetName());
-
-	// 统一刷新正式人口和预留人口
+	if (bCivilian)
+		Civilians.Add(Unit);
+	else
+		PopulationUnits.Add(UnitKey, Cost);
+	TrackUnit(Unit);
 	RefreshPopulation();
-
 	return true;
+}
+
+void ARTSPlayerState::TrackUnit(ARTSUnit* Unit)
+{
+	Unit->GetHealthComponent()->OnDeath.AddUObject(this, &ARTSPlayerState::UnregisterPopulationUnit, Unit);
+	Unit->OnEndPlay.AddUniqueDynamic(this, &ARTSPlayerState::HandlePopulationUnitEndPlay);
 }
 
 void ARTSPlayerState::UnregisterPopulationUnit(ARTSUnit* Unit)
@@ -268,7 +337,8 @@ void ARTSPlayerState::UnregisterPopulationUnit(ARTSUnit* Unit)
 	const FObjectKey UnitKey(Unit);
 
 	// 移除已经登记的单位
-	const int32 RemovedCount = PopulationUnits.Remove(UnitKey);
+	const int32 RemovedCount =
+	    PopulationUnits.Remove(UnitKey) + Civilians.RemoveAll([Unit](auto Ref) { return Ref.Get(true) == Unit; });
 
 	// 未登记过的单位无需处理
 	if (RemovedCount == 0)

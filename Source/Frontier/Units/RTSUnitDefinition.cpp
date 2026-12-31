@@ -10,5 +10,7 @@ bool URTSUnitDefinition::IsConfigured() const
 
 	return MaxHealth > 0 && bValidAttack && UnitType != ERTSUnitType::None && UnitClass &&
 	       !UnitClass->HasAnyClassFlags(CLASS_Abstract) && TrainingCost > 0 && FMath::IsFinite(TrainingTime) &&
-	       TrainingTime > 0.f && PopulationCost == 1 && FMath::IsFinite(MoveSpeed) && MoveSpeed > 0.f;
+	       TrainingTime > 0.f && PopulationCost >= 0 &&
+	       (UnitType != ERTSUnitType::Civilian || (PopulationCost == 1 && Abilities.IsEmpty())) &&
+	       FMath::IsFinite(MoveSpeed) && MoveSpeed > 0.f;
 }

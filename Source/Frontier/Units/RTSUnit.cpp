@@ -164,7 +164,7 @@ void ARTSUnit::SetRTSSelected(bool bSelected)
 void ARTSUnit::MoveToLocationCommand(const FVector& TargetLocation)
 {
 	// 施工期间禁止接受移动指令
-	if (IsConstructing() || IsDead())
+	if (IsHidden() || IsConstructing() || IsDead())
 	{
 		return;
 	}
@@ -309,6 +309,8 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 	const bool bGuard = FindComponentByClass<URTSGuardComponent>() != nullptr;
 	FVector Color = bGuard ? FVector(0.85f, 0.018f, 0.025f) : FVector(0.06, 0.38, 1.0);
 
+	if (GetUnitType() == ERTSUnitType::Civilian)
+		Color = FVector(0.08, 0.93, 0.58);
 	// 移动状态使用橙色
 	if (NewState == ERTSUnitState::Moving)
 	{

@@ -13,6 +13,7 @@ enum class ERTSUnitType : uint8
 	Worker,
 	Scout,
 	Soldier,
+	Civilian,
 
 	None UMETA(Hidden) // 无效兵种，仅用于查询失败时返回
 };
@@ -88,7 +89,7 @@ public:
 	float TrainingTime = 12.f;
 
 	// 人口消耗
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RTS|Production")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Production", meta = (ClampMin = "0"))
 	int32 PopulationCost = 1;
 
 	// ==================== 移动配置 ====================

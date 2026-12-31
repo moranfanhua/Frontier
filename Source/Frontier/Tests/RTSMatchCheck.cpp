@@ -179,7 +179,8 @@ struct FRTSMatchCheck
 				++Relics;
 			MATCH_CHECK(Relics == 1 && Base.IsValid() && Ground.IsValid() && Troops.Num() == 2 && Guards.Num() == 3 &&
 			            Worker && Scout);
-			MATCH_CHECK(PS->GetResources() == 120 && PS->GetCurrentPopulation() == 4 &&
+			MATCH_CHECK(PS->GetTotalPopulation() == 8 && PS->GetCivilianPopulation() == 4 &&
+			            PS->GetResources() == 120 && PS->GetCurrentPopulation() == 4 &&
 			            PS->GetReservedPopulation() == 0);
 			MATCH_CHECK(Base->GetTrainingCount() == 0 &&
 			            Base->FindComponentByClass<URTSHealthComponent>()->GetHealth() == 600);
@@ -221,7 +222,8 @@ struct FRTSMatchCheck
 				{
 					MATCH_CHECK(Cmd->IssueTrainCommand(Base.Get(), ERTSUnitType::Soldier) == ERTSTrainResult::Success);
 				}
-				MATCH_CHECK(PS->GetResources() == 15 && PS->GetReservedPopulation() == 3);
+				MATCH_CHECK(PS->GetCivilianPopulation() == 1 && PS->GetTotalPopulation() == 8 &&
+				            PS->GetResources() == 15 && PS->GetReservedPopulation() == 3);
 				Shot(TEXT("Opening"));
 			}
 			if (Round == 2)

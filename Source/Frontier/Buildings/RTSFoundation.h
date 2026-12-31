@@ -31,7 +31,7 @@ enum class ERTSTrainResult : uint8
 	Success,            // 下单成功
 	QueueFull,          // 生产队列已满
 	NotEnoughResources, // 资源不足
-	PopulationFull      // 人口已满
+	NotEnoughCivilians  // 平民不足
 };
 
 USTRUCT()
@@ -129,6 +129,8 @@ public:
 
 	// 获取单位出生位置
 	FVector GetUnitSpawnLocation() const;
+	bool AddCivilian(ARTSPlayerState* Player);
+	bool TryRetire(ARTSPlayerState* Player, ARTSUnit* Unit);
 
 	// 实现可选择接口
 	virtual void SetRTSSelected(bool bSelected) override;
@@ -207,6 +209,9 @@ private:
 	// 训练与重试不会同时发生，共用一个定时器
 	FTimerHandle TrainingTimerHandle;
 	bool bUpdatingQueue = false;
+	UPROPERTY(Transient)
+	TObjectPtr<URTSUnitDefinition> CivilianDefinition;
+	ARTSUnit* SpawnCivilian(ARTSPlayerState* Player);
 
 	void StartFrontOrder();
 	void FinishFrontOrder();

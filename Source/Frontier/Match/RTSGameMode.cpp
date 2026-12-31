@@ -115,6 +115,16 @@ void ARTSGameMode::StartPlay()
 		if (PC && PC->CanControlActor(*It))
 		{
 			HomeBase = *It;
+			auto* Player = PC->GetPlayerState<ARTSPlayerState>();
+			for (int32 Index = 0; Index < InitialCivilians; ++Index)
+			{
+				if (!It->AddCivilian(Player))
+				{
+					UE_LOG(LogTemp, Warning, TEXT("RTS Civilians: spawned %d/%d, check housing, worker and exit"),
+					       Index, InitialCivilians);
+					break;
+				}
+			}
 			It->OnDestroyed.AddUniqueDynamic(this, &ARTSGameMode::OnBaseDestroyed);
 			break;
 		}
@@ -286,7 +296,7 @@ void ARTSGameMode::AssignInitialOwnership(ARTSPlayerState* PlayerState)
 		ARTSUnit* Unit = Cast<ARTSUnit>(Actor);
 
 		// 开局单位也需要遵守人口上限
-		if (Unit && !PlayerState->HasPopulationSpace(1))
+		if (Unit && (!Unit->GetDefinition() || !PlayerState->HasPopulationSpace(Unit->GetDefinition()->PopulationCost)))
 		{
 			UE_LOG(LogTemp, Warning, TEXT("RTS Initial Population: No space for %s"), *Actor->GetName());
 

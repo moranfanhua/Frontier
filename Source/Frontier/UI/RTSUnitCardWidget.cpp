@@ -20,7 +20,7 @@ void URTSUnitCardWidget::SetDefinition(const URTSUnitDefinition& Def)
 	NameText->SetText(Def.DisplayName);
 
 	// 设置训练费用、人口消耗和训练时间
-	StatsText->SetText(FText::Format(NSLOCTEXT("RTS", "CardStats", "资源 {0}\n人口 {1}\n训练 {2} 秒"),
+	StatsText->SetText(FText::Format(NSLOCTEXT("RTS", "CardStats", "资源 {0}\n平民 {1}\n训练 {2} 秒"),
 	                                 FText::AsNumber(Def.TrainingCost), FText::AsNumber(Def.PopulationCost),
 	                                 FText::AsNumber(Def.TrainingTime)));
 }

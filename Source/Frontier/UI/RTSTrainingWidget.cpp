@@ -101,7 +101,7 @@ void URTSTrainingWidget::ShowDetails(const URTSUnitDefinition* Def)
 		                                                       : Def->RoleDescription);
 
 		// 更新生产信息
-		DetailStatsText->SetText(FText::Format(NSLOCTEXT("RTS", "UnitDetails", "资源 {0}   人口 {1}   训练 {2} 秒"),
+		DetailStatsText->SetText(FText::Format(NSLOCTEXT("RTS", "UnitDetails", "资源 {0}   平民 {1}   训练 {2} 秒"),
 		                                       FText::AsNumber(Def->TrainingCost), FText::AsNumber(Def->PopulationCost),
 		                                       FText::AsNumber(Def->TrainingTime)));
 	}
