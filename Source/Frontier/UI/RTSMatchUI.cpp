@@ -1,6 +1,6 @@
 #include "RTSMatchUI.h"
 #include "Match/RTSPopulationGrowthComponent.h"
-#include "Buildings/RTSPlanter.h"
+#include "Buildings/RTSResearchLab.h"
 #include "Buildings/RTSIncomeComponent.h"
 #include "Combat/RTSHealthComponent.h"
 #include "Player/RTSSelectionComponent.h"
@@ -87,21 +87,30 @@ TSharedRef<SWidget> MakeFood(ARTSPlayerState* Player, URTSSelectionComponent* Se
 			return Account.IsValid() && Account->GetReservedResources() > 0
 			           ? FText::FromString(FString::Printf(TEXT("建筑预留 %d  ·  可用 %d"),
 			                                               Account->GetReservedResources(), Account->GetSpendable()))
-			           : LOCTEXT("FarmHint", "选择工人 · B 建造");
+			           : LOCTEXT("FarmHint", "B 建造  ·  平民右键研究所入驻");
 		auto* Site = Plant;
 		if (!Site->IsBuilt())
 			return FText::FromString(FString::Printf(
 			    TEXT("%s %.0f%% · %s · Del 拆除"), *Site->Label(), Site->Fraction() * 100,
 			    Site->IsReserved() ? (Site->IsPaid() ? TEXT("施工中") : TEXT("准备中")) : TEXT("等待工人")));
+		FString Prompt;
+		if (Account.IsValid() && !Site->IsUpgraded() && Account->GetResearch()->Has(Site->UpgradeTech))
+			Prompt = TEXT("  U升级 30");
+		if (auto* Lab = Cast<ARTSResearchLab>(Site))
+			return FText::FromString(FString::Printf(TEXT("研究所 %d/%d · 途中%d · J撤出%s · Del拆除"), Lab->Staff(),
+			                                         Lab->IsUpgraded() ? 4 : 3, Lab->Incoming(), *Prompt));
+		if (Site->IsA<ARTSGranary>() || Site->IsA<ARTSTower>())
+			return FText::FromString(Site->Label() + Prompt + TEXT(" · Del拆除"));
 		if (Site->GetHousing())
-			return FText::FromString(FString::Printf(TEXT("住宅  %d HP   +%d 人口容量 · Del 拆除"),
+			return FText::FromString(FString::Printf(TEXT("住宅 %d HP  +%d 容量%s · Del 拆除"),
 			                                         Site->FindComponentByClass<URTSHealthComponent>()->GetHealth(),
-			                                         Site->GetHousing()));
+			                                         Site->GetHousing(), *Prompt));
 		auto* Prod = Plant->GetProduction();
-		return FText::FromString(FString::Printf(
-		    TEXT("种植机 %dHP +%d/%.0f秒 %.0f%% P%s Del拆除"),
-		    Plant->FindComponentByClass<URTSHealthComponent>()->GetHealth(), Site->GetIncomeAmount(),
-		    Site->GetIncomeInterval(), 100 * Prod->GetProgress(), Prod->IsPaused() ? TEXT("恢复") : TEXT("暂停")));
+		return FText::FromString(FString::Printf(TEXT("%s %dHP +%d/%.0f秒 %.0f%% P%s%s Del拆除"), *Site->Label(),
+		                                         Plant->FindComponentByClass<URTSHealthComponent>()->GetHealth(),
+		                                         Site->GetIncomeAmount(), Site->GetIncomeInterval(),
+		                                         100 * Prod->GetProgress(),
+		                                         Prod->IsPaused() ? TEXT("恢复") : TEXT("暂停"), *Prompt));
 	};
 	// clang-format off
 	return SNew(SBox).Visibility(EVisibility::HitTestInvisible)

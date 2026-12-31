@@ -1,4 +1,5 @@
 #include "RTSConstructionSite.h"
+#include "Match/RTSPopulationGrowthComponent.h"
 #include "Components/BoxComponent.h"
 #include "RTSBuilderComponent.h"
 #include "RTSIncomeComponent.h"
@@ -111,6 +112,10 @@ bool ARTSConstructionSite::Plan(ARTSPlayerState* Account)
 {
 	if (!HasAuthority() || GetNetMode() == NM_Client || Ownership->HasValidPlayer() || !IsValid(Account))
 		return false;
+	if (!Account->GetResearch()->Has(Unlock))
+		return false;
+	if (Account->GetResearch()->Has(ERTSTech::Construction))
+		BuildSeconds *= .75f;
 	Ownership->AssignToPlayer(Account);
 	if (!Account->ReserveConstruction(this))
 		return false;
@@ -262,9 +267,43 @@ void ARTSConstructionSite::Work()
 	bComplete = true;
 	Paint();
 	Builder->CancelBuildOrder();
+	Completed(P);
+	P->OnBuildFeedback.Broadcast(FText::FromString(NameText + TEXT("已完工")));
+}
+void ARTSConstructionSite::Completed(ARTSPlayerState* P)
+{
 	if (Housing > 0)
 		P->RegisterHousing(this);
 	else
 		Income->StartIncome(IncomeAmount, IncomeInterval, ERTSIncomeType::Food);
-	P->OnBuildFeedback.Broadcast(FText::FromString(NameText + TEXT("已完工")));
+}
+
+bool ARTSConstructionSite::Upgrade(ARTSPlayerState* P)
+{
+	if (!HasAuthority() || !IsValid(P) || !BelongsTo(P) || !IsBuilt() || bUpgraded || UpgradeTech == ERTSTech::None ||
+	    !P->GetResearch()->Has(UpgradeTech) || !P->TrySpendResources(UpgradeCost))
+		return false;
+	bUpgraded = true;
+	if (UpgradeTech == ERTSTech::Housing)
+	{
+		Housing += 4;
+		P->ExpandHouse(this);
+	}
+	if (UpgradeTech == ERTSTech::Ecology)
+		P->GetGrowth()->ChangeStorage(150);
+	if (IsPlanterSite())
+	{
+		bool Paused = Income->IsPaused();
+		IncomeAmount += 2;
+		Income->StartIncome(IncomeAmount, IncomeInterval, ERTSIncomeType::Food);
+		if (Paused)
+			Income->TogglePaused();
+	}
+	NameText += TEXT(" II");
+	if (Parts.Num())
+	{
+		Palette.Last() = FLinearColor(1, .55f, .06f);
+		Paint();
+	}
+	return true;
 }

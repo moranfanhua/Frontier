@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "ResourceNode.h"
+#include "Match/RTSResearchComponent.h"
 #include "Player/RTSSelectable.h"
 #include "TimerManager.h"
 #include "RTSConstructionSite.generated.h"
@@ -16,6 +17,14 @@ class FRONTIER_API ARTSConstructionSite : public AResourceNode, public IRTSSelec
 	GENERATED_BODY()
 public:
 	ARTSConstructionSite();
+	ERTSTech Unlock = ERTSTech::None;
+	ERTSTech UpgradeTech = ERTSTech::None;
+	bool IsUpgraded() const
+	{
+		return bUpgraded;
+	}
+	static constexpr int32 UpgradeCost = 30;
+	bool Upgrade(ARTSPlayerState* Account);
 	bool Plan(ARTSPlayerState* Account);
 	bool BelongsTo(const ARTSPlayerState* Account) const;
 	bool IsBuilt() const override
@@ -54,6 +63,7 @@ public:
 	}
 
 protected:
+	virtual void Completed(ARTSPlayerState* Account);
 	void BeginPlay() override;
 	void EndPlay(const EEndPlayReason::Type Reason) override;
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build")
@@ -84,6 +94,7 @@ private:
 	double NextClear = 0;
 	bool bPaid = false;
 	bool bComplete = false;
+	bool bUpgraded = false;
 	void Work();
 	void Paint();
 	void Killed();

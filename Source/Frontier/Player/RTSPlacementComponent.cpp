@@ -1,4 +1,5 @@
 #include "RTSPlacementComponent.h"
+#include "Buildings/RTSResearchLab.h"
 #include "RTSPlayerController.h"
 #include "RTSSelectionComponent.h"
 #include "Buildings/RTSPlanter.h"
@@ -12,6 +13,7 @@
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
@@ -20,7 +22,8 @@
 URTSPlacementComponent::URTSPlacementComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
-	Catalog = {ARTSPlanter::StaticClass(), ARTSHouse::StaticClass()};
+	Catalog = {ARTSPlanter::StaticClass(),    ARTSHouse::StaticClass(),   ARTSResearchLab::StaticClass(),
+	           ARTSGreenhouse::StaticClass(), ARTSGranary::StaticClass(), ARTSTower::StaticClass()};
 }
 
 ARTSUnit* URTSPlacementComponent::BuilderFor(FVector Point) const
@@ -47,6 +50,9 @@ FString URTSPlacementComponent::Check(const ARTSConstructionSite* Type, ARTSUnit
 	if (!Worker || !Type || Center.ContainsNaN())
 		return TEXT("请选择可用工人");
 	auto* PC = GetOwner<ARTSPlayerController>();
+	auto* Account = PC->GetPlayerState<ARTSPlayerState>();
+	if (!Account || !Account->GetResearch()->Has(Type->Unlock))
+		return TEXT("需要前置科技");
 	auto* World = GetWorld();
 	const FVector Half = Type->HalfSize();
 	FCollisionQueryParams Query;
@@ -154,6 +160,12 @@ void URTSPlacementComponent::Choose(int32 Index)
 {
 	if (!bActive || !Catalog.IsValidIndex(Index) || !Catalog[Index])
 		return;
+	auto* P = GetOwner<ARTSPlayerController>()->GetPlayerState<ARTSPlayerState>();
+	if (!P || !P->GetResearch()->Has(Catalog[Index].GetDefaultObject()->Unlock))
+	{
+		Status = FText::FromString(TEXT("需要前置科技"));
+		return;
+	}
 	if (Preview.IsValid())
 		Preview->Destroy();
 	Choice = Index;
@@ -253,15 +265,21 @@ void URTSPlacementComponent::ShowPanel()
 	auto* Viewport = GetWorld()->GetGameViewport();
 	if (!Viewport)
 		return;
-	auto Row = SNew(SHorizontalBox);
+	auto Row = SNew(SUniformGridPanel).SlotPadding(FMargin(4));
+	int32 Slot = 0;
 	TWeakObjectPtr<URTSPlacementComponent> Weak(this);
 	for (int32 i = 0; i < Catalog.Num(); ++i)
 	{
 		if (!Catalog[i])
 			continue;
 		const auto* CDO = Catalog[i].GetDefaultObject();
-		const auto Title = FText::FromString(FString::Printf(TEXT("%d  %s   %d资源 · %.0f秒"), i + 1, *CDO->Label(),
-		                                                     CDO->GetBuildCost(), CDO->GetBuildSeconds()));
+		auto* Account = GetOwner<ARTSPlayerController>()->GetPlayerState<ARTSPlayerState>();
+		if (!Account || !Account->GetResearch()->Has(CDO->Unlock))
+			continue;
+		const float Duration =
+		    CDO->GetBuildSeconds() * (Account->GetResearch()->Has(ERTSTech::Construction) ? .75f : 1.f);
+		const auto Title = FText::FromString(
+		    FString::Printf(TEXT("%d  %s    %d资源 · %g秒"), i + 1, *CDO->Label(), CDO->GetBuildCost(), Duration));
 		auto Click = [Weak, i]()
 		{
 			if (Weak.IsValid())
@@ -269,16 +287,17 @@ void URTSPlacementComponent::ShowPanel()
 			return FReply::Handled();
 		};
 		// clang-format off
-		Row->AddSlot().AutoWidth().Padding(5)
+		Row->AddSlot(Slot%3,Slot/3)
 		[
-			SNew(SButton).IsFocusable(false).ContentPadding(FMargin(16,10)).OnClicked_Lambda(Click)
+			SNew(SButton).IsFocusable(false).HAlign(HAlign_Center).ContentPadding(FMargin(8,10)).OnClicked_Lambda(Click)
 			.ButtonColorAndOpacity(FLinearColor(.065f,.22f,.27f))
 			[
 				SNew(STextBlock).Text(Title).ColorAndOpacity(FLinearColor::White)
-				.Font(FCoreStyle::GetDefaultFontStyle("Bold",16))
+				.Font(FCoreStyle::GetDefaultFontStyle("Bold",14))
 			]
 		];
 		// clang-format on
+		++Slot;
 	}
 	auto Description = [Weak]() { return Weak.IsValid() ? Weak->GetStatus() : FText::GetEmpty(); };
 	// clang-format off

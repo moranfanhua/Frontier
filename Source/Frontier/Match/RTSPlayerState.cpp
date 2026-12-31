@@ -1,4 +1,5 @@
 #include "RTSPlayerState.h"
+#include "RTSResearchComponent.h"
 #include "Buildings/RTSConstructionSite.h"
 #include "RTSPopulationGrowthComponent.h"
 #include "AIController.h"
@@ -12,6 +13,7 @@
 
 ARTSPlayerState::ARTSPlayerState()
 {
+	Research = CreateDefaultSubobject<URTSResearchComponent>(TEXT("Research"));
 	Growth = CreateDefaultSubobject<URTSPopulationGrowthComponent>(TEXT("PopulationGrowth"));
 }
 
@@ -59,6 +61,7 @@ bool ARTSPlayerState::ApplyFamineLoss()
 	if (!IsValid(Victim) || Victim->IsDead())
 		return false;
 	UE_LOG(LogTemp, Display, TEXT("RTS famine loss: %s"), *Victim->GetName());
+	Research->Release(Victim);
 	return Victim->GetHealthComponent()->ApplyDamage(MAX_int32) > 0;
 }
 
@@ -265,7 +268,8 @@ bool ARTSPlayerState::TryReservePopulation(ARTSFoundation* Foundation, const FGu
 	    {
 		    auto* Person = Ref.Get();
 		    auto* OwnerInfo = Person ? Person->template FindComponentByClass<URTSOwnershipComponent>() : nullptr;
-		    return !OwnerInfo || !OwnerInfo->IsOwnedByPlayer(this) || Person->IsDead() || Person->IsHidden();
+		    return !OwnerInfo || !OwnerInfo->IsOwnedByPlayer(this) || Person->IsDead() || Person->IsHidden() ||
+		           Research->Assigned(Person);
 	    });
 	if (Candidates.Num() < Cost)
 		return false;
@@ -537,4 +541,22 @@ bool ARTSPlayerState::IsSameTeam(const ARTSPlayerState* Other) const
 
 	// 比较双方阵营
 	return TeamID == Other->GetTeamID();
+}
+
+int32 ARTSPlayerState::AvailableCivilians() const
+{
+	int32 N = 0;
+	for (auto Person : Civilians)
+		if (Person.IsValid() && !Person->IsDead() && !Person->IsHidden() && !Research->Assigned(Person.Get()))
+			++N;
+	return N;
+}
+void ARTSPlayerState::ExpandHouse(ARTSConstructionSite* Site)
+{
+	if (auto* Prior = Houses.Find(FObjectKey(Site)))
+	{
+		PopulationCap += Site->GetHousing() - *Prior;
+		*Prior = Site->GetHousing();
+		RefreshPopulation();
+	}
 }

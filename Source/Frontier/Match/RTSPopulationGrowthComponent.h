@@ -15,6 +15,11 @@ public:
 	void Start(ARTSFoundation* Home);
 	void Stop();
 	void AddFood(int32 Amount);
+	void ChangeStorage(int32 Delta)
+	{
+		FoodCap += Delta;
+		SetFoodTicks(FoodTicks);
+	}
 	double GetFood() const
 	{
 		return FoodTicks / 60.0;

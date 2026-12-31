@@ -4,6 +4,7 @@
 ARTSPlanter::ARTSPlanter()
 {
 	NameText = TEXT("种植机");
+	UpgradeTech = ERTSTech::Cultivation;
 	Health->SetDefaultHealth(300);
 	BuildCost = 40;
 	BuildSeconds = 15;
@@ -17,6 +18,7 @@ ARTSPlanter::ARTSPlanter()
 ARTSHouse::ARTSHouse()
 {
 	NameText = TEXT("住宅");
+	UpgradeTech = ERTSTech::Housing;
 	Health->SetDefaultHealth(400);
 	BuildCost = 50;
 	BuildSeconds = 15;

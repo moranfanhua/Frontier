@@ -1,4 +1,6 @@
 #include "RTSPlayerController.h"
+#include "UI/RTSResearchUI.h"
+#include "Buildings/RTSResearchLab.h"
 #include "RTSPlacementComponent.h"
 #include "Buildings/RTSPlanter.h"
 #include "Buildings/RTSIncomeComponent.h"
@@ -65,6 +67,8 @@ void ARTSPlayerController::TrackRelic(ARTSRelic* Relic)
 		Viewport->AddViewportWidgetContent(ObjectiveWidget.ToSharedRef(), 2);
 		FoodWidget = RTSMatchUI::MakeFood(GetPlayerState<ARTSPlayerState>(), SelectionComponent);
 		Viewport->AddViewportWidgetContent(FoodWidget.ToSharedRef(), 2);
+		ResearchBar = RTSResearchUI::Bar(this);
+		Viewport->AddViewportWidgetContent(ResearchBar.ToSharedRef(), 9);
 	}
 }
 
@@ -111,6 +115,13 @@ FReply ARTSPlayerController::HandleRestart()
 
 void ARTSPlayerController::RemoveObjective()
 {
+	CloseResearch();
+	if (ResearchBar.IsValid())
+	{
+		if (auto* V = GetWorld()->GetGameViewport())
+			V->RemoveViewportWidgetContent(ResearchBar.ToSharedRef());
+		ResearchBar.Reset();
+	}
 	Objective.Reset();
 	if (FoodWidget.IsValid())
 	{
@@ -213,7 +224,18 @@ void ARTSPlayerController::BeginPlay()
 void ARTSPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	InputComponent->BindKey(EKeys::K, IE_Pressed, this, &ARTSPlayerController::ToggleResearch);
+	InputComponent->BindKey(EKeys::U, IE_Pressed, this, &ARTSPlayerController::UpgradeSelected);
+	InputComponent->BindKey(EKeys::J, IE_Pressed, this, &ARTSPlayerController::WithdrawResearcher);
 	InputComponent->BindKey(EKeys::Delete, IE_Pressed, this, &ARTSPlayerController::DemolishSelected);
+	const FKey Keys[] = {EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six};
+	for (int32 i = 0; i < 4; ++i)
+	{
+		FInputKeyBinding KeyBinding(FInputChord(Keys[i]), IE_Pressed);
+		KeyBinding.KeyDelegate.GetDelegateForManualSet().BindWeakLambda(this,
+		                                                                [this, i]() { Placement->Choose(i + 2); });
+		InputComponent->KeyBindings.Add(MoveTemp(KeyBinding));
+	}
 	InputComponent->BindKey(EKeys::Two, IE_Pressed, this, &ARTSPlayerController::ChooseHouse);
 	InputComponent->BindKey(EKeys::One, IE_Pressed, this, &ARTSPlayerController::ChooseFarm);
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARTSPlayerController::CancelPlacement);
@@ -311,7 +333,7 @@ void ARTSPlayerController::OnRightClick()
 		return;
 	}
 	// 管理窗口打开时禁止战场指令
-	if (IsFoundationWindowOpen())
+	if (ResearchPanel.IsValid() || IsFoundationWindowOpen())
 	{
 		return;
 	}
@@ -396,7 +418,7 @@ void ARTSPlayerController::OnLeftMousePressed()
 		return;
 	}
 	// 管理窗口打开时禁止开始选择
-	if (IsFoundationWindowOpen())
+	if (ResearchPanel.IsValid() || IsFoundationWindowOpen())
 	{
 		return;
 	}
@@ -418,7 +440,7 @@ void ARTSPlayerController::OnLeftMouseReleased()
 		return;
 	}
 	// 管理窗口打开时取消选择
-	if (IsFoundationWindowOpen())
+	if (ResearchPanel.IsValid() || IsFoundationWindowOpen())
 	{
 		CancelSelectionDrag();
 		return;
@@ -556,6 +578,8 @@ void ARTSPlayerController::OnRep_PlayerState()
 
 void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 {
+	if (ResearchPanel.IsValid())
+		return;
 	if (Placement->IsActive())
 		return;
 	// 清理失效或已经失去控制权的选择
@@ -733,7 +757,7 @@ void ARTSPlayerController::OpenFoundationWindow()
 		return;
 	}
 	// 管理窗口已经打开
-	if (IsFoundationWindowOpen())
+	if (ResearchPanel.IsValid() || IsFoundationWindowOpen())
 	{
 		return;
 	}
@@ -845,7 +869,7 @@ void ARTSPlayerController::TogglePlanter()
 	{
 		return;
 	}
-	if (!HasAuthority() || bBattlefieldLocked || IsFoundationWindowOpen())
+	if (ResearchPanel.IsValid() || !HasAuthority() || bBattlefieldLocked || IsFoundationWindowOpen())
 		return;
 	auto* Farm = Cast<ARTSPlanter>(SelectionComponent->GetNonUnit());
 	if (Farm && Farm->IsBuilt() && CanControlActor(Farm))
@@ -859,7 +883,7 @@ void ARTSPlayerController::RetireSelected()
 		Placement->Rotate();
 		return;
 	}
-	if (!HasAuthority() || bBattlefieldLocked || IsFoundationWindowOpen())
+	if (ResearchPanel.IsValid() || !HasAuthority() || bBattlefieldLocked || IsFoundationWindowOpen())
 		return;
 	auto* Account = GetPlayerState<ARTSPlayerState>();
 	const auto Selected = SelectionComponent->GetUnits();
@@ -887,10 +911,13 @@ void ARTSPlayerController::RetireSelected()
 
 void ARTSPlayerController::OpenBuildMenu()
 {
+	if (ResearchPanel.IsValid())
+		return;
 	Placement->Open();
 }
 void ARTSPlayerController::CancelPlacement()
 {
+	CloseResearch();
 	Placement->Cancel();
 }
 void ARTSPlayerController::ChooseFarm()
@@ -903,5 +930,55 @@ void ARTSPlayerController::ChooseHouse()
 }
 void ARTSPlayerController::DemolishSelected()
 {
+	if (ResearchPanel.IsValid())
+		return;
 	Placement->Demolish();
+}
+
+void ARTSPlayerController::CloseResearch()
+{
+	if (!ResearchPanel.IsValid())
+		return;
+	if (auto* V = GetWorld()->GetGameViewport())
+		V->RemoveViewportWidgetContent(ResearchPanel.ToSharedRef());
+	ResearchPanel.Reset();
+}
+void ARTSPlayerController::ToggleResearch()
+{
+	if (ResearchPanel.IsValid())
+	{
+		CloseResearch();
+		return;
+	}
+	if (!IsLocalController() || !HasAuthority() || bBattlefieldLocked || IsFoundationWindowOpen() ||
+	    !GetPlayerState<ARTSPlayerState>())
+		return;
+	if (auto* V = GetWorld()->GetGameViewport())
+	{
+		Placement->Cancel();
+		SelectionComponent->CancelDrag();
+		ResearchPanel = RTSResearchUI::Panel(this);
+		V->AddViewportWidgetContent(ResearchPanel.ToSharedRef(), 25);
+	}
+}
+void ARTSPlayerController::UpgradeSelected()
+{
+	if (ResearchPanel.IsValid() || Placement->IsActive() || bBattlefieldLocked || IsFoundationWindowOpen())
+		return;
+	auto* Site = Cast<ARTSConstructionSite>(SelectionComponent->GetNonUnit());
+	auto* P = GetPlayerState<ARTSPlayerState>();
+	if (P && Site && CanControlActor(Site))
+	{
+		bool Ok = Site->Upgrade(P);
+		P->OnBuildFeedback.Broadcast(
+		    FText::FromString(Ok ? TEXT("建筑升级完成") : TEXT("请检查科技、建筑等级及可用资源")));
+	}
+}
+void ARTSPlayerController::WithdrawResearcher()
+{
+	if (ResearchPanel.IsValid() || Placement->IsActive() || bBattlefieldLocked || IsFoundationWindowOpen())
+		return;
+	auto* Lab = Cast<ARTSResearchLab>(SelectionComponent->GetNonUnit());
+	if (Lab && CanControlActor(Lab))
+		Lab->Withdraw();
 }

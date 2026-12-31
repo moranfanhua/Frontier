@@ -37,6 +37,8 @@ bool URTSIncomeComponent::StartIncome(int32 Amount, float Interval, ERTSIncomeTy
 	}
 
 	// 创建定时器委托
+	OutputRate = 60.f * Amount / Interval;
+	OutputType = Type;
 	const FTimerDelegate Callback =
 	    FTimerDelegate::CreateUObject(this, &URTSIncomeComponent::GenerateIncome, Amount, Type);
 

@@ -16,6 +16,9 @@ void URTSResourceWidget::NativeConstruct()
 		PopulationText->SetFont(Font);
 	}
 
+	// 原反馈与中央食物栏重叠，移到科研收支下方。
+	if (TrainingFeedbackText)
+		TrainingFeedbackText->SetRenderTranslation(FVector2D(0, 115));
 	// 初始状态隐藏训练反馈
 	HideTrainingFeedback();
 
@@ -106,11 +109,13 @@ void URTSResourceWidget::HandlePopulationChanged(int32 Current, int32 Reserved, 
 	}
 
 	// 更新人口文本
-	const int32 Free = ObservedPlayerState.IsValid() ? ObservedPlayerState->GetCivilianPopulation() : 0;
-	PopulationText->SetText(
-	    FText::Format(NSLOCTEXT("RTS", "Population10", "平民{0}  人口{1}/{2}{4}  训练{3}"), FText::AsNumber(Free),
-	                  FText::AsNumber(Current + Reserved + Free), FText::AsNumber(Cap), FText::AsNumber(Reserved),
-	                  Current + Reserved + Free >= Cap ? NSLOCTEXT("RTS", "NoHousing", "满") : FText::GetEmpty()));
+	const int32 Free = ObservedPlayerState.IsValid() ? ObservedPlayerState->AvailableCivilians() : 0;
+	const int32 Total =
+	    ObservedPlayerState.IsValid() ? ObservedPlayerState->GetTotalPopulation() : Current + Reserved + Free;
+	PopulationText->SetText(FText::Format(NSLOCTEXT("RTS", "Population10", "平民{0}  人口{1}/{2}{4}  训练{3}"),
+	                                      FText::AsNumber(Free), FText::AsNumber(Total), FText::AsNumber(Cap),
+	                                      FText::AsNumber(Reserved),
+	                                      Total >= Cap ? NSLOCTEXT("RTS", "NoHousing", "满") : FText::GetEmpty()));
 }
 
 void URTSResourceWidget::ShowTrainingFeedback(const FText& Message)

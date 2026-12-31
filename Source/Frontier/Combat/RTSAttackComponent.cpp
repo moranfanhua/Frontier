@@ -1,4 +1,5 @@
 #include "RTSAttackComponent.h"
+#include "Match/RTSResearchComponent.h"
 #include "RTSHealthComponent.h"
 #include "RTSGuardComponent.h"
 #include "Match/RTSOwnershipComponent.h"
@@ -194,7 +195,11 @@ void URTSAttackComponent::Strike()
 	if (CanTarget(Enemy) && InReach(Enemy) && GetOwner<ARTSUnit>()->GetUnitState() == ERTSUnitState::Attacking)
 	{
 		auto* Unit = GetOwner<ARTSUnit>();
-		Enemy->FindComponentByClass<URTSHealthComponent>()->ApplyDamage(Unit->GetDefinition()->AttackDamage, Unit);
+		auto* Research = URTSResearchComponent::For(Unit);
+		const int32 Damage = Unit->GetDefinition()->AttackDamage;
+		const bool Boost = Unit->GetUnitType() == ERTSUnitType::Soldier && Research && Research->Has(ERTSTech::Weapons);
+		Enemy->FindComponentByClass<URTSHealthComponent>()->ApplyDamage(
+		    Boost ? FMath::RoundToInt(Damage * 1.25f) : Damage, Unit);
 		if (IsValid(this) && Target.Get() == Enemy && !CanTarget(Enemy))
 			StopAttack();
 	}

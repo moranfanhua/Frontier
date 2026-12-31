@@ -61,10 +61,21 @@ protected:
 
 private:
 	friend struct FRTSMatchCheck;
+	friend struct FRTSResearchCheck;
 	bool bBattlefieldLocked = false;
 	TWeakObjectPtr<ARTSRelic> Objective;
 	TSharedPtr<SWidget> ObjectiveWidget;
 	TSharedPtr<SWidget> FoodWidget;
+	TSharedPtr<SWidget> ResearchPanel;
+	TSharedPtr<SWidget> ResearchBar;
+	void UpgradeSelected();
+	void WithdrawResearcher();
+	void CloseResearch();
+
+public:
+	void ToggleResearch();
+
+private:
 	void TogglePlanter();
 	TSharedPtr<SWidget> ResultWidget;
 	TSharedPtr<class SButton> RestartButton;

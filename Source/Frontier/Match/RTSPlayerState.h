@@ -5,6 +5,7 @@
 #include "UObject/ObjectKey.h"
 #include "RTSPlayerState.generated.h"
 
+class URTSResearchComponent;
 class URTSPopulationGrowthComponent;
 class ARTSConstructionSite;
 class ARTSUnit;
@@ -32,6 +33,16 @@ class FRONTIER_API ARTSPlayerState : public APlayerState
 
 public:
 	ARTSPlayerState();
+	URTSResearchComponent* GetResearch() const
+	{
+		return Research;
+	}
+	int32 AvailableCivilians() const;
+	void RefreshStaff()
+	{
+		RefreshPopulation();
+	}
+	void ExpandHouse(ARTSConstructionSite* Site);
 	URTSPopulationGrowthComponent* GetGrowth() const
 	{
 		return Growth;
@@ -129,6 +140,8 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<URTSResearchComponent> Research;
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Economy")
 	TObjectPtr<URTSPopulationGrowthComponent> Growth;
 	// ==================== 资源数据 ====================

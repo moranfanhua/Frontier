@@ -1,4 +1,5 @@
 #include "RTSFoundation.h"
+#include "Match/RTSResearchComponent.h"
 #include "Match/RTSOwnershipComponent.h"
 #include "Combat/RTSHealthComponent.h"
 #include "Match/RTSPlayerState.h"
@@ -242,7 +243,7 @@ ERTSTrainResult ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, 
 	}
 
 	// 检查剩余人口是否满足训练需求
-	if (RequestingPlayer->GetCivilianPopulation() < Definition->PopulationCost)
+	if (RequestingPlayer->AvailableCivilians() < Definition->PopulationCost)
 	{
 		return ERTSTrainResult::NotEnoughCivilians;
 	}
@@ -258,7 +259,7 @@ ERTSTrainResult ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, 
 
 	// 保存下单时的数据快照
 	Order.UnitClass = Definition->UnitClass;
-	Order.Duration = Definition->TrainingTime;
+	Order.Duration = Definition->TrainingTime * (RequestingPlayer->GetResearch()->Has(ERTSTech::Drill) ? .75f : 1.f);
 	Order.PaidCost = Definition->TrainingCost;
 	Order.ReservedPopulation = Definition->PopulationCost;
 
