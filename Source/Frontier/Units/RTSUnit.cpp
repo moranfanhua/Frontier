@@ -163,8 +163,9 @@ void ARTSUnit::SetRTSSelected(bool bSelected)
 
 void ARTSUnit::MoveToLocationCommand(const FVector& TargetLocation)
 {
-	// 施工期间禁止接受移动指令
-	if (IsHidden() || IsConstructing() || IsDead())
+	// 自由建筑保存进度，移动可交还工位；固定矿场沿用旧规则。
+	const auto* Builder = FindComponentByClass<URTSBuilderComponent>();
+	if (IsHidden() || (IsConstructing() && (!Builder || !Builder->CanLeaveSite())) || IsDead())
 	{
 		return;
 	}

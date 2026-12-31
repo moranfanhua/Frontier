@@ -1,6 +1,7 @@
 // 在独立 RTSTestMap 进程运行，禁止在编辑器或普通对局中执行。
 #if WITH_DEV_AUTOMATION_TESTS
 #include "EngineUtils.h"
+#include "Player/RTSPlacementComponent.h"
 #include "InputKeyEventArgs.h"
 #include "UnrealClient.h"
 #include "HAL/IConsoleManager.h"
@@ -141,23 +142,16 @@ struct FRTSGrowthCheck
 		for (TActorIterator<ARTSUnit> It(World); It; ++It)
 			if (PC->CanControlActor(*It) && It->GetUnitType() == ERTSUnitType::Worker)
 				Worker = *It;
-		ARTSPlanterSite* Site = nullptr;
-		int32 Sites = 0;
-		for (TActorIterator<ARTSPlanterSite> It(World); It; ++It)
-		{
-			++Sites;
-			if (It->GetActorLocation().Y < 0)
-				Site = *It;
-		}
-		CHECK_GROW(Sites == 2 && Worker && Site && !Site->IsBuilt() && Site->GetBuildCost() == 40 &&
-		           Site->GetBuildSeconds() == 15);
+		auto* Placement = PC->FindComponentByClass<URTSPlacementComponent>();
+		CHECK_GROW(Worker && Placement);
 		Sel->SelectActor(Worker, false);
-		CHECK_GROW(Cmd->HandleContextCommand(Site, Site->GetActorLocation(), *Sel) == ERTSContextResult::BuildAssigned);
+		auto* Site = Placement->PlaceAt(0, FVector(100, -650, 0), 0);
+		CHECK_GROW(Site && !Site->IsBuilt() && Site->GetBuildCost() == 40 && Site->GetBuildSeconds() == 15);
 		CHECK_GROW(Site->IsReserved());
 		Later(19.f,
 		      [=]()
 		      {
-			      auto* Plant = Cast<ARTSPlanter>(Site->GetFacility());
+			      auto* Plant = Cast<ARTSPlanter>(Site);
 			      CHECK_GROW(Plant && PC->CanControlActor(Plant) && Plant->GetProduction()->IsIncomeActive());
 			      CHECK_GROW(P->GetResources() == 83 &&
 			                 Plant->FindComponentByClass<URTSHealthComponent>()->GetHealth() == 300);
@@ -182,7 +176,7 @@ struct FRTSGrowthCheck
 					                  Plant->GetProduction()->TogglePaused();
 					                  CHECK_GROW(Plant->GetProduction()->IsIncomeActive());
 					                  Plant->FindComponentByClass<URTSHealthComponent>()->ApplyDamage(500);
-					                  CHECK_GROW(!Site->IsBuilt() && !Sel->GetNonUnit());
+					                  CHECK_GROW(!IsValid(Site) && !Sel->GetNonUnit());
 					                  CheckEconomy(P, Base);
 				                  });
 			            });

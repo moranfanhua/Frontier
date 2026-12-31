@@ -6,6 +6,7 @@
 #include "RTSPlayerState.generated.h"
 
 class URTSPopulationGrowthComponent;
+class ARTSConstructionSite;
 class ARTSUnit;
 class ARTSFoundation;
 
@@ -51,6 +52,15 @@ public:
 
 	// 获取当前资源
 	int32 GetResources() const;
+	int32 GetReservedResources() const;
+	int32 GetSpendable() const
+	{
+		return Resources - GetReservedResources();
+	}
+	bool ReserveConstruction(ARTSConstructionSite* Site);
+	bool CommitConstruction(ARTSConstructionSite* Site);
+	void RemoveConstruction(ARTSConstructionSite* Site);
+	void RegisterHousing(ARTSConstructionSite* Site);
 
 	// 检查资源是否足够
 	bool CanAfford(int32 Cost) const;
@@ -125,6 +135,8 @@ private:
 
 	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Economy")
 	int32 Resources = 120;
+	TMap<FObjectKey, int32> ConstructionFunds;
+	TMap<FObjectKey, int32> Houses;
 
 	// ==================== 人口数据 ====================
 

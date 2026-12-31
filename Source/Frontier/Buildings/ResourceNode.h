@@ -63,7 +63,7 @@ public:
 	void ReleaseReservation(const URTSBuilderComponent* Builder);
 
 	// 判断当前矿点是否存在有效的采集设施
-	bool IsBuilt() const
+	virtual bool IsBuilt() const
 	{
 		return ActiveExtractor.IsValid();
 	}

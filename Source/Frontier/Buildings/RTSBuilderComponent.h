@@ -20,6 +20,8 @@ class FRONTIER_API URTSBuilderComponent : public UActorComponent
 
 public:
 	URTSBuilderComponent();
+	void CancelBuildOrder();
+	bool CanLeaveSite() const;
 
 	// 尝试接收采集设施建造指令
 	bool TryBuildExtractorCommand(ARTSPlayerState* RequestingPlayer, AResourceNode* Node);
@@ -91,9 +93,6 @@ private:
 	// 当前建造目标离开游戏世界时触发
 	UFUNCTION()
 	void OnBuildNodeEnded(AActor* Actor, EEndPlayReason::Type Reason);
-
-	// 主动取消当前建造任务
-	void CancelBuildOrder();
 
 	// 处理建造寻路结束
 	bool FinishBuildApproach(bool bMoveSucceeded);

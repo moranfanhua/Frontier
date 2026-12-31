@@ -1,0 +1,91 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "ResourceNode.h"
+#include "Player/RTSSelectable.h"
+#include "TimerManager.h"
+#include "RTSConstructionSite.generated.h"
+
+class ARTSUnit;
+class URTSIncomeComponent;
+class URTSHealthComponent;
+class URTSOwnershipComponent;
+
+UCLASS(Abstract)
+class FRONTIER_API ARTSConstructionSite : public AResourceNode, public IRTSSelectable
+{
+	GENERATED_BODY()
+public:
+	ARTSConstructionSite();
+	bool Plan(ARTSPlayerState* Account);
+	bool BelongsTo(const ARTSPlayerState* Account) const;
+	bool IsBuilt() const override
+	{
+		return bComplete;
+	}
+	bool IsPaid() const
+	{
+		return bPaid;
+	}
+	int32 GetHousing() const
+	{
+		return Housing;
+	}
+	float Fraction() const
+	{
+		return FMath::Clamp(Elapsed / BuildSeconds, 0.f, 1.f);
+	}
+	FVector HalfSize() const
+	{
+		return FVector(Size.X * .5, Size.Y * .5, 85);
+	}
+	const FString& Label() const
+	{
+		return NameText;
+	}
+	virtual void SetRTSSelected(bool Selected) override;
+	void SetPreview(bool Allowed, bool Affordable);
+	void BeginWork(URTSBuilderComponent* Builder);
+	void DetachWorker(const URTSBuilderComponent* Builder);
+	bool InReach(FVector Feet) const;
+	static bool FindStand(ARTSUnit* Unit, FVector Center, FRotator Rotation, FVector Half, FVector& Out);
+	URTSIncomeComponent* GetProduction() const
+	{
+		return Income;
+	}
+
+protected:
+	void BeginPlay() override;
+	void EndPlay(const EEndPlayReason::Type Reason) override;
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build")
+	FVector2D Size = FVector2D(160, 160);
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build", meta = (ClampMin = "0"))
+	int32 Housing = 0;
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build")
+	FString NameText;
+	void Part(FName Id, FVector Position, FVector Dimensions, FLinearColor Color);
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<URTSHealthComponent> Health;
+
+private:
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<URTSOwnershipComponent> Ownership;
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<URTSIncomeComponent> Income;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Marker;
+	UPROPERTY()
+	TObjectPtr<class UBoxComponent> Blocker;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Parts;
+	TArray<FLinearColor> Palette;
+	TWeakObjectPtr<URTSBuilderComponent> Worker;
+	FTimerHandle WorkTimer;
+	float Elapsed = 0;
+	double NextClear = 0;
+	bool bPaid = false;
+	bool bComplete = false;
+	void Work();
+	void Paint();
+	void Killed();
+	bool ClearFootprint();
+};

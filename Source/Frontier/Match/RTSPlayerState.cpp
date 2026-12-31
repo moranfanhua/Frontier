@@ -1,4 +1,5 @@
 #include "RTSPlayerState.h"
+#include "Buildings/RTSConstructionSite.h"
 #include "RTSPopulationGrowthComponent.h"
 #include "AIController.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -89,7 +90,56 @@ int32 ARTSPlayerState::GetResources() const
 
 bool ARTSPlayerState::CanAfford(int32 Cost) const
 {
-	return Cost > 0 && Resources >= Cost;
+	return Cost > 0 && GetSpendable() >= Cost;
+}
+
+int32 ARTSPlayerState::GetReservedResources() const
+{
+	int32 Total = 0;
+	for (const auto& Pair : ConstructionFunds)
+		Total += Pair.Value;
+	return Total;
+}
+bool ARTSPlayerState::ReserveConstruction(ARTSConstructionSite* Site)
+{
+	if (!HasAuthority() || !IsValid(Site) || !Site->BelongsTo(this) || !CanAfford(Site->GetBuildCost()) ||
+	    ConstructionFunds.Contains(FObjectKey(Site)))
+		return false;
+	ConstructionFunds.Add(FObjectKey(Site), Site->GetBuildCost());
+	OnResourcesChanged.Broadcast(Resources);
+	return true;
+}
+bool ARTSPlayerState::CommitConstruction(ARTSConstructionSite* Site)
+{
+	int32 Cost = 0;
+	if (!HasAuthority() || !IsValid(Site) || !Site->BelongsTo(this) ||
+	    !ConstructionFunds.RemoveAndCopyValue(FObjectKey(Site), Cost))
+		return false;
+	Resources -= Cost;
+	OnResourcesChanged.Broadcast(Resources);
+	return true;
+}
+void ARTSPlayerState::RegisterHousing(ARTSConstructionSite* Site)
+{
+	if (!HasAuthority() || !IsValid(Site) || !Site->BelongsTo(this) || !Site->IsBuilt() || Site->GetHousing() <= 0 ||
+	    Houses.Contains(FObjectKey(Site)))
+		return;
+	Houses.Add(FObjectKey(Site), Site->GetHousing());
+	PopulationCap += Site->GetHousing();
+	RefreshPopulation();
+}
+void ARTSPlayerState::RemoveConstruction(ARTSConstructionSite* Site)
+{
+	if (!HasAuthority() || !Site)
+		return;
+	if (ConstructionFunds.Remove(FObjectKey(Site)))
+		OnResourcesChanged.Broadcast(Resources);
+	int32 Loss = 0;
+	if (Houses.RemoveAndCopyValue(FObjectKey(Site), Loss))
+	{
+		PopulationCap -= Loss;
+		RefreshPopulation();
+	}
 }
 
 void ARTSPlayerState::AddResources(int32 Amount)

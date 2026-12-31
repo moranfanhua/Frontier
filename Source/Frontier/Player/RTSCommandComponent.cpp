@@ -87,7 +87,8 @@ bool URTSCommandComponent::IssueMoveCommand(const TArray<TWeakObjectPtr<ARTSUnit
 	for (const auto& Entry : Units)
 	{
 		// 排除无权控制和正在施工的单位
-		if (PC->CanControlActor(Entry.Get()) && !Entry->IsConstructing())
+		auto* Builder = Entry.IsValid() ? Entry->FindComponentByClass<URTSBuilderComponent>() : nullptr;
+		if (PC->CanControlActor(Entry.Get()) && (!Entry->IsConstructing() || (Builder && Builder->CanLeaveSite())))
 		{
 			Recipients.Add(Entry);
 		}

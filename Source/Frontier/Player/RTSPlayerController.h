@@ -45,6 +45,13 @@ protected:
 
 	virtual void SetupInputComponent() override;
 	void RetireSelected();
+	void OpenBuildMenu();
+	void CancelPlacement();
+	void ChooseFarm();
+	void ChooseHouse();
+	void DemolishSelected();
+	UPROPERTY(VisibleAnywhere, Category = "RTS|Build")
+	TObjectPtr<class URTSPlacementComponent> Placement;
 
 	// 玩家状态通过网络更新后重新绑定 UI
 	virtual void OnRep_PlayerState() override;

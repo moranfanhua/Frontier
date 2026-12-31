@@ -4,6 +4,7 @@
 #include "Match/RTSOwnershipComponent.h"
 #include "Match/RTSPlayerState.h"
 #include "ResourceNode.h"
+#include "RTSConstructionSite.h"
 
 #include "AIController.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -45,6 +46,11 @@ void URTSBuilderComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+bool URTSBuilderComponent::CanLeaveSite() const
+{
+	return Cast<ARTSConstructionSite>(PendingBuildNode.Get()) != nullptr;
+}
+
 bool URTSBuilderComponent::IsInBuildRange(const FVector& Feet, const AResourceNode* Node) const
 {
 	// 检查矿点是否有效
@@ -53,6 +59,8 @@ bool URTSBuilderComponent::IsInBuildRange(const FVector& Feet, const AResourceNo
 		return false;
 	}
 
+	if (auto* Site = Cast<ARTSConstructionSite>(Node))
+		return Site->InReach(Feet);
 	// 获取矿点中心位置
 	const FVector Center = Node->GetActorLocation();
 
@@ -118,6 +126,8 @@ void URTSBuilderComponent::ClearBuildOrder()
 		Node->OnEndPlay.RemoveDynamic(this, &URTSBuilderComponent::OnBuildNodeEnded);
 
 		// 释放当前矿点预占
+		if (auto* Site = Cast<ARTSConstructionSite>(Node))
+			Site->DetachWorker(this);
 		Node->ReleaseReservation(this);
 	}
 
@@ -143,7 +153,7 @@ void URTSBuilderComponent::ClearBuildOrder()
 void URTSBuilderComponent::OnBuildNodeEnded(AActor* Actor, EEndPlayReason::Type Reason)
 {
 	// 检查退出游戏世界的矿点是否为当前目标
-	if (Actor == PendingBuildNode.Get())
+	if (Actor == PendingBuildNode.Get(true))
 	{
 		CancelBuildOrder();
 	}
@@ -186,6 +196,12 @@ bool URTSBuilderComponent::TryGetBuildProgress(float& OutFraction, float& OutRem
 		return false;
 	}
 
+	if (auto* Site = Cast<ARTSConstructionSite>(Node))
+	{
+		OutFraction = Site->Fraction();
+		OutRemaining = (1 - OutFraction) * Site->GetBuildSeconds();
+		return GetOwner<ARTSUnit>()->IsConstructing();
+	}
 	// 获取施工定时器的剩余时间
 	const float Left = World->GetTimerManager().GetTimerRemaining(ConstructionTimer);
 
@@ -243,6 +259,18 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 	UE_LOG(LogTemp, Display, TEXT("RTS Build: Arrived %s -> %s Dist=%.1f"), *Unit->GetName(), *Node->GetName(),
 	       FVector::Dist2D(Unit->GetActorLocation(), Node->GetActorLocation()));
 
+	if (auto* Site = Cast<ARTSConstructionSite>(Node))
+	{
+		Unit->SetConstructing(true);
+		if (!CanConstruct())
+		{
+			ClearBuildOrder();
+			return false;
+		}
+		Site->BeginWork(this);
+		OnBuildOrderChanged.Broadcast();
+		return true;
+	}
 	// 检查资源是否充足
 	BuildCost = Node->GetBuildCost();
 	BuildSeconds = Node->GetBuildSeconds();
@@ -354,6 +382,9 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 		return false;
 	}
 
+	auto* Site = Cast<ARTSConstructionSite>(Node);
+	if (Site && !Site->BelongsTo(RequestingPlayer))
+		return false;
 	// 重复点击当前目标时，保留原导航请求和预占
 	if (PendingBuildNode.Get() == Node && Node->IsReservedBy(this))
 	{
@@ -401,6 +432,9 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 		Direction = FVector::ForwardVector;
 	}
 
+	FVector Stand = FVector::ZeroVector;
+	if (Site && !ARTSConstructionSite::FindStand(Unit, Center, Site->GetActorRotation(), Site->HalfSize(), Stand))
+		return FinishBuildApproach(false);
 	// 优先搜索距离工人较近的候选站位
 	for (float Angle : {0.f, 45.f, -45.f, 90.f, -90.f, 135.f, -135.f, 180.f})
 	{
@@ -408,14 +442,16 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 		const FVector Offset = Direction.RotateAngleAxis(Angle, FVector::UpVector);
 
 		// 计算候选站位
-		const FVector Candidate = Center + Offset * 190.f;
+		if (Site && Angle != 0)
+			break;
+		const FVector Candidate = Site ? Stand : Center + Offset * 190.f;
 
 		FNavLocation Goal;
 
 		// 投影到导航网格并检查候选位置
 		if (!Nav->ProjectPointToNavigation(Candidate, Goal, FVector(30.f, 30.f, 100.f),
 		                                   &Unit->GetCharacterMovement()->GetNavAgentPropertiesRef()) ||
-		    !IsInBuildRange(Goal.Location, Node) || FVector::Dist2D(Goal.Location, Center) > 210.f)
+		    !IsInBuildRange(Goal.Location, Node) || (!Site && FVector::Dist2D(Goal.Location, Center) > 210.f))
 		{
 			continue;
 		}

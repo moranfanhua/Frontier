@@ -93,7 +93,9 @@ void URTSResourceWidget::HandleResourcesChanged(int32 NewResources)
 	}
 
 	// 更新资源文本
-	ResourcesText->SetText(FText::Format(NSLOCTEXT("RTS", "Resources", "资源 {0}"), FText::AsNumber(NewResources)));
+	ResourcesText->SetText(FText::Format(
+	    NSLOCTEXT("RTS", "Resources", "资源 {0}"),
+	    FText::AsNumber(ObservedPlayerState.IsValid() ? ObservedPlayerState->GetSpendable() : NewResources)));
 }
 
 void URTSResourceWidget::HandlePopulationChanged(int32 Current, int32 Reserved, int32 Cap)

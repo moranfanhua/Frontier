@@ -1,6 +1,5 @@
 #include "RTSGameMode.h"
 #include "RTSPopulationGrowthComponent.h"
-#include "Buildings/RTSPlanter.h"
 #include "RTSRelic.h"
 #include "Player/RTSPlayerController.h"
 #include "RTSPlayerState.h"
@@ -130,8 +129,6 @@ void ARTSGameMode::StartPlay()
 				}
 			}
 			Player->GetGrowth()->Start(*It);
-			for (const FVector& Location : PlanterSites)
-				World->SpawnActor<ARTSPlanterSite>(Location, FRotator::ZeroRotator);
 			It->OnDestroyed.AddUniqueDynamic(this, &ARTSGameMode::OnBaseDestroyed);
 			break;
 		}

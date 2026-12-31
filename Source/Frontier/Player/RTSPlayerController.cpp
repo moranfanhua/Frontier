@@ -1,4 +1,5 @@
 #include "RTSPlayerController.h"
+#include "RTSPlacementComponent.h"
 #include "Buildings/RTSPlanter.h"
 #include "Buildings/RTSIncomeComponent.h"
 #include "EngineUtils.h"
@@ -30,6 +31,7 @@
 
 ARTSPlayerController::ARTSPlayerController()
 {
+	Placement = CreateDefaultSubobject<URTSPlacementComponent>(TEXT("Placement"));
 	// 创建玩家指令组件
 	CommandComponent = CreateDefaultSubobject<URTSCommandComponent>(TEXT("CommandComponent"));
 
@@ -71,6 +73,7 @@ void ARTSPlayerController::LockBattlefield(ERTSBattleResult Result)
 	if (bBattlefieldLocked)
 		return;
 	bBattlefieldLocked = true;
+	Placement->Cancel();
 	SelectionComponent->CancelDrag();
 	SelectionComponent->ClearSelection();
 	StopObservingFoundation();
@@ -156,6 +159,8 @@ bool ARTSPlayerController::IsFoundationWindowOpen() const
 void ARTSPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	if (Placement->IsActive())
+		Placement->UpdateCursor();
 
 	// 只检查本地玩家当前选择的非单位对象
 	if (IsLocalController() && SelectionComponent->GetNonUnit())
@@ -208,6 +213,11 @@ void ARTSPlayerController::BeginPlay()
 void ARTSPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	InputComponent->BindKey(EKeys::Delete, IE_Pressed, this, &ARTSPlayerController::DemolishSelected);
+	InputComponent->BindKey(EKeys::Two, IE_Pressed, this, &ARTSPlayerController::ChooseHouse);
+	InputComponent->BindKey(EKeys::One, IE_Pressed, this, &ARTSPlayerController::ChooseFarm);
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARTSPlayerController::CancelPlacement);
+	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ARTSPlayerController::OpenBuildMenu);
 	InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ARTSPlayerController::TogglePlanter);
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARTSPlayerController::RetireSelected);
 
@@ -295,6 +305,11 @@ void ARTSPlayerController::OnLeftClick()
 
 void ARTSPlayerController::OnRightClick()
 {
+	if (Placement->IsActive())
+	{
+		Placement->Cancel();
+		return;
+	}
 	// 管理窗口打开时禁止战场指令
 	if (IsFoundationWindowOpen())
 	{
@@ -376,6 +391,10 @@ void ARTSPlayerController::OnRightClick()
 
 void ARTSPlayerController::OnLeftMousePressed()
 {
+	if (Placement->IsActive())
+	{
+		return;
+	}
 	// 管理窗口打开时禁止开始选择
 	if (IsFoundationWindowOpen())
 	{
@@ -393,6 +412,11 @@ bool ARTSPlayerController::GetSelectionBox(FBox2D& OutBox) const
 
 void ARTSPlayerController::OnLeftMouseReleased()
 {
+	if (Placement->IsActive())
+	{
+		Placement->UpdateCursor(true);
+		return;
+	}
 	// 管理窗口打开时取消选择
 	if (IsFoundationWindowOpen())
 	{
@@ -532,6 +556,8 @@ void ARTSPlayerController::OnRep_PlayerState()
 
 void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 {
+	if (Placement->IsActive())
+		return;
 	// 清理失效或已经失去控制权的选择
 	SelectionComponent->CleanupInvalidUnits();
 
@@ -702,6 +728,10 @@ void ARTSPlayerController::RefreshProductionSummary()
 
 void ARTSPlayerController::OpenFoundationWindow()
 {
+	if (Placement->IsActive())
+	{
+		return;
+	}
 	// 管理窗口已经打开
 	if (IsFoundationWindowOpen())
 	{
@@ -811,15 +841,24 @@ void ARTSPlayerController::OnCancelTraining(FGuid OrderId)
 
 void ARTSPlayerController::TogglePlanter()
 {
+	if (Placement->IsActive())
+	{
+		return;
+	}
 	if (!HasAuthority() || bBattlefieldLocked || IsFoundationWindowOpen())
 		return;
 	auto* Farm = Cast<ARTSPlanter>(SelectionComponent->GetNonUnit());
-	if (Farm && CanControlActor(Farm))
+	if (Farm && Farm->IsBuilt() && CanControlActor(Farm))
 		Farm->GetProduction()->TogglePaused();
 }
 
 void ARTSPlayerController::RetireSelected()
 {
+	if (Placement->IsActive())
+	{
+		Placement->Rotate();
+		return;
+	}
 	if (!HasAuthority() || bBattlefieldLocked || IsFoundationWindowOpen())
 		return;
 	auto* Account = GetPlayerState<ARTSPlayerState>();
@@ -844,4 +883,25 @@ void ARTSPlayerController::RetireSelected()
 		ResourceWidget->ShowTrainingFeedback(
 		    FText::Format(NSLOCTEXT("RTS", "Retired", "退役 {0}/{1}（需靠近己方基地出口，非施工中）"),
 		                  FText::AsNumber(Retired), FText::AsNumber(Selected.Num())));
+}
+
+void ARTSPlayerController::OpenBuildMenu()
+{
+	Placement->Open();
+}
+void ARTSPlayerController::CancelPlacement()
+{
+	Placement->Cancel();
+}
+void ARTSPlayerController::ChooseFarm()
+{
+	Placement->Choose(0);
+}
+void ARTSPlayerController::ChooseHouse()
+{
+	Placement->Choose(1);
+}
+void ARTSPlayerController::DemolishSelected()
+{
+	Placement->Demolish();
 }

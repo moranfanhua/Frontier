@@ -33,7 +33,8 @@ TSharedRef<SWidget> MakeFood(ARTSPlayerState* Player, URTSSelectionComponent* Se
 {
 	TWeakObjectPtr<ARTSPlayerState> Account(Player);
 	TWeakObjectPtr<URTSSelectionComponent> Selected(Selection);
-	auto Farm = [Selected]() { return Selected.IsValid() ? Cast<ARTSPlanter>(Selected->GetNonUnit()) : nullptr; };
+	auto Farm = [Selected]()
+	{ return Selected.IsValid() ? Cast<ARTSConstructionSite>(Selected->GetNonUnit()) : nullptr; };
 	auto Status = [Account]() -> FText
 	{
 		if (!Account.IsValid())
@@ -79,17 +80,26 @@ TSharedRef<SWidget> MakeFood(ARTSPlayerState* Player, URTSSelectionComponent* Se
 		const int32 H = Account.IsValid() ? Account->GetGrowth()->GetHungerSeconds() : 0;
 		return FSlateColor(H >= 60 ? FLinearColor(1, .18f, .12f) : H > 0 ? Gold : Mist);
 	};
-	auto Details = [Farm]()
+	auto Details = [Farm, Account]()
 	{
 		auto* Plant = Farm();
 		if (!Plant)
-			return LOCTEXT("FarmHint", "工人右键绿色地基 · 建造种植机");
-		auto* Site = Cast<ARTSPlanterSite>(Plant->GetOwner());
-		if (!Site)
-			return FText::GetEmpty();
+			return Account.IsValid() && Account->GetReservedResources() > 0
+			           ? FText::FromString(FString::Printf(TEXT("建筑预留 %d  ·  可用 %d"),
+			                                               Account->GetReservedResources(), Account->GetSpendable()))
+			           : LOCTEXT("FarmHint", "选择工人 · B 建造");
+		auto* Site = Plant;
+		if (!Site->IsBuilt())
+			return FText::FromString(FString::Printf(
+			    TEXT("%s %.0f%% · %s · Del 拆除"), *Site->Label(), Site->Fraction() * 100,
+			    Site->IsReserved() ? (Site->IsPaid() ? TEXT("施工中") : TEXT("准备中")) : TEXT("等待工人")));
+		if (Site->GetHousing())
+			return FText::FromString(FString::Printf(TEXT("住宅  %d HP   +%d 人口容量 · Del 拆除"),
+			                                         Site->FindComponentByClass<URTSHealthComponent>()->GetHealth(),
+			                                         Site->GetHousing()));
 		auto* Prod = Plant->GetProduction();
 		return FText::FromString(FString::Printf(
-		    TEXT("种植机  %d HP   +%d / %.0f秒   %.0f%%   P %s"),
+		    TEXT("种植机 %dHP +%d/%.0f秒 %.0f%% P%s Del拆除"),
 		    Plant->FindComponentByClass<URTSHealthComponent>()->GetHealth(), Site->GetIncomeAmount(),
 		    Site->GetIncomeInterval(), 100 * Prod->GetProgress(), Prod->IsPaused() ? TEXT("恢复") : TEXT("暂停")));
 	};
