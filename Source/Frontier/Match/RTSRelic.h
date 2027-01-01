@@ -42,6 +42,7 @@ public:
 	void StartCapture(ARTSPlayerState* Player);
 	void StopCapture();
 	FSimpleMulticastDelegate OnCaptured;
+	bool Controlled = false;
 	ERTSRelicState GetCaptureState() const
 	{
 		return State;

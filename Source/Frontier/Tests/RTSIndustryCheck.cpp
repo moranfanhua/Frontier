@@ -82,7 +82,7 @@ struct FRTSIndustryCheck
 
 		using T = ERTSTech;
 		auto* R = P->GetResearch();
-		VERIFY_INDUSTRY(R && R->UsingAsset() && int(T::None) == 57);
+		VERIFY_INDUSTRY(R && R->UsingAsset() && int(T::None) == 81);
 		VERIFY_INDUSTRY(!Base->FindTrainableUnit(ERTSUnitType::Heavy) &&
 		                !Base->FindTrainableUnit(ERTSUnitType::Sniper));
 		VERIFY_INDUSTRY(R->EnqueuePath(T::Cloning) && R->Excluded(T::Diet) && !R->EnqueuePath(T::Diet));

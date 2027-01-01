@@ -102,6 +102,7 @@ static void PlaceRegions(FLayout& Plan, int32 Seed)
 	if (R.RandRange(0, 1))
 		Swap(Plan.Ore[2], Plan.Crystals[2]);
 
+	Plan.Headquarters = Spot(-24, -21, -17, -13);
 	Plan.Regions.Init(ERegion::Wild, Cells * Cells);
 	auto Zone = [&](FVector Origin, double Radius, ERegion Region)
 	{
@@ -111,6 +112,7 @@ static void PlaceRegions(FLayout& Plan, int32 Seed)
 	};
 	for (auto P : {Plan.Ore[2], Plan.Crystals[2], Plan.Relic, Plan.Pass.CenterPoint})
 		Zone(P, 4500, ERegion::Contested);
+	Zone(Plan.Headquarters, 3200, ERegion::Stronghold);
 	for (auto P : Plan.Camps)
 		Zone(P, 3200, ERegion::Stronghold);
 	for (auto P : {Plan.Ore[1], Plan.Crystals[1]})
@@ -243,7 +245,7 @@ void FLayout::Generate(int32 Seed, ERTSMapType Requested)
 		Tiles[I] = Terrain(*this, I, H, Broad);
 	}
 	// 保留两条跨接缝的主干道。先清出基地和目标周围的空地，再连接远处目标。
-	TArray<FVector> Targets = {Relic};
+	TArray<FVector> Targets = {Relic, Headquarters};
 	Targets.Append(Camps);
 	Targets.Append(Ore);
 	Targets.Append(Crystals);
@@ -301,6 +303,6 @@ bool FLayout::Connected() const
 		for (const auto& P : *Group)
 			if (!Visited[Index(P)])
 				return false;
-	return Visited[Index(Relic)];
+	return Visited[Index(Relic)] && Visited[Index(Headquarters)];
 }
 } // namespace RTSWorld

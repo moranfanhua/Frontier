@@ -69,7 +69,11 @@ void Run(UWorld* World)
 			      ++Camps;
 		      for (TActorIterator<AResourceNode> It(World); It; ++It)
 			      ++Nodes;
-		      VERIFY_WORLD(Camps == 2 && Nodes == 7);
+		      VERIFY_WORLD(Mode->Director->HQ.IsValid() &&
+		                   Mode->Director->HQ->GetActorLocation().Equals(Map->Layout.Headquarters));
+		      VERIFY_WORLD(Camps == 3 + Mode->Director->Rules->TowerOffsets.Num() && Nodes == 7);
+		      VERIFY_WORLD(Mode->Director->Rules->Borders.Num() == 1 &&
+		                   Mode->Director->Rules->Borders[0] == Map->Layout.Headquarters);
 		      auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 		      VERIFY_WORLD(Nav);
 		      int32 Samples = 0;
@@ -94,6 +98,7 @@ void Run(UWorld* World)
 			      return Path && Path->IsValid() && !Path->IsPartial();
 		      };
 		      VERIFY_WORLD(Map->GroundReady() && Map->FogTexture && Map->FogTexture->GetSizeX() == RTSWorld::Cells);
+		      VERIFY_WORLD(Reachable(Exit, Map->Layout.Headquarters + FVector(-850, 0, 0)));
 		      const auto& Pass = Map->Layout.Pass;
 		      VERIFY_WORLD(Reachable(Exit, Pass.At(-4, 0)) && Reachable(Pass.At(4, 0), Map->Layout.Relic));
 		      auto* Crossing =
@@ -194,6 +199,14 @@ void Run(UWorld* World)
 					                  if (!PC->CanControlActor(*It) && !It->IsDead())
 						                  It->GetHealthComponent()->ApplyDamage(99999);
 				                  Soldier->SetActorLocation(Map->Layout.Relic + FVector(0, 0, 90));
+				                  Later(23,
+				                        [=]()
+				                        {
+					                        VERIFY_WORLD(Mode->GetRelic()->Controlled &&
+					                                     Mode->GetBattleResult() == ERTSBattleResult::InProgress);
+					                        VERIFY_WORLD(Mode->Director->HQ.IsValid());
+					                        Mode->Director->HQ->HP->ApplyDamage(9999);
+				                        });
 				                  UE_LOG(LogTemp, Display,
 				                         TEXT("WorldMatch march, image, combat, construction passed"));
 				                  Later(18,

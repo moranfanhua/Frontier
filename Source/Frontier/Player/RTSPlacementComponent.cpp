@@ -1,6 +1,8 @@
 #include "RTSPlacementComponent.h"
 #include "World/RTSSpace.h"
 #include "World/RTSWorldPreview.h"
+#include "Match/RTSVictory.h"
+#include "Match/RTSGameMode.h"
 #include "Buildings/RTSResearchLab.h"
 #include "RTSPlayerController.h"
 #include "RTSSelectionComponent.h"
@@ -18,12 +20,13 @@
 URTSPlacementComponent::URTSPlacementComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
-	Catalog = {ARTSPlanter::StaticClass(),    ARTSHouse::StaticClass(),     ARTSResearchLab::StaticClass(),
-	           ARTSGreenhouse::StaticClass(), ARTSGranary::StaticClass(),   ARTSTower::StaticClass(),
-	           ARTSFoundry::StaticClass(),    ARTSPump::StaticClass(),      ARTSWorkshop::StaticClass(),
-	           ARTSGenerator::StaticClass(),  ARTSWarehouse::StaticClass(), ARTSShaper::StaticClass(),
-	           ARTSPurifier::StaticClass(),   ARTSPackager::StaticClass(),  ARTSReactor::StaticClass(),
-	           ARTSTurbine::StaticClass(),    ARTSDepot::StaticClass()};
+	Catalog = {ARTSPlanter::StaticClass(),     ARTSHouse::StaticClass(),     ARTSResearchLab::StaticClass(),
+	           ARTSGreenhouse::StaticClass(),  ARTSGranary::StaticClass(),   ARTSTower::StaticClass(),
+	           ARTSFoundry::StaticClass(),     ARTSPump::StaticClass(),      ARTSWorkshop::StaticClass(),
+	           ARTSGenerator::StaticClass(),   ARTSWarehouse::StaticClass(), ARTSShaper::StaticClass(),
+	           ARTSPurifier::StaticClass(),    ARTSPackager::StaticClass(),  ARTSReactor::StaticClass(),
+	           ARTSTurbine::StaticClass(),     ARTSDepot::StaticClass(),     ARTSSpaceport::StaticClass(),
+	           ARTSObservatory::StaticClass(), ARTSAscender::StaticClass()};
 }
 
 ARTSUnit* URTSPlacementComponent::BuilderFor(FVector Point) const
@@ -54,6 +57,10 @@ FString URTSPlacementComponent::Check(const ARTSConstructionSite* Type, ARTSUnit
 	if (!Account || !Account->GetResearch()->Has(Type->Unlock))
 		return TEXT("需要前置科技");
 	auto* World = GetWorld();
+	FString Reason;
+	if (auto* Mode = World->GetAuthGameMode<ARTSGameMode>();
+	    Mode && !Mode->Victory->BuildingAllowed(Type, Center, Reason))
+		return Reason;
 	const FVector Half = Type->HalfSize();
 	if (auto* Map = RTSWorld::Map(World); Map && !Map->Visible(Center))
 		return TEXT("需要己方视野");

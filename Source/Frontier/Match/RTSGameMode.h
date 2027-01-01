@@ -46,11 +46,18 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Threat")
 	TObjectPtr<class URTSThreatDirector> Director;
 	virtual void StartPlay() override;
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<class URTSVictory> Victory;
+	void ContinueGame();
+	friend class URTSVictory;
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Population", meta = (ClampMin = "0"))
 	int32 InitialCivilians = 4;
 
 	TWeakObjectPtr<class ARTSWorldPreview> WorldMap;
-	// TestMap 使用绝对坐标，环绕关卡根据遗迹位置布防。
+	// 关卡可直接摆放晶矿，缺省位置由各地图使用的模式配置。
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Map")
+	TArray<FVector> CrystalLocations = {FVector(1800, -1300, 0), FVector(3650, -2970, 0)};
+
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Guard")
 	TArray<FRTSGuardPost> GuardPosts;
 

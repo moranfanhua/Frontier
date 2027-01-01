@@ -9,6 +9,7 @@
 #include "Buildings/RTSIncomeComponent.h"
 #include "EngineUtils.h"
 #include "Match/RTSRelic.h"
+#include "Match/RTSGameMode.h"
 #include "UI/RTSMatchUI.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/GameViewportClient.h"
@@ -82,6 +83,7 @@ void ARTSPlayerController::LockBattlefield(ERTSBattleResult Result)
 	if (bBattlefieldLocked)
 		return;
 	bBattlefieldLocked = true;
+	bEconomyOpen = false;
 	Placement->Cancel();
 	SelectionComponent->CancelDrag();
 	SelectionComponent->ClearSelection();
@@ -94,12 +96,30 @@ void ARTSPlayerController::LockBattlefield(ERTSBattleResult Result)
 	{
 		ResultWidget = RTSMatchUI::MakeResult(Result, *LocalState, GetWorld()->GetTimeSeconds(),
 		                                      FOnClicked::CreateUObject(this, &ARTSPlayerController::HandleRestart),
+		                                      FOnClicked::CreateUObject(this, &ARTSPlayerController::HandleContinue),
 		                                      RestartButton);
 		Viewport->AddViewportWidgetContent(ResultWidget.ToSharedRef(), 100);
 		SetInputMode(FInputModeUIOnly().SetWidgetToFocus(RestartButton));
 	}
 }
 
+FReply ARTSPlayerController::HandleContinue()
+{
+	auto* Mode = GetWorld()->GetAuthGameMode<ARTSGameMode>();
+	if (!Mode || !bBattlefieldLocked || bRestartRequested || Mode->GetBattleResult() != ERTSBattleResult::Victory)
+		return FReply::Handled();
+	Mode->ContinueGame();
+	if (Mode->GetBattleResult() != ERTSBattleResult::InProgress)
+		return FReply::Handled();
+	if (ResultWidget.IsValid() && GetWorld()->GetGameViewport())
+		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(ResultWidget.ToSharedRef());
+	ResultWidget.Reset();
+	RestartButton.Reset();
+	bBattlefieldLocked = false;
+	SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+	TrackRelic(Mode->GetRelic());
+	return FReply::Handled();
+}
 FReply ARTSPlayerController::HandleRestart()
 {
 	if (!bBattlefieldLocked || bRestartRequested || GetNetMode() != NM_Standalone)

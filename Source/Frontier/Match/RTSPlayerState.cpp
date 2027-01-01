@@ -137,6 +137,7 @@ FRTSPower ARTSPlayerState::Grid() const
 {
 	FRTSPower power;
 	power.Supply = EconomyRules()->BaseSupply;
+	power.Demand = ProjectLoad;
 	for (auto Weak : Drives)
 		if (auto* Mine = Weak.Get())
 		{

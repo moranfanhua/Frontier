@@ -70,7 +70,7 @@ struct FMapState
 	void Clamp()
 	{
 		Offset.X = FMath::Clamp(Offset.X, -960.f * (Zoom - 1), 960.f * (Zoom - 1));
-		Offset.Y = FMath::Clamp(Offset.Y, -540.f * (Zoom - 1), 540.f * (Zoom - 1));
+		Offset.Y = FMath::Clamp(Offset.Y, 540.f - 685.f * Zoom, 685.f * Zoom - 540.f);
 	}
 };
 using State = TSharedPtr<FMapState>;
@@ -85,6 +85,12 @@ static Vec Location(Id Key)
 	    {{184, -88}, {390, -130}, {110, -231}, {569, -54}, {276, -349}, {756, -188}, {476, -294}, {665, -375}},
 	    {{-198, 82}, {-364, 176}, {-113, 239}, {-579, 56}, {-290, 344}, {-764, 178}, {-497, 291}, {-693, 345}},
 	    {{144, 129}, {356, 66}, {114, 262}, {582, 129}, {307, 339}, {753, 236}, {494, 387}, {682, 365}}};
+	if (Key > Id::Ambush)
+	{
+		static const Vec Outer[] = {{152, 777}, {485, 842}, {820, 755}, {1115, 651}, {1260, 395}, {1290, 130}};
+		auto P = Outer[(int(Key) - 57) % 6];
+		return Vec((B == 0 || B == 2) ? -P.X : P.X, B < 2 ? -P.Y : P.Y) * .72f;
+	}
 	if (Key > Id::Artillery)
 	{
 		static const Vec Rim[4][6] = {
@@ -136,7 +142,7 @@ public:
 	float Scale(const FGeometry& G) const
 	{
 		const Vec View = Vec(G.GetLocalSize());
-		return FMath::Max(.2f, FMath::Min((View.X - (Model->Inspect ? 364 : 0)) / 1850.f, View.Y / 1080.f));
+		return FMath::Max(.2f, FMath::Min((View.X - (Model->Inspect ? 364 : 0)) / 2020.f, View.Y / 1420.f));
 	}
 	Vec Local(const FGeometry& G, const FPointerEvent& E) const
 	{

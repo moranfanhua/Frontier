@@ -101,7 +101,7 @@ struct FRTSWorldCheck
 				    Zone(Plan.Pass.CenterPoint) != ERegion::Contested || Zone(Plan.Ore[1]) != ERegion::Expansion ||
 				    Zone(Plan.Crystals[1]) != ERegion::Expansion || Zone(Plan.Ore[2]) != ERegion::Contested ||
 				    Zone(Plan.Crystals[2]) != ERegion::Contested || Zone(Plan.Camps[0]) != ERegion::Stronghold ||
-				    Zone(Plan.Camps[1]) != ERegion::Stronghold)
+				    Zone(Plan.Camps[1]) != ERegion::Stronghold || Zone(Plan.Headquarters) != ERegion::Stronghold)
 				{
 					UE_LOG(LogTemp, Error, TEXT("WorldCheck regions seed=%d"), Seed);
 					return false;

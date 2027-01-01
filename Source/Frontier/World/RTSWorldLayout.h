@@ -64,6 +64,7 @@ struct FLayout
 	TArray<ERegion> Regions;
 	TArray<uint8> Tiles;
 	TArray<FVector> Camps, Ore, Crystals;
+	FVector Headquarters = FVector::ZeroVector;
 	FVector Relic = FVector::ZeroVector;
 	bool Passable(int32 I) const
 	{

@@ -1,6 +1,7 @@
 #include "RTSThreatDirector.h"
 #include "World/RTSSpace.h"
 #include "RTSGameMode.h"
+#include "RTSVictory.h"
 #include "RTSRelic.h"
 #include "RTSOwnershipComponent.h"
 #include "RTSPlayerState.h"
@@ -115,6 +116,9 @@ void ARTSEnemyCamp::BeginPlay()
 }
 void ARTSEnemyCamp::DestroyCamp()
 {
+	if (CommandPost)
+		if (auto* Mode = GetWorld()->GetAuthGameMode<ARTSGameMode>())
+			Mode->Victory->Conquered();
 	for (auto W : Patrol)
 		if (auto* U = W.Get(); U && !U->IsDead())
 		{
@@ -152,6 +156,23 @@ void URTSThreatDirector::Start(ARTSPlayerState* Team, ARTSFoundation* Base, cons
 		Camp->Sector = Camps.Num();
 		Camps.Add(Camp);
 	}
+	auto SpawnFort = [&](FVector Location, bool Main)
+	{
+		auto* Fort = GetWorld()->SpawnActor<ARTSEnemyCamp>(Location, FRotator::ZeroRotator);
+		if (Fort)
+		{
+			Fort->Team->AssignToPlayer(Team);
+			Fort->CommandPost = Main;
+			Fort->Reserve = 580;
+			Fort->HP->Configure(Main ? 1800 : 420);
+			Fort->SetActorScale3D(Main ? FVector(1.55, 1.55, 1.85) : FVector(.48, .48, 1.55));
+		}
+		return Fort;
+	};
+	HQ = SpawnFort(Rules->Headquarters, true);
+	if (HQ.IsValid())
+		for (auto Offset : Rules->TowerOffsets)
+			Towers.Add(SpawnFort(Rules->Headquarters + Offset, false));
 	NextEvent = Rules->FirstAttack - Rules->RallySeconds;
 	GetWorld()->GetTimerManager().SetTimer(Clock, this, &URTSThreatDirector::TickThreat, .5f, true);
 }
@@ -314,6 +335,11 @@ void URTSThreatDirector::Maintain(float Now)
 		{
 			Camps.RemoveAt(i);
 			WeakenRelic();
+			if (HQ.IsValid())
+			{
+				HQ->HP->Configure(FMath::Max(900, HQ->HP->GetMaxHealth() - 350));
+				HQ->Reserve = FMath::Max(0.f, HQ->Reserve - 160);
+			}
 			++Revision;
 			continue;
 		}
@@ -555,8 +581,8 @@ void URTSThreatDirector::Command(FRTSRaid& G, float Now)
 		bool Flank = G.Mission == MissionType::Pincer && G.Phase == Stage::March &&
 		             RTSWorld::Distance(GetWorld(), Here, Dest) > 2100 && Now < G.Launch + 18;
 		FVector Waypoint = Flank ? Dest + FVector(-Forward.Y, Forward.X, 0) * 1450 : Dest;
-		Brain->Decide(Targets, Waiting || Flank ? nullptr : G.Goal.Get(), (Waiting ? G.Rally : Waypoint) + Offset,
-		              Waiting ? 470 : 760);
+		Brain->Decide(Targets, Waiting || Flank || G.Counter ? nullptr : G.Goal.Get(),
+		              (Waiting ? G.Rally : Waypoint) + Offset, Waiting ? 470 : 760);
 		ContactMade |= U->GetUnitState() == ERTSUnitState::Attacking;
 	}
 	if (!G.Members.IsEmpty() && G.Phase != Stage::Retreat && G.Phase != Stage::Muster)
@@ -564,6 +590,8 @@ void URTSThreatDirector::Command(FRTSRaid& G, float Now)
 }
 void URTSThreatDirector::TickThreat()
 {
+	if (GetOwner<ARTSGameMode>()->GetBattleResult() == ERTSBattleResult::Victory)
+		return;
 	if (!Home.IsValid() || !Colony.IsValid() ||
 	    GetOwner<ARTSGameMode>()->GetBattleResult() != ERTSBattleResult::InProgress)
 	{
@@ -577,7 +605,8 @@ void URTSThreatDirector::TickThreat()
 		NextSurvey = Now + 2;
 	}
 	Maintain(Now);
-	if (Groups.IsEmpty() && Now >= NextEvent)
+	Defend(Now);
+	if (!Crisis && Groups.IsEmpty() && Now >= NextEvent)
 		Dispatch(Now);
 	for (auto& G : Groups)
 		Command(G, Now);
@@ -685,8 +714,127 @@ FString URTSThreatDirector::Intel() const
 	if (Advanced)
 	{
 		auto* Site = Cast<ARTSConstructionSite>(G->Goal.Get());
-		Text += TEXT("   目标 ") +
-		        (Site ? Site->Label() : FString(G->Goal.Get() == Home.Get() ? TEXT("基地") : TEXT("矿场")));
+		if (G->Counter)
+			Text += TEXT("   目标 遗迹");
+		else
+			Text += TEXT("   目标 ") +
+			        (Site ? Site->Label() : FString(G->Goal.Get() == Home.Get() ? TEXT("基地") : TEXT("矿场")));
 	}
 	return Text;
+}
+void URTSThreatDirector::Defend(float Now)
+{
+	auto* Post = HQ.Get();
+	if (!Post)
+		return;
+	auto Center = Post->GetActorLocation();
+	Towers.RemoveAll([](auto Ref) { return !Ref.IsValid(); });
+	for (auto Weak : Towers)
+	{
+		auto* Gun = Weak.Get();
+		if (Gun->NextShot > Now)
+			continue;
+		ARTSUnit* Nearest = nullptr;
+		float Best = 940;
+		for (auto W : Targets)
+			if (auto* U = Cast<ARTSUnit>(W.Get()); U && !U->IsDead() && !U->IsHidden())
+			{
+				float D = RTSWorld::Distance(GetWorld(), U->GetActorLocation(), Gun->GetActorLocation());
+				if (D < Best)
+				{
+					Nearest = U;
+					Best = D;
+				}
+			}
+		if (Nearest)
+		{
+			Gun->NextShot = Now + 2;
+			Nearest->GetHealthComponent()->ApplyDamage(16, Gun);
+		}
+	}
+	Post->Reserve = FMath::Min(680.f, Post->Reserve + .5f * (.25f + .55f * Camps.Num()));
+	Post->Patrol.RemoveAll([](auto W) { return !Alive17(W); });
+	if (Now >= NextTransfer)
+	{
+		NextTransfer = Now + 90;
+		for (auto W : Camps)
+			if (auto* C = W.Get(); C && C->Reserve < 510 && Post->Reserve >= 100)
+			{
+				Post->Reserve -= 45;
+				C->Reserve += 45;
+			}
+	}
+	bool Alarm = Post->HP->GetHealth() < Post->HP->GetMaxHealth();
+	int Num = Post->Patrol.Num();
+	if (Num < 3 + Camps.Num() + (Alarm ? 1 : 0) && Now >= Post->NextGuard)
+	{
+		static constexpr K Types[] = {K::Captain, K::Marksman, K::Bulwark, K::Lancer, K::Infantry, K::Marksman};
+		K Kind = Types[Num % 6];
+		int Price = Rules->Enemies[int(Kind)].Cost * (Num == 0 ? 2 : 1);
+		if (Post->Reserve >= Price)
+		{
+			FVector Slot = Center + FVector(550, 0, 0).RotateAngleAxis(Num * 60.f + 25.f, FVector::UpVector);
+			if (auto* U = Spawn(Kind, Slot, Num == 0))
+			{
+				Post->Patrol.Add(U);
+				Post->Reserve -= Price;
+				Post->NextGuard = Now + (Now < 15 ? 1 : Alarm ? 18 : 40);
+			}
+		}
+	}
+	for (int i = 0; i < Post->Patrol.Num(); i++)
+	{
+		auto* U = Post->Patrol[i].Get();
+		FVector Slot = Center + FVector(550, 0, 0).RotateAngleAxis(i * 60.f + 25.f, FVector::UpVector);
+		U->FindComponentByClass<URTSRaiderComponent>()->Decide(
+		    Targets, nullptr, Slot, 980, RTSWorld::Distance(GetWorld(), U->GetActorLocation(), Center) > 1650);
+	}
+	auto* Point = GetOwner<ARTSGameMode>()->GetRelic();
+	if (!Crisis && Point && Point->Controlled && Now >= NextCounter && Groups.IsEmpty() && Post->Reserve >= 100)
+	{
+		if (Reinforce(Point, 0, true))
+		{
+			NextCounter = Now + 210;
+			Post->Reserve -= 100;
+		}
+	}
+}
+bool URTSThreatDirector::Reinforce(AActor* Goal, int Stage, bool Counter)
+{
+	if (!IsValid(Goal) || Groups.Num() >= 5)
+		return false;
+	int Points = FMath::Clamp(Rules->Budget(Score, Recovery, Camps.Num()) / 2 + 65 + Stage * 40, 60, 360);
+	if (Counter && !Crisis)
+		Points = 100;
+	auto* Camp = Camps.Num() ? Camps[Wave % Camps.Num()].Get() : nullptr;
+	if (Camp && Camp->Reserve < Points * .6f)
+		Camp = nullptr;
+	float Time = GetWorld()->GetTimeSeconds();
+	if (!Muster(Camp,
+	            Counter     ? MissionType::Raid
+	            : Stage % 2 ? MissionType::Sabotage
+	                        : MissionType::Siege,
+	            Points, Time + 12, Wave % 2))
+		return false;
+	auto& Group = Groups.Last();
+	Group.Counter = Counter;
+	Group.Finale = Crisis;
+	Group.Goal = Goal;
+	Group.Rally =
+	    Group.Origin + RTSWorld::Delta(GetWorld(), Group.Origin, Goal->GetActorLocation()).GetSafeNormal2D() * 800;
+	++Wave;
+	return true;
+}
+void URTSThreatDirector::StandDown()
+{
+	Crisis = false;
+	float Now = GetWorld()->GetTimeSeconds();
+	for (auto& G : Groups)
+		if (G.Finale)
+		{
+			G.Phase = Stage::Retreat;
+			G.End = Now + 32;
+		}
+	NextEvent = FMath::Max(NextEvent, Now + Rules->SafeSeconds);
+	++Revision;
 }

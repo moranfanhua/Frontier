@@ -9,6 +9,7 @@
 #include "Player/RTSCommandComponent.h"
 #include "Buildings/RTSFoundation.h"
 #include "Match/RTSGameMode.h"
+#include "Match/RTSThreatDirector.h"
 #include "Combat/RTSGuardComponent.h"
 #include "Combat/RTSHealthComponent.h"
 #include "Player/RTSPlayerController.h"
@@ -98,6 +99,12 @@ struct FRTSMatchCheck
 			MATCH_CHECK(!OldWorld.IsValid() && !OldRelic.IsValid());
 		}
 
+		// 占领仅取得控制权。随后在独立测试世界摧毁指挥中心，验证军事结算与重开。
+		if (Round < 2 && Relic->Controlled && Mode->GetBattleResult() == ERTSBattleResult::InProgress)
+		{
+			MATCH_CHECK(Mode->Director->HQ.IsValid() && Relic->GetCaptureState() == ERTSRelicState::Captured);
+			Mode->Director->HQ->HP->ApplyDamage(9999);
+		}
 		if (Mode->GetBattleResult() != ERTSBattleResult::InProgress)
 		{
 			++PausedFrames;
