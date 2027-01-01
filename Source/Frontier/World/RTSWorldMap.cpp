@@ -1,4 +1,4 @@
-#include "World/RTSWorldPreview.h"
+#include "World/RTSWorldMap.h"
 #include "World/RTSWorldGrid.h"
 #include "Buildings/RTSFoundation.h"
 #include "EngineUtils.h"
@@ -61,8 +61,14 @@ void DressBase(ARTSFoundation* Base, UStaticMesh* Cube, UMaterialInterface* Mat)
 }
 } // namespace
 
-ARTSWorldPreview::ARTSWorldPreview()
+ARTSWorldMap::ARTSWorldMap()
 {
+	static ConstructorHelpers::FObjectFinderOptional<URTSWorldGeneration> Rules(
+	    TEXT("/Game/RTS/Data/DA_WorldGeneration"));
+	static ConstructorHelpers::FObjectFinderOptional<URTSBuildingVision> Ranges(
+	    TEXT("/Game/RTS/Data/DA_BuildingVision"));
+	Generation = Rules.Get();
+	Vision = Ranges.Get();
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Origin")));
@@ -97,7 +103,7 @@ ARTSWorldPreview::ARTSWorldPreview()
 	}
 }
 
-void ARTSWorldPreview::BeginPlay()
+void ARTSWorldMap::BeginPlay()
 {
 	Super::BeginPlay();
 	for (TActorIterator<ARTSFoundation> Base(GetWorld()); Base; ++Base)
@@ -115,10 +121,16 @@ void ARTSWorldPreview::BeginPlay()
 		else
 			UE_LOG(LogTemp, Warning, TEXT("Unknown WorldType=%s, using level setting"), *Override);
 	}
-	Layout.Generate(ActiveSeed, Requested);
+	if (const TCHAR* Recovery = GetWorld()->URL.GetOption(TEXT("RecoverySeed="), nullptr))
+		ActiveSeed = FCString::Atoi(Recovery);
+	if (!Generation)
+		Generation = GetMutableDefault<URTSWorldGeneration>();
+	if (!Vision)
+		Vision = GetMutableDefault<URTSBuildingVision>();
+	Layout.Generate(ActiveSeed, Requested, Generation);
 	UE_LOG(LogTemp, Display, TEXT("RTS layout type=%s pass=%s relic=%s"), *UEnum::GetValueAsString(Layout.Type),
 	       *Layout.Pass.CenterPoint.ToString(), *Layout.Relic.ToString());
-	if (!ensure(Layout.Connected()))
+	if (!Layout.Connected())
 		return;
 	// 后台任务独占布局快照，不持有 Actor。关卡提前卸载时任务结果随共享状态释放。
 	if (SurfaceMaterial)
@@ -249,7 +261,7 @@ void ARTSWorldPreview::BeginPlay()
 	UE_LOG(LogTemp, Display, TEXT("RTS world seed=%d cells=%d"), ActiveSeed, Cells * Cells);
 }
 
-void ARTSWorldPreview::FinishGround()
+void ARTSWorldMap::FinishGround()
 {
 	if (!GroundJob.IsValid() || !GroundJob.IsReady())
 		return;

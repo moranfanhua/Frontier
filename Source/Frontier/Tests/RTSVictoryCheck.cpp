@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Match/RTSVictory.h"
+#include "World/RTSWorldMap.h"
 #include "Match/RTSGameMode.h"
 #include "Match/RTSThreatDirector.h"
 #include "Match/RTSRelic.h"
@@ -29,7 +30,8 @@ struct FRTSVictoryCheck
 {
 	static void Run(UWorld* W)
 	{
-		if (!W || GIsEditor || W->GetNetMode() != NM_Standalone || W->GetMapName() != TEXT("RTSTestMap") ||
+		if (!W || GIsEditor || W->GetNetMode() != NM_Standalone ||
+		    (W->GetMapName() != TEXT("RTSTestMap") && W->GetMapName() != TEXT("RTSWorld")) ||
 		    !FParse::Param(FCommandLine::Get(), TEXT("FrontierVictoryTest")))
 			return;
 		using Path = ERTSRoute;
@@ -68,7 +70,7 @@ struct FRTSVictoryCheck
 				FScreenshotRequest::RequestScreenshot(
 				    FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / File), true, false);
 		};
-		Later(6,
+		Later(Mode->WorldMap.IsValid() ? 14 : 6,
 		      [=]()
 		      {
 			      GOAL_CHECK(V->Rules && V->Rules->Valid() && !V->Rules->HasAnyFlags(RF_ClassDefaultObject) &&
@@ -82,6 +84,53 @@ struct FRTSVictoryCheck
 			      for (int i = 1; i < int(ERTSTech::None); i++)
 				      if (!R->Excluded(ERTSTech(i)))
 					      R->Progress.Add(ERTSTech(i), R->Row(ERTSTech(i)).Cost);
+			      if (auto* Map = Mode->WorldMap.Get(); Map && Route == Path::Settlement)
+			      {
+				      const auto Location = Map->Layout.Relic;
+				      const auto Edge = Location + FVector(Map->Vision->Standard * RTSWorld::CellSize, 0, 0);
+				      GOAL_CHECK(!Map->Known(Location) && !Map->Known(Edge));
+				      P->Refund(FRTSBundle(200, 60, 30, 0, 30, 30, 30));
+				      auto* Site =
+				          W->SpawnActor<ARTSConstructionSite>(Build->Catalog[1], Location, FRotator::ZeroRotator);
+				      GOAL_CHECK(Site && Site->Plan(P));
+				      Map->Survey(PC);
+				      GOAL_CHECK(!Map->Known(Location) && !Map->Known(Edge));
+				      GOAL_CHECK(P->CommitConstruction(Site));
+				      Site->bPaid = true;
+				      Map->Survey(PC);
+				      GOAL_CHECK(!Map->Known(Location) && !Map->Known(Edge));
+				      Site->bComplete = true;
+				      Map->Survey(PC);
+				      GOAL_CHECK(Map->Visible(Location) && Map->Visible(Edge) &&
+				                 !Map->Visible(Edge + FVector(RTSWorld::CellSize, 0, 0)));
+				      Site->Destroy();
+				      Map->Survey(PC);
+				      GOAL_CHECK(!Map->Visible(Location) && Map->Known(Location));
+				      GOAL_CHECK(D->Camps.Num() == 2);
+				      for (auto Camp : D->Camps)
+					      Camp->HP->ApplyDamage(9999);
+				      const float Now = W->GetTimeSeconds();
+				      D->Maintain(Now);
+				      GOAL_CHECK(!D->CampCount() && D->HQ.IsValid());
+				      D->HQ->Reserve = 500;
+				      D->HQ->ReadyAt = Now;
+				      D->Dispatch(Now);
+				      GOAL_CHECK(D->Groups.Num() == 1 && D->Groups[0].Source == D->HQ && D->Groups[0].Cost > 0);
+				      GOAL_CHECK(D->HQ->Reserve == 500 - D->Groups[0].Cost && D->NextEvent > Now + 150);
+				      for (auto Member : D->Groups[0].Members)
+					      if (Member.IsValid())
+						      Member->Destroy();
+				      D->Groups.Reset();
+				      D->Wave = 0;
+				      D->Dispatch(Now);
+				      GOAL_CHECK(D->Groups.IsEmpty());
+				      auto Fort = D->HQ;
+				      D->HQ.Reset();
+				      D->Dispatch(Now + 500);
+				      GOAL_CHECK(D->Groups.IsEmpty());
+				      D->HQ = Fort;
+				      UE_LOG(LogTemp, Display, TEXT("Site vision and headquarters raid PASS"));
+			      }
 			      auto Plant = [=](int Index, FVector Point) -> ARTSConstructionSite*
 			      {
 				      P->Refund(FRTSBundle(200, 60, 30, 0, 30, 30, 30));

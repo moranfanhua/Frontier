@@ -43,6 +43,8 @@ public:
 	// 兵种类型
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Identity")
 	ERTSUnitType UnitType = ERTSUnitType::Soldier;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Vision", meta = (ClampMin = "0", ClampMax = "32"))
+	int32 SightCells = 5;
 
 	// 兵种显示名称
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Identity")

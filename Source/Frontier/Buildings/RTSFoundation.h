@@ -129,6 +129,7 @@ public:
 		return TrainingQueue.IsEmpty() ? nullptr : TrainingQueue[0].Definition.Get();
 	}
 
+	void StartBaseIncome();
 	// 获取单位出生位置
 	FVector GetUnitSpawnLocation() const;
 	bool AddCivilian(ARTSPlayerState* Player);

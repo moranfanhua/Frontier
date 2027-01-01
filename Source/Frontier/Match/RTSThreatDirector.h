@@ -187,6 +187,7 @@ public:
 
 private:
 	friend struct FRTSThreatCheck;
+	friend struct FRTSVictoryCheck;
 	friend class URTSVictory;
 	int32 ContactIndex = 0, ReportIndex = 0;
 	FTimerHandle Clock;

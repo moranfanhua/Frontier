@@ -1,6 +1,6 @@
 #include "RTSHUD.h"
 #include "World/RTSSpace.h"
-#include "World/RTSWorldPreview.h"
+#include "World/RTSWorldMap.h"
 #include "CanvasItem.h"
 #include "Engine/Texture2D.h"
 #include "Match/RTSRelic.h"
@@ -15,7 +15,7 @@
 #include "EngineUtils.h"
 
 // 沿屏幕横向分条，按每条边缘的地面交点计算连续 UV。跨地图边界交给纹理环绕采样。
-static void DrawExploration(UCanvas* Canvas, ARTSPlayerController* PC, const ARTSWorldPreview* Map)
+static void DrawExploration(UCanvas* Canvas, ARTSPlayerController* PC, const ARTSWorldMap* Map)
 {
 	if (!Canvas || !Map->FogTexture || !Map->FogTexture->GetResource())
 		return;

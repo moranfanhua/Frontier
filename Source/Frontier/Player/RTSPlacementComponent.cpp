@@ -1,6 +1,6 @@
 #include "RTSPlacementComponent.h"
 #include "World/RTSSpace.h"
-#include "World/RTSWorldPreview.h"
+#include "World/RTSWorldMap.h"
 #include "Match/RTSVictory.h"
 #include "Match/RTSGameMode.h"
 #include "Buildings/RTSResearchLab.h"
@@ -109,7 +109,7 @@ FString URTSPlacementComponent::Check(const ARTSConstructionSite* Type, ARTSUnit
 				return TEXT("正在施工的工人占用");
 			continue;
 		}
-		if (Other->IsA<ARTSWorldPreview>() || Other->IsA<AResourceNode>() || Other->IsA<ARTSFoundation>() ||
+		if (Other->IsA<ARTSWorldMap>() || Other->IsA<AResourceNode>() || Other->IsA<ARTSFoundation>() ||
 		    Other->IsA<ARTSRelic>() ||
 		    (Hit.Component.IsValid() && Hit.Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block))
 			return TEXT("与建筑或障碍重叠");

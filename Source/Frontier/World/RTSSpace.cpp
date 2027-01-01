@@ -1,13 +1,13 @@
 #include "World/RTSSpace.h"
 #include "World/RTSWorldImage.h"
-#include "World/RTSWorldPreview.h"
+#include "World/RTSWorldMap.h"
 #include "Match/RTSGameMode.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 
 namespace RTSWorld
 {
-ARTSWorldPreview* Map(const UWorld* World)
+ARTSWorldMap* Map(const UWorld* World)
 {
 	auto* Mode = World ? World->GetAuthGameMode<ARTSGameMode>() : nullptr;
 	return Mode ? Mode->WorldMap.Get() : nullptr;

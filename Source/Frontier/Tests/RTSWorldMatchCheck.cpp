@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "World/RTSSpace.h"
-#include "World/RTSWorldPreview.h"
+#include "World/RTSWorldMap.h"
 #include "World/RTSWorldImage.h"
 #include "Match/RTSGameMode.h"
 #include "Match/RTSThreatDirector.h"
@@ -15,6 +15,8 @@
 #include "Player/RTSSelectionComponent.h"
 #include "Player/RTSPlacementComponent.h"
 #include "Units/RTSUnit.h"
+#include "Units/RTSUnitDefinition.h"
+#include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
@@ -40,6 +42,46 @@ void Run(UWorld* World)
 	auto* PC = World->GetFirstPlayerController<ARTSPlayerController>();
 	auto* Map = RTSWorld::Map(World);
 	VERIFY_WORLD(Map && PC && PC->GetPawn() && Mode && Mode->Director);
+	if (FParse::Param(FCommandLine::Get(), TEXT("WorldRetryTest")))
+	{
+		VERIFY_WORLD(PC->IsBattlefieldLocked() && !Mode->GetRelic());
+		// 只改本局副本。不可达的遗迹触发真实导航超时，跨世界检查重载结果。
+		Map->Generation = DuplicateObject<URTSWorldGeneration>(Map->Generation, Map);
+		Map->Generation->NavigationTimeout = 0;
+		Map->Layout.Relic = FVector(0, 0, 50000);
+		const bool Exhaust = FParse::Param(FCommandLine::Get(), TEXT("WorldExhaust"));
+		if (Exhaust)
+			Map->Generation->RetryLimit = 0;
+		const int32 Expected = Map->ActiveSeed == MAX_int32 ? 1 : Map->ActiveSeed + 1;
+		TWeakObjectPtr<UGameInstance> Instance = World->GetGameInstance();
+		FTSTicker::GetCoreTicker().AddTicker(
+		    FTickerDelegate::CreateLambda(
+		        [Instance, Expected, Exhaust, Deadline = FPlatformTime::Seconds() + 90.](float)
+		        {
+			        auto* Next = Instance.IsValid() ? Instance->GetWorld() : nullptr;
+			        auto* Game = Next ? Next->GetAuthGameMode<ARTSGameMode>() : nullptr;
+			        auto* Controller = Next ? Next->GetFirstPlayerController<ARTSPlayerController>() : nullptr;
+			        const bool Done = Game && Controller && (Game->GetRelic() || Next->IsPaused());
+			        if (!Done && FPlatformTime::Seconds() < Deadline)
+				        return true;
+			        if (Done && Game->WorldMap.IsValid() &&
+			            (Exhaust ? Next->IsPaused() && !Game->GetRelic() && Controller->IsBattlefieldLocked()
+			                     : Game->GetRelic() && Game->WorldMap->ActiveSeed == Expected &&
+			                           !Controller->IsBattlefieldLocked()))
+			        {
+				        UE_LOG(LogTemp, Display, TEXT("WorldRetry PASS"));
+				        FPlatformMisc::RequestExit(false);
+			        }
+			        else
+			        {
+				        UE_LOG(LogTemp, Error, TEXT("WorldRetry FAIL"));
+				        FPlatformMisc::RequestExitWithStatus(false, 1);
+			        }
+			        return false;
+		        }),
+		    .2f);
+		return;
+	}
 	auto Later = [World](float Seconds, TFunction<void()> Work)
 	{
 		FTimerHandle Handle;
@@ -156,6 +198,9 @@ void Run(UWorld* World)
 				      Soldier = *It;
 		      }
 		      VERIFY_WORLD(Worker && Scout && Soldier && Rival);
+		      VERIFY_WORLD(Scout->GetDefinition() && Scout->GetDefinition()->SightCells == 8);
+		      VERIFY_WORLD(Map->Generation && !Map->Generation->HasAnyFlags(RF_ClassDefaultObject));
+		      VERIFY_WORLD(Map->Vision && !Map->Vision->HasAnyFlags(RF_ClassDefaultObject));
 		      VERIFY_WORLD(Map->Concealed(Rival));
 		      Scout->SetActorLocation(FVector(15500, 0, 90));
 		      Worker->SetActorLocation(FVector(0, 15400, 90));

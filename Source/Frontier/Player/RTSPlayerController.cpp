@@ -1,4 +1,7 @@
 #include "RTSPlayerController.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/STextBlock.h"
 #include "World/RTSSpace.h"
 #include "Buildings/Extractor.h"
 #include "UI/RTSBattleHUD.h"
@@ -119,6 +122,33 @@ FReply ARTSPlayerController::HandleContinue()
 	SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
 	TrackRelic(Mode->GetRelic());
 	return FReply::Handled();
+}
+void ARTSPlayerController::SetWorldLoading(bool Loading, bool Failure)
+{
+	bBattlefieldLocked = Loading;
+	auto* Viewport = GetWorld()->GetGameViewport();
+	if (ResultWidget && Viewport)
+		Viewport->RemoveViewportWidgetContent(ResultWidget.ToSharedRef());
+	ResultWidget.Reset();
+	if (!Loading)
+	{
+		SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+		return;
+	}
+	SetInputMode(FInputModeUIOnly());
+	if (!Viewport)
+		return;
+	TSharedRef<SWidget> Message = SNew(STextBlock).Text(FText::FromString(TEXT("正在生成地图…")));
+	if (Failure)
+	{
+		Message = SAssignNew(RestartButton, SButton)
+		              .Text(FText::FromString(TEXT("地图生成失败，点击重试")))
+		              .OnClicked(FOnClicked::CreateUObject(this, &ARTSPlayerController::HandleRestart));
+	}
+	ResultWidget = SNew(SBorder).HAlign(HAlign_Center).VAlign(VAlign_Center)[Message];
+	Viewport->AddViewportWidgetContent(ResultWidget.ToSharedRef(), 100);
+	if (Failure)
+		SetInputMode(FInputModeUIOnly().SetWidgetToFocus(RestartButton));
 }
 FReply ARTSPlayerController::HandleRestart()
 {

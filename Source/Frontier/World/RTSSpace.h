@@ -1,11 +1,11 @@
 #pragma once
 #include "World/RTSWorldGrid.h"
 
-class ARTSWorldPreview;
+class ARTSWorldMap;
 struct FCollisionQueryParams;
 namespace RTSWorld
 {
-ARTSWorldPreview* Map(const UWorld* World);
+ARTSWorldMap* Map(const UWorld* World);
 inline FVector Canonical(const UWorld* World, FVector P)
 {
 	return Map(World) ? Wrap(P) : P;

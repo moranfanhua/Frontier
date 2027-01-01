@@ -1,5 +1,14 @@
 #include "World/RTSWorldLayout.h"
 
+URTSWorldGeneration::URTSWorldGeneration()
+{
+	Terrain.Add(ERTSMapType::Plains, FRTSTerrainProfile(.21, .70, .84));
+	Terrain.Add(ERTSMapType::Lakes, FRTSTerrainProfile(.43, .61, .82));
+	Terrain.Add(ERTSMapType::Forest, FRTSTerrainProfile(.24, .46, .80));
+	Terrain.Add(ERTSMapType::Mountains, FRTSTerrainProfile(.20, .54, .61));
+	Terrain.Add(ERTSMapType::Canyon, FRTSTerrainProfile(.14, .61, .69));
+	Terrain.Add(ERTSMapType::Basin, FRTSTerrainProfile());
+}
 namespace RTSWorld
 {
 // 取样间距均能整除地图边长，最后一个区间自然插值回第 0 列或行。
@@ -77,7 +86,7 @@ static void ConnectRoad(TArray<uint8>& Tiles, const TBitArray<>& Excluded, int32
 }
 
 // 只在主图放置目标。镜像和坐标轴交换保留环形接缝处的安全距离。
-static void PlaceRegions(FLayout& Plan, int32 Seed)
+static void PlaceRegions(FLayout& Plan, int32 Seed, const URTSWorldGeneration& Rules)
 {
 	FRandomStream R(Seed ^ 0x376a13);
 	const double SX = R.RandRange(0, 1) ? 1. : -1.;
@@ -111,47 +120,27 @@ static void PlaceRegions(FLayout& Plan, int32 Seed)
 				Plan.Regions[I] = Region;
 	};
 	for (auto P : {Plan.Ore[2], Plan.Crystals[2], Plan.Relic, Plan.Pass.CenterPoint})
-		Zone(P, 4500, ERegion::Contested);
-	Zone(Plan.Headquarters, 3200, ERegion::Stronghold);
+		Zone(P, Rules.ContestedRadius, ERegion::Contested);
+	Zone(Plan.Headquarters, Rules.StrongholdRadius, ERegion::Stronghold);
 	for (auto P : Plan.Camps)
-		Zone(P, 3200, ERegion::Stronghold);
+		Zone(P, Rules.StrongholdRadius, ERegion::Stronghold);
 	for (auto P : {Plan.Ore[1], Plan.Crystals[1]})
-		Zone(P, 2600, ERegion::Expansion);
-	Zone(HomeCenter, 4600, ERegion::Home);
+		Zone(P, Rules.ExpansionRadius, ERegion::Expansion);
+	Zone(HomeCenter, Rules.HomeRadius, ERegion::Home);
 }
 
 // 频率为整数周期，噪声、山谷和盆地在地图接缝两侧连续。
-static ETile Terrain(const FLayout& Plan, int I, double H, double Broad)
+static ETile Terrain(const FLayout& Plan, int I, double H, double Broad, const FRTSTerrainProfile& Profile)
 {
-	double Lake = .27, Tree = .61, Ridge = .75;
+	double Lake = Profile.WaterLevel, Tree = Profile.ForestLevel, Ridge = Profile.RockLevel;
 	const FVector P = Center(I);
 	switch (Plan.Type)
 	{
-	case ERTSMapType::Plains:
-		Lake = .21;
-		Tree = .70;
-		Ridge = .84;
-		break;
-	case ERTSMapType::Lakes:
-		Lake = .43;
-		Ridge = .82;
-		break;
-	case ERTSMapType::Forest:
-		Lake = .24;
-		Tree = .46;
-		Ridge = .80;
-		break;
-	case ERTSMapType::Mountains:
-		Lake = .20;
-		Tree = .54;
-		Ridge = .61;
-		break;
 	case ERTSMapType::Canyon:
 	{
 		const double Lateral = Plan.Pass.Forward.X != 0 ? P.Y : P.X;
 		H += .22 * FMath::Cos(8. * PI * Lateral / Side + 3. * Broad);
-		Lake = .14;
-		Ridge = .69;
+
 		break;
 	}
 	case ERTSMapType::Basin:
@@ -213,8 +202,9 @@ static TBitArray<> ReservePass(FLayout& Plan, const TArray<float>& Field)
 	return Excluded;
 }
 
-void FLayout::Generate(int32 Seed, ERTSMapType Requested)
+void FLayout::Generate(int32 Seed, ERTSMapType Requested, const URTSWorldGeneration* Settings)
 {
+	const auto& Rules = Settings ? *Settings : *GetDefault<URTSWorldGeneration>();
 	Type = Requested == ERTSMapType::Auto
 	           ? static_cast<ERTSMapType>(
 	                 FRandomStream(Seed ^ 0x257a).RandRange(1, static_cast<int>(ERTSMapType::Mountains)))
@@ -224,14 +214,18 @@ void FLayout::Generate(int32 Seed, ERTSMapType Requested)
 	auto NearResource = [&](double Degrees)
 	{
 		return Center(
-		    Index(HomeCenter +
-		          FVector(4000, 0, 0).RotateAngleAxis(Angle + Degrees + Random.FRandRange(-9, 9), FVector::UpVector)));
+		    Index(HomeCenter + FVector(Rules.NearResourceDistance, 0, 0)
+		                           .RotateAngleAxis(Angle + Degrees + Random.FRandRange(-9, 9), FVector::UpVector)));
 	};
 	Ore.SetNum(3);
 	Crystals.SetNum(3);
 	Ore[0] = NearResource(60);
 	Crystals[0] = NearResource(340);
-	PlaceRegions(*this, Seed);
+	PlaceRegions(*this, Seed, Rules);
+	const auto* Profile = Rules.Terrain.Find(Type);
+	if (!Profile)
+		Profile = GetDefault<URTSWorldGeneration>()->Terrain.Find(Type);
+	const auto Levels = Profile ? *Profile : FRTSTerrainProfile();
 	TArray<float> Field;
 	Tiles.SetNum(Cells * Cells);
 	Field.Reserve(Tiles.Num());
@@ -242,7 +236,7 @@ void FLayout::Generate(int32 Seed, ERTSMapType Requested)
 		const int32 X = I % Cells, Y = I / Cells;
 		const double Broad = Sample(Field, X, Y, 8);
 		const double H = .55 * Broad + .3 * Sample(Field, X, Y, 4) + .15 * Sample(Field, X, Y, 2);
-		Tiles[I] = Terrain(*this, I, H, Broad);
+		Tiles[I] = Terrain(*this, I, H, Broad, Levels);
 	}
 	// 保留两条跨接缝的主干道。先清出基地和目标周围的空地，再连接远处目标。
 	TArray<FVector> Targets = {Relic, Headquarters};
@@ -255,9 +249,9 @@ void FLayout::Generate(int32 Seed, ERTSMapType Requested)
 		const FVector P = Center(I);
 		if (FMath::Min(FMath::Abs(P.X), FMath::Abs(P.Y)) < 900)
 			Tiles[I] = Road;
-		Clear[I] = (P - HomeCenter).SizeSquared2D() < FMath::Square(3400.);
+		Clear[I] = (P - HomeCenter).SizeSquared2D() < FMath::Square(double(Rules.BaseClearing));
 		for (const FVector& Goal : Targets)
-			if ((P - Goal).SizeSquared2D() < FMath::Square(1450.))
+			if ((P - Goal).SizeSquared2D() < FMath::Square(double(Rules.TargetClearing)))
 			{
 				Clear[I] = true;
 				break;

@@ -3,7 +3,7 @@
 #include "RTSCameraPawn.h"
 #include "World/RTSWorldGrid.h"
 #include "Buildings/RTSFoundation.h"
-#include "World/RTSWorldPreview.h"
+#include "World/RTSWorldMap.h"
 #include "EngineUtils.h"
 #include "RTSPlayerController.h"
 
@@ -53,7 +53,7 @@ ARTSCameraPawn::ARTSCameraPawn()
 void ARTSCameraPawn::BeginPlay()
 {
 	Super::BeginPlay();
-	bWrapWorld = !!TActorIterator<ARTSWorldPreview>(GetWorld());
+	bWrapWorld = !!TActorIterator<ARTSWorldMap>(GetWorld());
 
 	// 防止蓝图中设置了不合理的缩放范围
 	MaxZoomLength = FMath::Max(MaxZoomLength, MinZoomLength);

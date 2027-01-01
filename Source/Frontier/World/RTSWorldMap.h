@@ -4,19 +4,24 @@
 #include "GameFramework/Actor.h"
 #include "Async/Future.h"
 #include "World/RTSWorldLayout.h"
-#include "RTSWorldPreview.generated.h"
+#include "RTSWorldMap.generated.h"
 
 class UInstancedStaticMeshComponent;
 struct FCollisionQueryParams;
 
-// 保留原关卡的序列化类名。逻辑地貌、显示和阻挡分别管理。
+// 逻辑地貌、显示和阻挡分别管理。
 UCLASS()
-class FRONTIER_API ARTSWorldPreview : public AActor
+class FRONTIER_API ARTSWorldMap : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	ARTSWorldPreview();
+	ARTSWorldMap();
+	UPROPERTY(EditAnywhere, Category = "RTS|World")
+	TObjectPtr<URTSWorldGeneration> Generation;
+	UPROPERTY(EditAnywhere, Category = "RTS|World")
+	TObjectPtr<URTSBuildingVision> Vision;
+	friend struct FRTSVictoryCheck;
 
 	UPROPERTY(EditInstanceOnly, Category = "RTS|World")
 	int32 Seed = 0;

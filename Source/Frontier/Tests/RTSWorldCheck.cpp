@@ -1,7 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "World/RTSWorldGrid.h"
 #include "World/RTSGroundColor.h"
-#include "World/RTSWorldPreview.h"
+#include "World/RTSWorldMap.h"
 #include "Player/RTSCameraPawn.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "EngineUtils.h"
@@ -28,8 +28,8 @@ struct FRTSWorldCheck
 		Pawn->PanBy({-20, 20, 0});
 		if (Pawn->GetActorLocation() != FVector(15990, -15990, 100))
 			return false;
-		TActorIterator<ARTSWorldPreview> Preview(World);
-		if (!Preview)
+		TActorIterator<ARTSWorldMap> Surface(World);
+		if (!Surface)
 			return false;
 		const int32 Span = FMath::RoundToInt(2 * DrawLimit / CellSize);
 		TBitArray<> Covered(false, Span * Span);
@@ -37,7 +37,7 @@ struct FRTSWorldCheck
 		int32 Total = 0;
 		for (int32 Kind = 0; Kind < Count; ++Kind)
 		{
-			auto* Layer = Preview->TerrainLayers[Kind].Get();
+			auto* Layer = Surface->TerrainLayers[Kind].Get();
 			if (!Layer || !Layer->GetStaticMesh() || Layer->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
 				return false;
 			Total += Layer->GetInstanceCount();
@@ -52,7 +52,7 @@ struct FRTSWorldCheck
 				Hash = HashCombine(Hash, GetTypeHash(P));
 				if (Kind == Ripple || Kind == Pebble)
 				{
-					const float Wet = WaterWeight(Preview->Layout, Preview->ActiveSeed, P);
+					const float Wet = WaterWeight(Surface->Layout, Surface->ActiveSeed, P);
 					if ((Kind == Ripple && Wet < .649f) || (Kind == Pebble && Wet > .281f))
 						return false;
 				}
@@ -63,19 +63,19 @@ struct FRTSWorldCheck
 				if (Id < 0 || Id >= Covered.Num() || Covered[Id])
 					return false;
 				Covered[Id] = true;
-				const auto Tile = Preview->Layout.Tiles[Index(P)];
+				const auto Tile = Surface->Layout.Tiles[Index(P)];
 				if (Kind != (Tile == Rock ? Grass : Tile))
 					return false;
 			}
 		}
-		if (Covered.CountSetBits() != Span * Span || !Preview->Barriers->GetInstanceCount())
+		if (Covered.CountSetBits() != Span * Span || !Surface->Barriers->GetInstanceCount())
 			return false;
 		UE_LOG(LogTemp, Display, TEXT("WorldCheck ground=%d display=%d instances=%d layoutHash=%u"), Cells * Cells,
 		       Span * Span, Total, Hash);
 		FLayout Replay;
-		Replay.Generate(Preview->ActiveSeed, Preview->Layout.Type);
-		if (Replay.Tiles != Preview->Layout.Tiles || Replay.Regions != Preview->Layout.Regions ||
-		    Replay.Camps != Preview->Layout.Camps)
+		Replay.Generate(Surface->ActiveSeed, Surface->Layout.Type, Surface->Generation);
+		if (Replay.Tiles != Surface->Layout.Tiles || Replay.Regions != Surface->Layout.Regions ||
+		    Replay.Camps != Surface->Layout.Camps)
 			return false;
 		for (auto Type : {ERTSMapType::Plains, ERTSMapType::Canyon, ERTSMapType::Lakes, ERTSMapType::Forest,
 		                  ERTSMapType::Basin, ERTSMapType::Mountains})
@@ -85,7 +85,7 @@ struct FRTSWorldCheck
 			for (int32 Seed = 0; Seed <= 1000; ++Seed)
 			{
 				FLayout Plan;
-				Plan.Generate(Seed, Type);
+				Plan.Generate(Seed, Type, Surface->Generation);
 				if (!Plan.Connected() || Plan.Ore.Num() != 3 || Plan.Crystals.Num() != 3 || Plan.Camps.Num() != 2)
 				{
 					UE_LOG(LogTemp, Error, TEXT("WorldCheck layout seed=%d"), Seed);

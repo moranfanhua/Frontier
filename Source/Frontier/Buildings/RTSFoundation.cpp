@@ -7,6 +7,8 @@
 #include "Units/RTSUnit.h"
 #include "Units/RTSUnitDefinition.h"
 #include "RTSIncomeComponent.h"
+#include "World/RTSWorldMap.h"
+#include "EngineUtils.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -146,7 +148,11 @@ void ARTSFoundation::BeginPlay()
 
 	UE_LOG(LogTemp, Display, TEXT("Unit Spawn Location: %s"), *GetUnitSpawnLocation().ToString());
 
-	// 启动基地资源生产
+	if (GetNetMode() != NM_Standalone || !TActorIterator<ARTSWorldMap>(GetWorld()))
+		StartBaseIncome();
+}
+void ARTSFoundation::StartBaseIncome()
+{
 	IncomeComponent->StartIncome(IncomeAmount, IncomeInterval);
 }
 

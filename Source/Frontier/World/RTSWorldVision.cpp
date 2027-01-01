@@ -1,4 +1,4 @@
-#include "World/RTSWorldPreview.h"
+#include "World/RTSWorldMap.h"
 #include "World/RTSWorldImage.h"
 #include "World/RTSSpace.h"
 #include "Match/RTSOwnershipComponent.h"
@@ -6,6 +6,9 @@
 #include "Match/RTSRelic.h"
 #include "Buildings/ResourceNode.h"
 #include "Buildings/Extractor.h"
+#include "Buildings/RTSFoundation.h"
+#include "Buildings/RTSResearchLab.h"
+#include "Units/RTSUnitDefinition.h"
 #include "Buildings/RTSConstructionSite.h"
 #include "Units/RTSUnit.h"
 #include "GameFramework/PlayerController.h"
@@ -14,7 +17,7 @@
 #include "Engine/Texture2D.h"
 #include "Misc/App.h"
 
-void ARTSWorldPreview::Survey(APlayerController* PC)
+void ARTSWorldMap::Survey(APlayerController* PC)
 {
 	using namespace RTSWorld;
 	auto* Player = PC->GetPlayerState<ARTSPlayerState>();
@@ -36,7 +39,15 @@ void ARTSWorldPreview::Survey(APlayerController* PC)
 		auto* Unit = Cast<ARTSUnit>(Actor);
 		if (Unit && Unit->IsDead())
 			continue;
-		const int32 Range = Unit ? (Unit->GetUnitType() == ERTSUnitType::Scout ? 8 : 5) : 6;
+		if (auto* Site = Cast<ARTSConstructionSite>(Actor); Site && !Site->IsBuilt())
+			continue;
+		const int32 Radius = Unit ? (Unit->GetDefinition() ? Unit->GetDefinition()->SightCells : 0)
+		                     : Actor->IsA<ARTSFoundation>() ? Vision->Foundation
+		                     : Actor->IsA<ARTSTower>()      ? Vision->Tower
+		                                                    : Vision->Standard;
+		const int32 Range = FMath::Clamp(Radius, 0, Cells / 2);
+		if (!Range)
+			continue;
 		const int32 Id = Index(Actor->GetActorLocation());
 		for (int32 X = -Range; X <= Range; ++X)
 			for (int32 Y = -Range; Y <= Range; ++Y)
@@ -45,7 +56,7 @@ void ARTSWorldPreview::Survey(APlayerController* PC)
 	}
 }
 
-void ARTSWorldPreview::UploadFog()
+void ARTSWorldMap::UploadFog()
 {
 	using namespace RTSWorld;
 	if (Sight == UploadedSight)
@@ -78,7 +89,7 @@ void ARTSWorldPreview::UploadFog()
 	UploadedSight = Sight;
 }
 
-bool ARTSWorldPreview::Concealed(const AActor* Actor) const
+bool ARTSWorldMap::Concealed(const AActor* Actor) const
 {
 	if (!Actor || Actor->IsA<ARTSRelic>())
 		return false;
@@ -88,7 +99,7 @@ bool ARTSWorldPreview::Concealed(const AActor* Actor) const
 	return Team && Team->HasValidPlayer() && Team->GetTeamID() != 0 && !Visible(Actor->GetActorLocation());
 }
 
-void ARTSWorldPreview::IgnoreImages(FCollisionQueryParams& Query, const AActor* Actor) const
+void ARTSWorldMap::IgnoreImages(FCollisionQueryParams& Query, const AActor* Actor) const
 {
 	if (auto* List = Images.Find(const_cast<AActor*>(Actor)))
 		for (auto Ref : *List)
@@ -96,7 +107,7 @@ void ARTSWorldPreview::IgnoreImages(FCollisionQueryParams& Query, const AActor* 
 				Query.AddIgnoredActor(Ref.Get());
 }
 
-void ARTSWorldPreview::UpdateImages(APlayerController* PC, bool bRefreshStatic)
+void ARTSWorldMap::UpdateImages(APlayerController* PC, bool bRefreshStatic)
 {
 	using namespace RTSWorld;
 	auto Hide = [PC](AActor* Item, bool Hidden)
@@ -170,7 +181,7 @@ void ARTSWorldPreview::UpdateImages(APlayerController* PC, bool bRefreshStatic)
 		}
 }
 
-void ARTSWorldPreview::Tick(float DeltaSeconds)
+void ARTSWorldMap::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	FinishGround();

@@ -25,6 +25,7 @@ public:
 	void TrackRelic(class ARTSRelic* Relic);
 	ARTSRelic* GetRelic() const;
 	void LockBattlefield(ERTSBattleResult Result);
+	void SetWorldLoading(bool Loading, bool Failure = false);
 	bool IsBattlefieldLocked() const
 	{
 		return bBattlefieldLocked;

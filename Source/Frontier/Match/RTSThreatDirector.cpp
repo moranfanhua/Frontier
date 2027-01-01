@@ -174,6 +174,8 @@ void URTSThreatDirector::Start(ARTSPlayerState* Team, ARTSFoundation* Base, cons
 		for (auto Offset : Rules->TowerOffsets)
 			Towers.Add(SpawnFort(Rules->Headquarters + Offset, false));
 	NextEvent = Rules->FirstAttack - Rules->RallySeconds;
+	if (CastChecked<ARTSGameMode>(GetOwner())->WorldMap.IsValid())
+		NextEvent += GetWorld()->GetTimeSeconds();
 	GetWorld()->GetTimerManager().SetTimer(Clock, this, &URTSThreatDirector::TickThreat, .5f, true);
 }
 void URTSThreatDirector::Stop()
@@ -513,8 +515,14 @@ void URTSThreatDirector::Dispatch(float Now)
 		Points = FMath::Min(Points, 120);
 	float Launch = Now + Rules->RallySeconds;
 	bool Started = false;
-	if (!CastChecked<ARTSGameMode>(GetOwner())->WorldMap.IsValid() &&
-	    (Camps.IsEmpty() || (Wave > 0 && Random.FRand() < .13f)))
+	const bool RandomWorld = CastChecked<ARTSGameMode>(GetOwner())->WorldMap.IsValid();
+	if (RandomWorld && Camps.IsEmpty())
+	{
+		// 没有边界刷兵点。总部远征也要支付兵力并等待整备。
+		if (HQ.IsValid() && HQ->ReadyAt <= Now && HQ->Reserve >= 40)
+			Started = Muster(HQ.Get(), MissionType::Raid, FMath::Clamp(Points, 40, 155), Launch, 0);
+	}
+	else if (!RandomWorld && (Camps.IsEmpty() || (Wave > 0 && Random.FRand() < .13f)))
 		Started = Muster(nullptr, MissionType::Raid, FMath::Clamp(Points, 40, 155), Launch, 0);
 	else if (Available.Num())
 	{

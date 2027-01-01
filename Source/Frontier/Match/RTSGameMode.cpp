@@ -1,5 +1,5 @@
 #include "RTSGameMode.h"
-#include "World/RTSWorldPreview.h"
+#include "World/RTSWorldMap.h"
 #include "RTSVictory.h"
 #include "RTSThreatDirector.h"
 #include "RTSPopulationGrowthComponent.h"
@@ -11,6 +11,8 @@
 #include "Combat/RTSGuardComponent.h"
 #include "Buildings/RTSFoundation.h"
 #include "NavigationSystem.h"
+#include "NavigationPath.h"
+#include "Kismet/GameplayStatics.h"
 #include "Components/CapsuleComponent.h"
 
 #include "GameFramework/PlayerController.h"
@@ -122,10 +124,15 @@ void ARTSGameMode::StartPlay()
 	UWorld* World = GetWorld();
 	if (GetNetMode() != NM_Standalone || !TActorIterator<ARTSFoundation>(World))
 		return;
-	TActorIterator<ARTSWorldPreview> Map(World);
+	TActorIterator<ARTSWorldMap> Map(World);
 	if (Map)
 	{
 		WorldMap = *Map;
+		StartupTime = World->GetTimeSeconds();
+		if (auto* PC = World->GetFirstPlayerController<ARTSPlayerController>())
+			PC->SetWorldLoading(true);
+		if (!Map->Layout.Connected())
+			return RecoverWorld(TEXT("layout"));
 		const auto& Plan = Map->Layout;
 		RelicLocation = Plan.Relic;
 		const FVector Facing = (-Plan.Relic).GetSafeNormal2D();
@@ -158,25 +165,66 @@ void ARTSGameMode::StartPlay()
 	StartColony();
 }
 
+bool ARTSGameMode::NavigationReady() const
+{
+	auto* World = GetWorld();
+	if (!FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) ||
+	    UNavigationSystemV1::IsNavigationBeingBuiltOrLocked(World))
+		return false;
+	TActorIterator<ARTSFoundation> Base(World);
+	if (!Base)
+		return false;
+	const auto Exit = Base->GetUnitSpawnLocation();
+	auto Reachable = [World, Exit](FVector Goal)
+	{
+		auto* Route = UNavigationSystemV1::FindPathToLocationSynchronously(World, Exit, Goal);
+		return Route && Route->IsValid() && !Route->IsPartial();
+	};
+	const auto& Plan = WorldMap->Layout;
+	if (!Reachable(Plan.Relic) || !Reachable(Plan.Headquarters))
+		return false;
+	for (auto Camp : Plan.Camps)
+		if (!Reachable(Camp))
+			return false;
+	return true;
+}
+void ARTSGameMode::RecoverWorld(const TCHAR* Reason)
+{
+	auto* World = GetWorld();
+	if (!WorldMap.IsValid())
+		return;
+	auto* PC = World->GetFirstPlayerController<ARTSPlayerController>();
+	const int32 Attempt = FMath::Max(0, UGameplayStatics::GetIntOption(OptionsString, TEXT("WorldAttempt"), 0));
+	const int32 Seed = WorldMap->ActiveSeed;
+	UE_LOG(LogTemp, Warning, TEXT("World startup failed %s seed=%d attempt=%d"), Reason, Seed, Attempt);
+	const bool Exhausted = Attempt >= FMath::Clamp(WorldMap->Generation->RetryLimit, 0, 5);
+	if (PC)
+		PC->SetWorldLoading(true, Exhausted);
+	if (Exhausted)
+	{
+		if (PC)
+			SetPause(PC);
+		return;
+	}
+	const auto Options =
+	    FString::Printf(TEXT("WorldAttempt=%d?RecoverySeed=%d"), Attempt + 1, Seed == MAX_int32 ? 1 : Seed + 1);
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true, Options);
+}
 void ARTSGameMode::StartColony()
 {
 	auto* World = GetWorld();
 	if (WorldMap.IsValid())
 	{
-		auto* System = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-		FNavLocation Projected;
-		if (!System || UNavigationSystemV1::IsNavigationBeingBuiltOrLocked(World) ||
-		    !System->ProjectPointToNavigation(RelicLocation, Projected, FVector(100)))
+		if (!NavigationReady())
 		{
-			if (++NavAttempts > 300)
-			{
-				UE_LOG(LogTemp, Error, TEXT("RTS world navigation unavailable"));
-				return;
-			}
+			if (World->GetTimeSeconds() - StartupTime >= WorldMap->Generation->NavigationTimeout)
+				return RecoverWorld(TEXT("navigation"));
 			FTimerHandle Retry;
 			World->GetTimerManager().SetTimer(Retry, this, &ARTSGameMode::StartColony, .1f, false);
 			return;
 		}
+		if (auto* Controller = World->GetFirstPlayerController<ARTSPlayerController>())
+			Controller->SetWorldLoading(false);
 	}
 	SetupRelic();
 	if (!TActorIterator<ARTSCrystalNode>(World))
@@ -197,6 +245,8 @@ void ARTSGameMode::StartColony()
 				{
 					UE_LOG(LogTemp, Warning, TEXT("RTS Civilians: spawned %d/%d, check housing, worker and exit"),
 					       Index, InitialCivilians);
+					if (WorldMap.IsValid())
+						return RecoverWorld(TEXT("population"));
 					break;
 				}
 			}
@@ -205,6 +255,8 @@ void ARTSGameMode::StartColony()
 			break;
 		}
 	}
+	if (WorldMap.IsValid() && (!HomeBase.IsValid() || !Relic.IsValid()))
+		return RecoverWorld(TEXT("base or relic"));
 	const URTSUnitDefinition* Soldier = nullptr;
 	for (TActorIterator<ARTSFoundation> It(World); It; ++It)
 	{
@@ -216,14 +268,15 @@ void ARTSGameMode::StartColony()
 	if (!Soldier || !Soldier->IsConfigured() || !Nav || !Soldier->Abilities.Contains(ERTSUnitAbility::Attack))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Guard spawn: check soldier definition and navigation"));
-		return;
+		return RecoverWorld(TEXT("soldier"));
 	}
 
 	// 独立 PvE 身份，无玩家控制器，也不占用玩家人口。
 	auto* Enemy = World->SpawnActor<ARTSPlayerState>();
 	if (!Enemy)
-		return;
+		return RecoverWorld(TEXT("enemy"));
 	Enemy->InitializePlayerIdentity(MAX_int32, MAX_int32);
+	int SpawnedGuards = 0;
 	for (const auto& Post : GuardPosts)
 	{
 		FNavLocation Feet;
@@ -252,9 +305,17 @@ void ARTSGameMode::StartColony()
 		Guard->SightRadius = Post.SightRadius;
 		Guard->LeashRadius = FMath::Max(Post.SightRadius, Post.LeashRadius);
 		Guard->RegisterComponent();
+		++SpawnedGuards;
 		Unit->RefreshAppearance();
 		UE_LOG(LogTemp, Display, TEXT("RTS Guard spawn: %s HP=%d Damage=%d %s"), *Unit->GetName(), Stats->MaxHealth,
 		       Stats->AttackDamage, *Unit->GetActorLocation().ToString());
+	}
+	if (WorldMap.IsValid())
+	{
+		if (SpawnedGuards != GuardPosts.Num())
+			return RecoverWorld(TEXT("guard"));
+		HomeBase->StartBaseIncome();
+		UE_LOG(LogTemp, Display, TEXT("World startup ready seed=%d"), WorldMap->ActiveSeed);
 	}
 	Director->Start(Enemy, HomeBase.Get(), Soldier);
 	Victory->Start(PC ? PC->GetPlayerState<ARTSPlayerState>() : nullptr, Director, Relic.Get());
