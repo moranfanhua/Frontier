@@ -193,6 +193,7 @@ struct FRTSResearchCheck
 			      VERIFY_TECH(Lab->Assign(People[1], P) && Lab->Assign(People[2], P) && !Lab->Assign(People[3], P));
 			      VERIFY_TECH(P->AvailableCivilians() == 1 && P->GetTotalPopulation() == 8);
 			      P->AddResources(600);
+			      VERIFY_TECH(P->Exchange({}, FRTSBundle(0, 0, 1)));
 			      Sel->SelectActor(First, false);
 			      auto* Other = Cast<ARTSResearchLab>(Build->PlaceAt(2, FVector(100, 670, 0), 0));
 			      VERIFY_TECH(Other != nullptr);

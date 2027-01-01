@@ -236,7 +236,7 @@ ERTSTrainResult ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, 
 	}
 
 	// 检查资源是否充足
-	if (!RequestingPlayer->CanAfford(Definition->TrainingCost))
+	if (!RequestingPlayer->CanPay(TrainingBill(Definition)))
 	{
 		UE_LOG(LogTemp, Display, TEXT("RTS Queue: Not enough resources"));
 		return ERTSTrainResult::NotEnoughResources;
@@ -260,14 +260,14 @@ ERTSTrainResult ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, 
 	// 保存下单时的数据快照
 	Order.UnitClass = Definition->UnitClass;
 	Order.Duration = Definition->TrainingTime * (RequestingPlayer->GetResearch()->Has(ERTSTech::Drill) ? .75f : 1.f);
-	Order.PaidCost = Definition->TrainingCost;
+	Order.PaidCost = TrainingBill(Definition);
 	Order.ReservedPopulation = Definition->PopulationCost;
 
 	if (!RequestingPlayer->TryReservePopulation(this, Order.OrderId, Order.ReservedPopulation))
 	{
 		return ERTSTrainResult::Rejected;
 	}
-	if (!IsValid(this) || !IsValid(RequestingPlayer) || !RequestingPlayer->TrySpendResources(Order.PaidCost))
+	if (!IsValid(this) || !IsValid(RequestingPlayer) || !RequestingPlayer->Spend(Order.PaidCost))
 	{
 		if (IsValid(RequestingPlayer))
 		{
@@ -281,7 +281,7 @@ ERTSTrainResult ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, 
 	{
 		if (IsValid(RequestingPlayer) && RequestingPlayer->ReleasePopulationReservation(this, Order.OrderId))
 		{
-			RequestingPlayer->AddResources(Order.PaidCost);
+			RequestingPlayer->Refund(Order.PaidCost);
 		}
 		return ERTSTrainResult::Rejected;
 	}
@@ -289,7 +289,7 @@ ERTSTrainResult ARTSFoundation::TryTrainUnit(ARTSPlayerState* RequestingPlayer, 
 	TrainingQueue.Add(Order);
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Queue Added: Foundation=%s Id=%s Asset=%s Cost=%d Count=%d"), *GetName(),
-	       *Order.OrderId.ToString(), *GetNameSafe(Order.Definition.Get()), Order.PaidCost, TrainingQueue.Num());
+	       *Order.OrderId.ToString(), *GetNameSafe(Order.Definition.Get()), Order.PaidCost.Ore, TrainingQueue.Num());
 
 	// 第一张订单需要启动计时器
 	if (TrainingQueue.Num() == 1)
@@ -409,9 +409,9 @@ void ARTSFoundation::ClearTrainingQueue(bool bRefund)
 		const bool bReleased = Payer->ReleasePopulationReservation(this, Order.OrderId);
 		if (bReleased && bRefund && IsValid(Payer))
 		{
-			Payer->AddResources(Order.PaidCost);
+			Payer->Refund(Order.PaidCost);
 			UE_LOG(LogTemp, Display, TEXT("RTS Queue Refunded: Id=%s Amount=%d"), *Order.OrderId.ToString(),
-			       Order.PaidCost);
+			       Order.PaidCost.Ore);
 		}
 	}
 	OnProductionChanged.Broadcast();
@@ -1077,10 +1077,10 @@ bool ARTSFoundation::TryCancelTraining(ARTSPlayerState* RequestingPlayer, FGuid 
 	}
 
 	// 获取下单时的实际支付金额
-	const int32 Refund = TrainingQueue[Index].PaidCost;
+	const auto Refund = TrainingQueue[Index].PaidCost;
 
 	// 防止非法退款金额和整数溢出
-	if (Refund <= 0 || Refund > MAX_int32 - RequestingPlayer->GetResources())
+	if (!Refund.Valid() || Refund.Empty())
 	{
 		return false;
 	}
@@ -1097,7 +1097,7 @@ bool ARTSFoundation::TryCancelTraining(ARTSPlayerState* RequestingPlayer, FGuid 
 	// 返还实际支付的资源
 	if (IsValid(RequestingPlayer))
 	{
-		RequestingPlayer->AddResources(Refund);
+		RequestingPlayer->Refund(Refund);
 	}
 
 	// 人口或资源通知期间，基地可能已经被销毁
@@ -1201,4 +1201,13 @@ bool ARTSFoundation::TryRetire(ARTSPlayerState* Player, ARTSUnit* Unit)
 	for (auto* Person : People)
 		Person->Destroy();
 	return false;
+}
+
+FRTSBundle ARTSFoundation::TrainingBill(const URTSUnitDefinition* Def)
+{
+	if (!Def)
+		return {};
+	return FRTSBundle(Def->TrainingCost, Def->UnitType == ERTSUnitType::Soldier ? 2
+	                                     : Def->UnitType == ERTSUnitType::Scout ? 1
+	                                                                            : 0);
 }

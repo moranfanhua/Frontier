@@ -285,7 +285,7 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 		if (IsValid(Requester))
 		{
 			Requester->OnBuildFeedback.Broadcast(FText::Format(
-			    NSLOCTEXT("RTS", "BuildCost", "资源不足，建造需要 {0} 资源"), FText::AsNumber(BuildCost)));
+			    NSLOCTEXT("RTS", "BuildCost", "资源不足，建造需要 {0} 矿石"), FText::AsNumber(BuildCost)));
 		}
 
 		return false;
@@ -563,10 +563,10 @@ void URTSBuilderComponent::FinishConstruction()
 			UE_LOG(LogTemp, Warning, TEXT("RTS Build: Extractor failed, refund %d"), BuildCost);
 
 			// 退还建造费用
-			Player->AddResources(BuildCost);
+			Player->Refund(FRTSBundle(BuildCost));
 
 			// 设置退款反馈
-			Message = FText::Format(NSLOCTEXT("RTS", "BuildRefund", "设施创建失败，已退还 {0} 资源"),
+			Message = FText::Format(NSLOCTEXT("RTS", "BuildRefund", "设施创建失败，已退还 {0} 矿石"),
 			                        FText::AsNumber(BuildCost));
 		}
 	}

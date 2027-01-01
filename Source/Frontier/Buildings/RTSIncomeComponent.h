@@ -3,12 +3,14 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "TimerManager.h"
+#include "Match/RTSEconomy.h"
 
 #include "RTSIncomeComponent.generated.h"
 
 enum class ERTSIncomeType : uint8
 {
 	Resources,
+	Industry,
 	Food
 };
 
@@ -23,10 +25,13 @@ public:
 	// 启动资源生产
 	bool StartIncome(int32 Amount, float Interval, ERTSIncomeType Type = ERTSIncomeType::Resources);
 	int32 Yield() const;
-	float PerMinute() const
-	{
-		return IsIncomeActive() && !IsPaused() ? Yield() * Cycles : 0;
-	}
+	float PerMinute() const;
+	void StartProcess();
+	const FRTSRecipe* Recipe() const;
+	void NextRecipe();
+	FString Blocked() const;
+	float EffectiveCycles() const;
+	FRTSBundle Inputs() const;
 	ERTSIncomeType Kind() const
 	{
 		return OutputType;
@@ -45,7 +50,12 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	int RecipeIndex = 0;
+	double Progress = 0;
 	float Cycles = 0;
+	class ARTSPlayerState* Account() const;
+	float Speed() const;
+
 	int32 BaseAmount = 0;
 	ERTSIncomeType OutputType = ERTSIncomeType::Resources;
 	// 收入定时器句柄

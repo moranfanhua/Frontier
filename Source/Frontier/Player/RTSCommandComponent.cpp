@@ -54,7 +54,7 @@ ERTSContextResult URTSCommandComponent::HandleContextCommand(AActor* Target, con
 		return bIssued ? ERTSContextResult::AttackIssued : ERTSContextResult::NeedsAttacker;
 	}
 
-	if (auto* Lab = Cast<ARTSResearchLab>(Target); Lab && Lab->IsBuilt() && Player && PC->CanControlActor(Lab))
+	if (auto* Lab = Cast<ARTSWorkplace>(Target); Lab && Lab->IsBuilt() && Player && PC->CanControlActor(Lab))
 	{
 		auto Units = Selection.GetUnits();
 		int32 Count = 0;
@@ -62,7 +62,7 @@ ERTSContextResult URTSCommandComponent::HandleContextCommand(AActor* Target, con
 			if (Lab->Assign(Ref.Get(), Player))
 				++Count;
 		Player->OnBuildFeedback.Broadcast(
-		    FText::FromString(Count ? FString::Printf(TEXT("已派遣 %d 名平民前往研究所"), Count)
+		    FText::FromString(Count ? FString::Printf(TEXT("已派遣 %d 名平民前往岗位"), Count)
 		                            : FString(TEXT("请选择平民，检查岗位与通路"))));
 		return Count ? ERTSContextResult::MoveIssued : ERTSContextResult::Ignored;
 	}

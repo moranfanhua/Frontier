@@ -4,12 +4,15 @@
 #include "Match/RTSResearchComponent.h"
 #include "RTSResearchLab.generated.h"
 
-UCLASS()
-class FRONTIER_API ARTSResearchLab : public ARTSConstructionSite
+UCLASS(Abstract)
+class FRONTIER_API ARTSWorkplace : public ARTSConstructionSite
 {
 	GENERATED_BODY()
 public:
-	ARTSResearchLab();
+	int Seats() const
+	{
+		return Process == ERTSProcess::Workshop ? 1 : (IsUpgraded() ? 4 : 3);
+	}
 	bool Assign(ARTSUnit* Person, ARTSPlayerState* Account);
 	bool Contains(ARTSUnit* Person) const;
 	int32 Staff() const;
@@ -32,6 +35,13 @@ private:
 	void CancelArrival(ARTSUnit* Person);
 };
 
+UCLASS()
+class FRONTIER_API ARTSResearchLab : public ARTSWorkplace
+{
+	GENERATED_BODY()
+public:
+	ARTSResearchLab();
+};
 UCLASS()
 class FRONTIER_API ARTSGreenhouse : public ARTSPlanter
 {

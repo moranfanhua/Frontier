@@ -52,6 +52,7 @@ class SRTSBattleHUD final : public SLeafWidget
 		Order,
 		Cancel,
 		Upgrade,
+		Recipe,
 		Pause,
 		Withdraw,
 		Inspect,
@@ -67,6 +68,9 @@ class SRTSBattleHUD final : public SLeafWidget
 		Blocked,
 		Idle,
 		Contest,
+		Power,
+		Storage,
+		Shortage,
 		Message
 	};
 	enum Destination
@@ -93,6 +97,8 @@ class SRTSBattleHUD final : public SLeafWidget
 	TWeakObjectPtr<ARTSFoundation> Base;
 	TArray<TWeakObjectPtr<ARTSUnit>> Workers;
 	TArray<TWeakObjectPtr<AResourceNode>> Mines;
+	double Outputs[4] = {}, Inputs[4] = {};
+	TWeakObjectPtr<ARTSConstructionSite> Stalled;
 	int NextWorker = 0, NextMine = 0;
 	int Counts[3] = {};
 	double BaseRate = 0, MineRate = 0, FarmRate = 0, NextSample = -1;
@@ -112,6 +118,9 @@ class SRTSBattleHUD final : public SLeafWidget
 		NextSample = W->GetTimeSeconds() + .25;
 		BaseRate = MineRate = FarmRate = 0;
 		Workers.Reset();
+		Stalled.Reset();
+		for (int i = 0; i < 4; ++i)
+			Outputs[i] = Inputs[i] = 0;
 		Mines.Reset();
 		Base.Reset();
 		for (auto& n : Counts)
@@ -147,6 +156,22 @@ class SRTSBattleHUD final : public SLeafWidget
 			auto* Income = Actor->FindComponentByClass<URTSIncomeComponent>();
 			if (!Income || !Income->IsIncomeActive() || URTSResearchComponent::For(Actor) != P->GetResearch())
 				continue;
+			if (auto* Site = Cast<ARTSConstructionSite>(Actor))
+			{
+				if (!Income->Blocked().IsEmpty() && !Stalled.IsValid())
+					Stalled = Site;
+				const auto costs = Income->Inputs();
+				const auto* Recipe = Income->Recipe();
+				double cycles = Income->EffectiveCycles();
+				for (int i = 0; i < 4; ++i)
+				{
+					Inputs[i] += costs.At(i) * cycles;
+					if (Recipe)
+						Outputs[i] += Recipe->Output.At(i) * cycles;
+				}
+				if (Recipe)
+					continue;
+			}
 			if (Income->Kind() == ERTSIncomeType::Food)
 				FarmRate += Income->PerMinute();
 			else if (Actor->IsA<ARTSFoundation>())
@@ -173,6 +198,17 @@ class SRTSBattleHUD final : public SLeafWidget
 			A.Add(Blocked);
 		if (P->GetResearch()->Current() == ERTSTech::None)
 			A.Add(Idle);
+		if (P->Grid().Factor() < 1)
+			A.Add(Power);
+		if (Stalled.IsValid())
+			A.Add(Shortage);
+		const auto limits = P->Capacity();
+		for (int i = 0; i < 4; ++i)
+			if (P->Inventory().At(i) >= limits.At(i))
+			{
+				A.Add(Storage);
+				break;
+			}
 		if (PC->GetRelic() && PC->GetRelic()->GetCaptureState() == ERTSRelicState::Contested)
 			A.Add(Contest);
 		if (!PC->Feedback.IsEmpty() && PC->GetWorld()->GetTimeSeconds() < PC->FeedbackUntil)
@@ -224,6 +260,21 @@ class SRTSBattleHUD final : public SLeafWidget
 			case Idle:
 				hit.Kind = Action::Research;
 				break;
+			case Shortage:
+				if (auto* Site = Stalled.Get())
+				{
+					PC->CancelPlacement();
+					Selection->SelectActor(Site, false);
+					if (APawn* Pawn = PC->GetPawn())
+					{
+						auto loc = Site->GetActorLocation();
+						loc.Z = Pawn->GetActorLocation().Z;
+						Pawn->SetActorLocation(loc);
+					}
+				}
+				return;
+			case Storage:
+			case Power:
 			case Hunger:
 			case Deficit:
 			case Full:
@@ -290,8 +341,15 @@ class SRTSBattleHUD final : public SLeafWidget
 		case Action::Upgrade:
 			PC->UpgradeSelected();
 			break;
+		case Action::Recipe:
+			if (auto* Site = Cast<ARTSConstructionSite>(Selection->GetNonUnit());
+			    Site && Site->IsBuilt() && PC->CanControlActor(Site))
+				Site->GetProduction()->NextRecipe();
+			break;
 		case Action::Pause:
-			PC->TogglePlanter();
+			if (auto* Site = Cast<ARTSConstructionSite>(Selection->GetNonUnit());
+			    Site && Site->IsBuilt() && PC->CanControlActor(Site))
+				Site->GetProduction()->TogglePaused();
 			break;
 		case Action::Withdraw:
 			PC->WithdrawResearcher();
@@ -399,11 +457,28 @@ public:
 		const float Z = Scale(G), H = G.GetLocalSize().Y / Z, W = G.GetLocalSize().X / Z;
 		const double Food = FarmRate - P->GetTotalPopulation();
 		auto Num = [](int n) { return FString::FromInt(n); };
-		const FString Values[] = {Num(P->GetResources()), Num(FMath::FloorToInt(Growth->GetFood())),
-		                          Num(P->GetTotalPopulation()), FString::Printf(TEXT("%.1f /s"), R->Rate())};
-		const double Changes[] = {BaseRate + MineRate, Food};
-		const FString Deltas[] = {FString::Printf(TEXT("%+.0f"), Changes[0]),
-		                          FString::Printf(TEXT("%+.0f"), Changes[1])};
+		auto grid = P->Grid();
+		const auto& Stock = P->Inventory();
+		const FString Values[] = {Num(P->GetResources()),
+		                          Num(FMath::FloorToInt(Growth->GetFood())),
+		                          Num(P->GetTotalPopulation()),
+		                          FString::Printf(TEXT("%.1f /s"), R->Rate()),
+		                          Num(Stock.Metal),
+		                          Num(Stock.Parts),
+		                          Num(Stock.Water),
+		                          FString::Printf(TEXT("%+d"), grid.Supply - grid.Demand)};
+		const double Changes[] = {BaseRate + MineRate + Outputs[0] - Inputs[0],
+		                          Food,
+		                          0,
+		                          0,
+		                          Outputs[1] - Inputs[1],
+		                          Outputs[2] - Inputs[2],
+		                          Outputs[3] - Inputs[3],
+		                          0};
+		FString Deltas[8];
+		for (int i = 0; i < 8; ++i)
+			if (FMath::Abs(Changes[i]) > .01)
+				Deltas[i] = FString::Printf(TEXT("%+.0f"), Changes[i]);
 		auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		auto Box = [&](float x, float y, float w, float h, C c, int layer = 1)
 		{
@@ -482,6 +557,20 @@ public:
 				Path({{-9, -2}, {-9, 10}, {9, 10}, {9, -2}});
 				Path({{-3, 10}, {-3, 2}, {3, 2}, {3, 10}});
 				break;
+			case 12:
+				Path({{-11, 6}, {-5, -6}, {6, -6}, {11, 6}, {-11, 6}});
+				Path({{-6, 5}, {0, -6}});
+				break;
+			case 13:
+				Path({{-11, -6}, {0, -12}, {11, -6}, {11, 6}, {0, 12}, {-11, 6}, {-11, -6}});
+				Path({{-3, -3}, {3, -3}, {3, 3}, {-3, 3}, {-3, -3}});
+				break;
+			case 14:
+				Path({{0, -12}, {8, 1}, {8, 6}, {4, 10}, {-4, 10}, {-8, 6}, {-8, 1}, {0, -12}});
+				break;
+			case 15:
+				Path({{3, -12}, {-8, 2}, {0, 2}, {-3, 12}, {9, -3}, {1, -3}, {3, -12}});
+				break;
 			case 11:
 				Path({{0, -12}, {10, -8}, {9, 3}, {5, 8}, {0, 11}, {-5, 8}, {-9, 3}, {-10, -8}, {0, -12}});
 				Path({{-5, 0}, {5, 0}});
@@ -491,21 +580,21 @@ public:
 		};
 		auto Stat = [&](int i, float left, float y)
 		{
-			const C colors[] = {Gold, Mint, Blue, Violet};
+			const C colors[] = {Gold, Mint, Blue, Violet, Grey, Violet, Blue, Gold};
 			constexpr float IconRadius = 12.f, TextOffset = 23.f, Gap = 10.f;
 			int size = 16;
 			float MainWidth = Measure->Measure(FStringView(Values[i]), Font(size, true)).X / Z;
 			const float DeltaWidth =
-			    i < 2 ? Gap + Measure->Measure(FStringView(Deltas[i]), Font(12, false)).X / Z : 0.f;
+			    !Deltas[i].IsEmpty() ? Gap + Measure->Measure(FStringView(Deltas[i]), Font(12, false)).X / Z : 0.f;
 			while (size > 10 && IconRadius + TextOffset + MainWidth + DeltaWidth > SlotWidth - 8)
 			{
 				MainWidth = Measure->Measure(FStringView(Values[i]), Font(--size, true)).X / Z;
 			}
 			const float GroupWidth = IconRadius + TextOffset + MainWidth + DeltaWidth;
 			const float x = left + (SlotWidth - GroupWidth) * .5f + IconRadius;
-			Icon(i, x, y, colors[i]);
-			const float End = Label(x + TextOffset, y, Values[i], size, White);
-			if (i < 2)
+			Icon(i < 4 ? i : i + 8, x, y, colors[i]);
+			const float End = Label(x + TextOffset, y, Values[i], size, i == 7 && grid.Factor() < 1 ? Red : White);
+			if (!Deltas[i].IsEmpty())
 				Label(End + Gap, y + 1, Deltas[i], 12, Changes[i] < 0 ? Red : Mint, false);
 		};
 
@@ -530,9 +619,14 @@ public:
 		Panel(0, 0, W, 58);
 		Hit(0, 0, W, 58, Action::Block);
 		Box(0, 57, W, 1, Edge, 2);
-		for (int i = 0; i < 4; ++i)
+		int columnIndex = 0;
+		for (int i = 0; i < 8; ++i)
 		{
-			float x = i * SlotWidth;
+			if (i >= 4 && i <= 6 && !P->Discovered(i - 3))
+				continue;
+			if (i == 7 && grid.Demand == 0 && grid.Supply == P->EconomyRules()->BaseSupply)
+				continue;
+			float x = columnIndex++ * SlotWidth;
 			Stat(i, x, 29);
 			Box(x + SlotWidth, 17, 1, 24, Edge, 2);
 			if (Hit(x, 0, SlotWidth, 58, Action::Stats, i))
@@ -567,6 +661,20 @@ public:
 			int icon = 4;
 			switch (id)
 			{
+			case Power:
+				icon = 15;
+				color = Red;
+				tip = FString::Printf(TEXT("供电不足  %.0f%%"), P->Grid().Factor() * 100);
+				break;
+			case Storage:
+				icon = 0;
+				tip = TEXT("仓储已满");
+				break;
+			case Shortage:
+				icon = 13;
+				tip = Stalled.IsValid() ? Stalled->Label() + TEXT(" · ") + Stalled->GetProduction()->Blocked()
+				                        : FString();
+				break;
 			case Assault:
 				icon = 10;
 				color = Red;
@@ -652,14 +760,31 @@ public:
 				Panel(x, y, 152, 78);
 				float time = Type->GetBuildSeconds() * (R->Has(ERTSTech::Construction) ? .75f : 1.f);
 				int price = Type->Price(R);
-				bool over = Hit(x, y, 152, 78, Action::Plan, i);
+				auto bill = Type->Quote(R);
+				FString summary = bill.Describe() + FString::Printf(TEXT("   ·   %gs"), time);
+				if (Type->Watts)
+					summary += TEXT("   电力 -") + Num(Type->Watts);
+				if (Type->Process == ERTSProcess::Generator)
+					summary += TEXT("   电力 +") + Num(P->EconomyRules()->GeneratorSupply);
+				if (Type->Process == ERTSProcess::Warehouse)
+					summary += TEXT("   扩容 ") + P->EconomyRules()->Expansion.Describe();
+				if (Type->Process == ERTSProcess::Workshop)
+					summary += TEXT("   岗位 1");
+				bool over = Hit(x, y, 152, 78, Action::Plan, i, summary);
 				if (over || Place->Choice == i)
 					Box(x, y, 152, 3, Mint, 3);
-				Label(x + 13, y + 23, Num(i + 1), 12, Grey);
+				if (i < 6)
+					Label(x + 13, y + 23, Num(i + 1), 12, Grey);
 				Label(x + 38, y + 23, Type->Label(), 14, White, false);
 				Icon(0, x + 22, y + 55, Gold, .68f);
-				Label(x + 39, y + 55, Num(price), 13, P->CanAfford(price) ? Gold : Red);
-				Label(x + 84, y + 55, FString::Printf(TEXT("%gs"), time), 12, Grey, false);
+				Label(x + 39, y + 55, Num(price), 13, P->Missing(bill).Ore ? Red : Gold);
+				if (bill.Metal)
+				{
+					Icon(12, x + 93, y + 55, Grey, .7f);
+					Label(x + 111, y + 55, Num(bill.Metal), 13, P->Missing(bill).Metal ? Red : Grey);
+				}
+				else
+					Label(x + 84, y + 55, FString::Printf(TEXT("%gs"), time), 12, Grey, false);
 			}
 			if (Place->Choice != INDEX_NONE)
 			{
@@ -694,7 +819,11 @@ public:
 			{
 				float x = 36 + 166 * column++;
 				int price = D->TrainingCost;
-				FString description = D->RoleDescription.ToString();
+				auto bill = F->TrainingBill(D);
+				FString description =
+				    bill.Describe() +
+				    FString::Printf(TEXT("   %gs   "), D->TrainingTime * (R->Has(ERTSTech::Drill) ? .75f : 1.f)) +
+				    D->RoleDescription.ToString();
 				if (!description.IsEmpty())
 					description += TEXT("   ·   ");
 				description += FString::Printf(TEXT("生命 %d   移速 %.0f"), D->MaxHealth, D->MoveSpeed);
@@ -704,10 +833,16 @@ public:
 				Icon(2, x + 111, y + 78, Blue, .65f);
 				Label(x + 127, y + 78, Num(D->PopulationCost), 12, Blue);
 				Icon(0, x + 19, y + 109, Gold, .65f);
-				Label(x + 36, y + 109, Num(price), 13, P->CanAfford(price) ? Gold : Red);
-				Label(x + 91, y + 109,
-				      FString::Printf(TEXT("%gs"), D->TrainingTime * (R->Has(ERTSTech::Drill) ? .75f : 1.f)), 12, Grey,
-				      false);
+				Label(x + 36, y + 109, Num(price), 13, P->Missing(bill).Ore ? Red : Gold);
+				if (bill.Metal)
+				{
+					Icon(12, x + 98, y + 109, Grey, .7f);
+					Label(x + 118, y + 109, Num(bill.Metal), 12, P->Missing(bill).Metal ? Red : Grey);
+				}
+				else
+					Label(x + 91, y + 109,
+					      FString::Printf(TEXT("%gs"), D->TrainingTime * (R->Has(ERTSTech::Drill) ? .75f : 1.f)), 12,
+					      Grey, false);
 			}
 			for (int i = 0; i < Queue.Num(); ++i)
 			{
@@ -787,6 +922,11 @@ public:
 			Hit(x, y, 374, 90, Action::Inspect);
 			FString name = F ? TEXT("基地") : TEXT("采矿设施"), detail;
 			float fraction = -1;
+			if (auto* node = Cast<AResourceNode>(Other->GetOwner()))
+			{
+				detail = node->RemainingOre() < 0 ? FString(TEXT("无限矿脉"))
+				                                  : TEXT("剩余矿石  ") + Num(node->RemainingOre());
+			}
 			if (F)
 			{
 				float left = 0;
@@ -808,25 +948,48 @@ public:
 				}
 				else
 				{
-					if (Site->IsUpgraded())
-						name += TEXT("  II");
-					if (auto* Lab = Cast<ARTSResearchLab>(Site))
+					if (Site->Process == ERTSProcess::Generator)
+						detail = TEXT("电力 +") + Num(P->EconomyRules()->GeneratorSupply);
+					if (Site->Process == ERTSProcess::Warehouse)
+						detail = P->EconomyRules()->Expansion.Describe();
+					auto* LineProd = Site->GetProduction();
+					if (auto* row = LineProd->Recipe())
 					{
-						detail = FString::Printf(TEXT("岗位 %d/%d   途中 %d"), Lab->Staff(), Lab->IsUpgraded() ? 4 : 3,
-						                         Lab->Incoming());
+						FString recipe = row->Input.Describe();
+						if (!recipe.IsEmpty())
+							recipe += TEXT(" → ");
+						recipe += row->Output.Describe() + FString::Printf(TEXT("  / %gs"), row->Seconds);
+						Panel(x, y - 98, 374, 90);
+						Hit(x, y - 98, 374, 90, Action::Block);
+						Label(x + 12, y - 77, recipe, 13, White, false);
+						Button(x + 12, y - 52, 134, row->Title, Action::Recipe, 0, TEXT("切换配方 · 重置进度"), Mint);
+						Button(x + 156, y - 52, 78, LineProd->IsPaused() ? TEXT("恢复") : TEXT("暂停"), Action::Pause);
+						Label(x + 243, y - 32, LineProd->Blocked(), 12, Gold, false);
+						detail = FString::Printf(TEXT("电力 -%d   %.0f%%"), Site->Watts, LineProd->GetProgress() * 100);
+						fraction = LineProd->GetProgress();
+					}
+					if (auto* Lab = Cast<ARTSWorkplace>(Site))
+					{
+						detail =
+						    FString::Printf(TEXT("岗位 %d/%d   途中 %d"), Lab->Staff(), Lab->Seats(), Lab->Incoming());
 						Button(x + 190, y + 39, 74, TEXT("撤回"), Action::Withdraw);
 					}
 					if (auto* Farm = Cast<ARTSPlanter>(Site))
 					{
 						auto* Prod = Farm->GetProduction();
 						detail = FString::Printf(TEXT("食物  +%d /轮"), Prod->Yield());
+						if (!Prod->Blocked().IsEmpty())
+							detail = Prod->Blocked();
+						else if (Farm->IsA<ARTSGreenhouse>())
+							detail += TEXT("   水 -2");
 						fraction = Prod->GetProgress();
 						Button(x + 190, y + 39, 74, Prod->IsPaused() ? TEXT("恢复") : TEXT("暂停"), Action::Pause);
 					}
 					if (Site->GetHousing())
 						detail = TEXT("居住容量  +") + Num(Site->GetHousing());
 					if (!Site->IsUpgraded() && Site->UpgradeTech != ERTSTech::None && R->Has(Site->UpgradeTech))
-						Button(x + 270, y + 39, 94, TEXT("升级 ") + Num(Site->UpgradeCost(R)), Action::Upgrade);
+						Button(x + 270, y + 39, 94, TEXT("升级 ") + Num(Site->UpgradeCost(R)), Action::Upgrade, 0,
+						       Site->UpgradeBill(R).Describe(), P->CanPay(Site->UpgradeBill(R)) ? White : Red);
 				}
 			}
 			Label(x + 16, y + 21, name, 15, White);
@@ -851,11 +1014,27 @@ public:
 			auto Row = [&](FString key, FString value) { rows.Emplace(MoveTemp(key), MoveTemp(value)); };
 			if (id == 0)
 			{
-				Row(TEXT("资源"), Num(P->GetResources()));
+				Row(TEXT("矿石"), Num(Stock.Ore) + TEXT(" / ") + Num(P->Capacity().Ore));
+				Row(TEXT("加工 /分"), FString::Printf(TEXT("-%.1f"), Inputs[0]));
 				Row(TEXT("基地 /分"), FString::Printf(TEXT("+%.1f"), BaseRate));
 				Row(TEXT("矿场 /分"), FString::Printf(TEXT("+%.1f"), MineRate));
 				Row(TEXT("预留"), Num(P->GetReservedResources()));
 				Row(TEXT("可用"), Num(P->GetSpendable()));
+			}
+			if (id >= 4 && id <= 6)
+			{
+				int m = id - 3;
+				Row(FRTSBundle::Name(m), Num(Stock.At(m)) + TEXT(" / ") + Num(P->Capacity().At(m)));
+				Row(TEXT("生产 /分"), FString::Printf(TEXT("+%.1f"), Outputs[m]));
+				Row(TEXT("消耗 /分"), FString::Printf(TEXT("-%.1f"), Inputs[m]));
+				Row(TEXT("预留"), Num(P->Reserved().At(m)));
+				Row(TEXT("可用"), Num(Stock.At(m) - P->Reserved().At(m)));
+			}
+			if (id == 7)
+			{
+				Row(TEXT("供电"), Num(grid.Supply));
+				Row(TEXT("负载"), Num(grid.Demand));
+				Row(TEXT("效率"), FString::Printf(TEXT("%.0f%%"), 100 * grid.Factor()));
 			}
 			if (id == 1)
 			{

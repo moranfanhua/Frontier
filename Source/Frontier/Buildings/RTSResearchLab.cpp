@@ -14,6 +14,7 @@ ARTSResearchLab::ARTSResearchLab()
 {
 	NameText = TEXT("研究所");
 	Health->SetDefaultHealth(350);
+	Watts = 6;
 	BuildCost = 60;
 	BuildSeconds = 20;
 	Size = {220, 200};
@@ -23,15 +24,15 @@ ARTSResearchLab::ARTSResearchLab()
 	Part(TEXT("Deck"), {0, 0, 105}, {184, 164, 19}, {.38f, .55f, .65f});
 	Part(TEXT("Core"), {0, 0, 140}, {52, 52, 58}, {.3f, .12f, .95f});
 }
-void ARTSResearchLab::Completed(ARTSPlayerState* Account)
+void ARTSWorkplace::Completed(ARTSPlayerState* Account)
 {
 	Account->GetResearch()->Register(this);
 }
-bool ARTSResearchLab::Contains(ARTSUnit* Person) const
+bool ARTSWorkplace::Contains(ARTSUnit* Person) const
 {
 	return People.Contains(Person) || Arrivals.Contains(Person);
 }
-int32 ARTSResearchLab::Staff() const
+int32 ARTSWorkplace::Staff() const
 {
 	int32 N = 0;
 	for (auto Ref : People)
@@ -39,25 +40,25 @@ int32 ARTSResearchLab::Staff() const
 			++N;
 	return N;
 }
-bool ARTSResearchLab::Assign(ARTSUnit* Person, ARTSPlayerState* Account)
+bool ARTSWorkplace::Assign(ARTSUnit* Person, ARTSPlayerState* Account)
 {
 	if (!HasAuthority() || !IsBuilt() || !IsValid(Account) || !BelongsTo(Account) || !IsValid(Person) ||
 	    Person->IsHidden() || Person->IsDead() || Person->GetUnitType() != ERTSUnitType::Civilian ||
 	    URTSResearchComponent::For(Person) != Account->GetResearch() || Contains(Person) ||
-	    Staff() + Incoming() >= (IsUpgraded() ? 4 : 3) || !Cast<AAIController>(Person->GetController()))
+	    Staff() + Incoming() >= Seats() || !Cast<AAIController>(Person->GetController()))
 		return false;
 	FVector Stand;
 	if (!FindStand(Person, GetActorLocation(), GetActorRotation(), HalfSize(), Stand))
 		return false;
 	Person->MoveToLocationCommand(Stand);
 	Arrivals.Add(Person, GetWorld()->GetTimeSeconds() + 45.);
-	Person->OnCommandInterrupted.AddUObject(this, &ARTSResearchLab::CancelArrival, Person);
+	Person->OnCommandInterrupted.AddUObject(this, &ARTSWorkplace::CancelArrival, Person);
 	if (!GetWorldTimerManager().IsTimerActive(Doors))
-		GetWorldTimerManager().SetTimer(Doors, this, &ARTSResearchLab::Admit, .2f, true);
+		GetWorldTimerManager().SetTimer(Doors, this, &ARTSWorkplace::Admit, .2f, true);
 	Account->RefreshStaff();
 	return true;
 }
-void ARTSResearchLab::CancelArrival(ARTSUnit* Person)
+void ARTSWorkplace::CancelArrival(ARTSUnit* Person)
 {
 	if (Arrivals.Remove(Person))
 	{
@@ -67,7 +68,7 @@ void ARTSResearchLab::CancelArrival(ARTSUnit* Person)
 				P->RefreshStaff();
 	}
 }
-void ARTSResearchLab::Admit()
+void ARTSWorkplace::Admit()
 {
 	auto* P = FindComponentByClass<URTSOwnershipComponent>()->GetOwningPlayerState();
 	if (!IsValid(P))
@@ -110,7 +111,7 @@ void ARTSResearchLab::Admit()
 	if (Arrivals.IsEmpty())
 		GetWorldTimerManager().ClearTimer(Doors);
 }
-void ARTSResearchLab::Release(ARTSUnit* Person)
+void ARTSWorkplace::Release(ARTSUnit* Person)
 {
 	if (!IsValid(Person))
 		return;
@@ -129,7 +130,7 @@ void ARTSResearchLab::Release(ARTSUnit* Person)
 	if (auto* P = FindComponentByClass<URTSOwnershipComponent>()->GetOwningPlayerState())
 		P->RefreshStaff();
 }
-void ARTSResearchLab::Withdraw()
+void ARTSWorkplace::Withdraw()
 {
 	if (!HasAuthority())
 		return;
@@ -146,7 +147,7 @@ void ARTSResearchLab::Withdraw()
 			return;
 		}
 }
-void ARTSResearchLab::EndPlay(const EEndPlayReason::Type Reason)
+void ARTSWorkplace::EndPlay(const EEndPlayReason::Type Reason)
 {
 	GetWorldTimerManager().ClearTimer(Doors);
 	if (auto* P = FindComponentByClass<URTSOwnershipComponent>()->GetOwningPlayerState())
@@ -164,6 +165,8 @@ void ARTSResearchLab::EndPlay(const EEndPlayReason::Type Reason)
 ARTSGreenhouse::ARTSGreenhouse()
 {
 	NameText = TEXT("温室");
+	Watts = 6;
+	Materials.Metal = 2;
 	BuildCost = 65;
 	BuildSeconds = 20;
 	IncomeAmount = 4;

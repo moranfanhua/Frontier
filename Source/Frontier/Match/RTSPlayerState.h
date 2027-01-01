@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
 #include "UObject/ObjectKey.h"
+#include "RTSEconomy.h"
 #include "RTSPlayerState.generated.h"
 
 class URTSResearchComponent;
@@ -62,11 +63,38 @@ public:
 	// ==================== 资源系统 ====================
 
 	// 获取当前资源
+	const URTSEconomyRules* EconomyRules() const
+	{
+		return Economy ? Economy.Get() : GetDefault<URTSEconomyRules>();
+	}
+	const FRTSBundle& Inventory() const
+	{
+		return Stock;
+	}
+	FRTSBundle Capacity() const;
+	FRTSBundle Reserved() const;
+	FRTSPower Grid() const;
+	FRTSBundle Missing(const FRTSBundle& Bill) const;
+	bool CanPay(const FRTSBundle& Bill) const;
+	bool CanProduce(const FRTSBundle& Input, const FRTSBundle& Output) const;
+	bool Exchange(const FRTSBundle& Input, const FRTSBundle& Output);
+	bool Spend(const FRTSBundle& Bill);
+	void Refund(const FRTSBundle& Bill);
+	void RegisterFacility(ARTSConstructionSite* Site);
+	bool Discovered(int i) const
+	{
+		return VisibleMaterials.Contains(i) || Stock.At(i) > 0;
+	}
+	bool HasIndustry() const
+	{
+		return !Facilities.IsEmpty();
+	}
+
 	int32 GetResources() const;
 	int32 GetReservedResources() const;
 	int32 GetSpendable() const
 	{
-		return Resources - GetReservedResources();
+		return Stock.Ore - GetReservedResources();
 	}
 	bool ReserveConstruction(ARTSConstructionSite* Site);
 	bool CommitConstruction(ARTSConstructionSite* Site);
@@ -147,8 +175,12 @@ private:
 	// ==================== 资源数据 ====================
 
 	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Economy")
-	int32 Resources = 120;
-	TMap<FObjectKey, int32> ConstructionFunds;
+	FRTSBundle Stock;
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Economy")
+	TObjectPtr<URTSEconomyRules> Economy;
+	TSet<int> VisibleMaterials;
+	TSet<TWeakObjectPtr<ARTSConstructionSite>> Facilities;
+	TMap<FObjectKey, FRTSBundle> ConstructionFunds;
 	TMap<FObjectKey, int32> Houses;
 
 	// ==================== 人口数据 ====================

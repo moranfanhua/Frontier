@@ -6,6 +6,7 @@ ARTSPlanter::ARTSPlanter()
 	NameText = TEXT("种植机");
 	UpgradeTech = ERTSTech::Cultivation;
 	Health->SetDefaultHealth(300);
+	Watts = 3;
 	BuildCost = 40;
 	BuildSeconds = 15;
 	IncomeAmount = 2;

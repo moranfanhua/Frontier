@@ -1,5 +1,8 @@
 #include "RTSPlayerState.h"
 #include "RTSResearchComponent.h"
+#include "Buildings/RTSIncomeComponent.h"
+#include "Buildings/RTSResearchLab.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Buildings/RTSConstructionSite.h"
 #include "RTSPopulationGrowthComponent.h"
 #include "AIController.h"
@@ -13,6 +16,8 @@
 
 ARTSPlayerState::ARTSPlayerState()
 {
+	static ConstructorHelpers::FObjectFinder<URTSEconomyRules> Rules(TEXT("/Game/RTS/Data/DA_Economy.DA_Economy"));
+	Economy = Rules.Object;
 	Research = CreateDefaultSubobject<URTSResearchComponent>(TEXT("Research"));
 	Growth = CreateDefaultSubobject<URTSPopulationGrowthComponent>(TEXT("PopulationGrowth"));
 }
@@ -68,6 +73,10 @@ bool ARTSPlayerState::ApplyFamineLoss()
 void ARTSPlayerState::BeginPlay()
 {
 	Super::BeginPlay();
+	Stock = EconomyRules()->Initial;
+	for (int i = 0; i < 4; ++i)
+		if (Stock.At(i) > 0)
+			VisibleMaterials.Add(i);
 
 	if (!HasAuthority())
 	{
@@ -76,7 +85,7 @@ void ARTSPlayerState::BeginPlay()
 
 	UE_LOG(LogTemp, Display, TEXT("RTS PlayerState initialized: %s"), *GetName());
 
-	UE_LOG(LogTemp, Display, TEXT("RTS Resources: %d"), Resources);
+	UE_LOG(LogTemp, Display, TEXT("RTS Resources: %d"), Stock.Ore);
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Population: %d / %d, Reserved: %d"), CurrentPopulation, PopulationCap,
 	       ReservedPopulation);
@@ -88,39 +97,140 @@ void ARTSPlayerState::BeginPlay()
 
 int32 ARTSPlayerState::GetResources() const
 {
-	return Resources;
+	return Stock.Ore;
 }
-
-bool ARTSPlayerState::CanAfford(int32 Cost) const
-{
-	return Cost > 0 && GetSpendable() >= Cost;
-}
-
 int32 ARTSPlayerState::GetReservedResources() const
 {
-	int32 Total = 0;
-	for (const auto& Pair : ConstructionFunds)
-		Total += Pair.Value;
-	return Total;
+	return Reserved().Ore;
+}
+bool ARTSPlayerState::CanAfford(int32 cost) const
+{
+	return cost > 0 && CanPay(FRTSBundle(cost));
+}
+bool ARTSPlayerState::TrySpendResources(int32 cost)
+{
+	return Spend(FRTSBundle(cost));
+}
+FRTSBundle ARTSPlayerState::Reserved() const
+{
+	FRTSBundle result;
+	for (const auto& pair : ConstructionFunds)
+		for (int i = 0; i < 4; ++i)
+			result.At(i) += pair.Value.At(i);
+	return result;
+}
+FRTSBundle ARTSPlayerState::Capacity() const
+{
+	auto* Rules = EconomyRules();
+	FRTSBundle result = Rules->Limits;
+	for (auto Ref : Facilities)
+		if (Ref.IsValid() && Ref->Process == ERTSProcess::Warehouse)
+			for (int i = 0; i < 4; ++i)
+				result.At(i) = int32(FMath::Min<int64>(MAX_int32, int64(result.At(i)) + Rules->Expansion.At(i)));
+	return result;
+}
+FRTSPower ARTSPlayerState::Grid() const
+{
+	FRTSPower power;
+	power.Supply = EconomyRules()->BaseSupply;
+	for (auto Ref : Facilities)
+		if (auto* Site = Ref.Get())
+		{
+			if (Site->Process == ERTSProcess::Generator)
+				power.Supply += EconomyRules()->GeneratorSupply;
+			if (!Site->GetProduction()->IsPaused())
+				power.Demand += Site->Watts;
+		}
+	return power;
+}
+void ARTSPlayerState::RegisterFacility(ARTSConstructionSite* Site)
+{
+	if (!HasAuthority() || !IsValid(Site) || !Site->IsBuilt() || !Site->BelongsTo(this))
+		return;
+	Facilities.Add(Site);
+	if (Site->Process == ERTSProcess::Pump || Site->IsA<ARTSGreenhouse>())
+		VisibleMaterials.Add(int32(ERTSMaterial::Water));
+	if (Site->Process == ERTSProcess::Workshop)
+		VisibleMaterials.Add(int32(ERTSMaterial::Parts));
+}
+FRTSBundle ARTSPlayerState::Missing(const FRTSBundle& Bill) const
+{
+	auto held = Reserved();
+	FRTSBundle missing;
+	for (int i = 0; i < 4; ++i)
+		missing.At(i) = FMath::Max(0, Bill.At(i) - (Stock.At(i) - held.At(i)));
+	return missing;
+}
+bool ARTSPlayerState::CanPay(const FRTSBundle& Bill) const
+{
+	return Bill.Valid() && Missing(Bill).Empty();
+}
+bool ARTSPlayerState::CanProduce(const FRTSBundle& Input, const FRTSBundle& Output) const
+{
+	if (!CanPay(Input) || !Output.Valid())
+		return false;
+	auto limits = Capacity();
+	for (int i = 0; i < 4; ++i)
+		if (Output.At(i) > 0 && int64(Stock.At(i)) - Input.At(i) + Output.At(i) > limits.At(i))
+			return false;
+	return true;
+}
+bool ARTSPlayerState::Exchange(const FRTSBundle& Input, const FRTSBundle& Output)
+{
+	if (!HasAuthority() || !CanProduce(Input, Output))
+		return false;
+	for (int i = 0; i < 4; ++i)
+	{
+		Stock.At(i) += Output.At(i) - Input.At(i);
+		if (Stock.At(i) > 0)
+			VisibleMaterials.Add(i);
+	}
+	OnResourcesChanged.Broadcast(Stock.Ore);
+	return true;
+}
+bool ARTSPlayerState::Spend(const FRTSBundle& Bill)
+{
+	return !Bill.Empty() && Exchange(Bill, {});
+}
+void ARTSPlayerState::Refund(const FRTSBundle& Bill)
+{
+	// 退款是已有资产的返还，仓库拆除或刚好满仓时允许临时超容，不截断。
+	if (!HasAuthority() || !Bill.Valid())
+		return;
+	for (int i = 0; i < 4; ++i)
+		if (Bill.At(i) > MAX_int32 - Stock.At(i))
+			return;
+	for (int i = 0; i < 4; ++i)
+		Stock.At(i) += Bill.At(i);
+	OnResourcesChanged.Broadcast(Stock.Ore);
+}
+void ARTSPlayerState::AddResources(int32 Amount)
+{
+	if (Amount > 0)
+		Exchange({}, FRTSBundle(Amount));
 }
 bool ARTSPlayerState::ReserveConstruction(ARTSConstructionSite* Site)
 {
-	if (!HasAuthority() || !IsValid(Site) || !Site->BelongsTo(this) || !CanAfford(Site->GetBuildCost()) ||
-	    ConstructionFunds.Contains(FObjectKey(Site)))
+	if (!HasAuthority() || !IsValid(Site) || !Site->BelongsTo(this) || ConstructionFunds.Contains(FObjectKey(Site)))
 		return false;
-	ConstructionFunds.Add(FObjectKey(Site), Site->GetBuildCost());
-	OnResourcesChanged.Broadcast(Resources);
+	const auto bill = Site->Bill(Site->GetBuildCost());
+	if (bill.Empty() || !CanPay(bill))
+		return false;
+	ConstructionFunds.Add(FObjectKey(Site), bill);
+	OnResourcesChanged.Broadcast(Stock.Ore);
 	return true;
 }
 bool ARTSPlayerState::CommitConstruction(ARTSConstructionSite* Site)
 {
-	int32 Cost = 0;
-	if (!HasAuthority() || !IsValid(Site) || !Site->BelongsTo(this) ||
-	    !ConstructionFunds.RemoveAndCopyValue(FObjectKey(Site), Cost))
+	if (!HasAuthority() || !IsValid(Site) || !Site->BelongsTo(this))
 		return false;
-	Resources -= Cost;
-	OnResourcesChanged.Broadcast(Resources);
-	return true;
+	FRTSBundle bill;
+	if (!ConstructionFunds.RemoveAndCopyValue(FObjectKey(Site), bill))
+		return false;
+	if (Spend(bill))
+		return true;
+	ConstructionFunds.Add(FObjectKey(Site), bill);
+	return false;
 }
 void ARTSPlayerState::RegisterHousing(ARTSConstructionSite* Site)
 {
@@ -135,74 +245,15 @@ void ARTSPlayerState::RemoveConstruction(ARTSConstructionSite* Site)
 {
 	if (!HasAuthority() || !Site)
 		return;
+	Facilities.Remove(Site);
 	if (ConstructionFunds.Remove(FObjectKey(Site)))
-		OnResourcesChanged.Broadcast(Resources);
+		OnResourcesChanged.Broadcast(Stock.Ore);
 	int32 Loss = 0;
 	if (Houses.RemoveAndCopyValue(FObjectKey(Site), Loss))
 	{
 		PopulationCap -= Loss;
 		RefreshPopulation();
 	}
-}
-
-void ARTSPlayerState::AddResources(int32 Amount)
-{
-	// 只有权威端能够修改资源
-	if (!HasAuthority())
-	{
-		return;
-	}
-
-	// 拒绝非法数量
-	if (Amount <= 0)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Invalid resource amount: %d"), Amount);
-
-		return;
-	}
-
-	// 防止整数溢出
-	if (Amount > MAX_int32 - Resources)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Resource overflow!"));
-
-		return;
-	}
-
-	// 增加资源
-	Resources += Amount;
-
-	UE_LOG(LogTemp, Display, TEXT("RTS Resources +%d, Total: %d"), Amount, Resources);
-
-	// 通知所有资源变化监听者
-	OnResourcesChanged.Broadcast(Resources);
-}
-
-bool ARTSPlayerState::TrySpendResources(int32 Cost)
-{
-	// 只有权威端能够扣除资源
-	if (!HasAuthority())
-	{
-		return false;
-	}
-
-	// 检查资源是否足够
-	if (!CanAfford(Cost))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Spend Failed: Resources=%d, Cost=%d"), Resources, Cost);
-
-		return false;
-	}
-
-	// 扣除资源
-	Resources -= Cost;
-
-	UE_LOG(LogTemp, Display, TEXT("RTS Resources -%d, Total: %d"), Cost, Resources);
-
-	// 通知所有资源变化监听者
-	OnResourcesChanged.Broadcast(Resources);
-
-	return true;
 }
 
 // ==================== 人口系统 ====================

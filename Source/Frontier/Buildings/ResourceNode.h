@@ -17,6 +17,19 @@ class FRONTIER_API AResourceNode : public AActor
 
 public:
 	AResourceNode();
+	// -1 根据开采速度判断，0 无限，正数为可采总量。
+	UPROPERTY(EditAnywhere, Category = "RTS|Economy", meta = (ClampMin = "-1"))
+	int32 Deposit = -1;
+	int32 RemainingOre() const
+	{
+		int32 limit = Deposit < 0 ? (IncomeAmount * 60.f > 15.f * IncomeInterval ? 300 : 0) : Deposit;
+		return limit ? FMath::Max(0, limit - Extracted) : -1;
+	}
+	void RecordExtraction(int Amount)
+	{
+		if (HasAuthority() && Amount > 0 && RemainingOre() > 0)
+			Extracted += FMath::Min(RemainingOre(), Amount);
+	}
 	int32 GetBuildCost() const
 	{
 		return BuildCost;
@@ -78,6 +91,7 @@ protected:
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build", meta = (ClampMin = "1"))
 	int32 BuildCost = 20;
+	int32 Extracted = 0;
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build", meta = (ClampMin = "0.1"))
 	float BuildSeconds = 12.f;
 

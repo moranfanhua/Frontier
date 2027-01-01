@@ -201,11 +201,11 @@ void URTSResearchComponent::Advance()
 		GetOwner<ARTSPlayerState>()->OnBuildFeedback.Broadcast(FText::FromString(TEXT("研究完成 · ") + Row(Id).Title));
 	}
 }
-void URTSResearchComponent::Register(ARTSResearchLab* Lab)
+void URTSResearchComponent::Register(ARTSWorkplace* Lab)
 {
 	Labs.AddUnique(Lab);
 }
-void URTSResearchComponent::Unregister(ARTSResearchLab* Lab)
+void URTSResearchComponent::Unregister(ARTSWorkplace* Lab)
 {
 	Labs.RemoveAll([Lab](auto Ref) { return !Ref.IsValid() || Ref.Get() == Lab; });
 }
@@ -213,7 +213,7 @@ int32 URTSResearchComponent::Staff() const
 {
 	int32 Count = 0;
 	for (auto Lab : Labs)
-		if (Lab.IsValid())
+		if (Lab.IsValid() && Lab->IsA<ARTSResearchLab>())
 			Count += Lab->Staff();
 	return Count;
 }
@@ -226,7 +226,7 @@ float URTSResearchComponent::RateFor(Tech Id) const
 	// 人数最多的研究所先计入，空楼不影响效率。
 	TArray<int32, TInlineAllocator<8>> Counts;
 	for (auto Lab : Labs)
-		if (Lab.IsValid() && Lab->Staff())
+		if (Lab.IsValid() && Lab->IsA<ARTSResearchLab>() && Lab->Staff())
 			Counts.Add(Lab->Staff());
 	Counts.Sort(TGreater<int32>());
 	float Sum = 0;
@@ -239,7 +239,7 @@ float URTSResearchComponent::RateFor(Tech Id) const
 	const int32 B = Branch(Id);
 	if ((B == 0 && Has(Tech::Field)) || (B == 1 && Has(Tech::Training)) || (B == 3 && Has(Tech::Simulation)))
 		Sum *= 1.35f;
-	return Sum;
+	return Sum * GetOwner<ARTSPlayerState>()->Grid().Factor();
 }
 bool URTSResearchComponent::Assigned(ARTSUnit* Unit) const
 {

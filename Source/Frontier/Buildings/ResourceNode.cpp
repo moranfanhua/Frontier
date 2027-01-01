@@ -64,7 +64,7 @@ bool AResourceNode::TryReserve(URTSBuilderComponent* Builder)
 	}
 
 	// 已经存在采集设施的矿点不能重复建设
-	if (IsBuilt())
+	if (IsBuilt() || RemainingOre() == 0)
 	{
 		return false;
 	}

@@ -268,6 +268,7 @@ void ARTSConstructionSite::Work()
 	bComplete = true;
 	Paint();
 	Builder->CancelBuildOrder();
+	P->RegisterFacility(this);
 	Completed(P);
 	P->OnBuildFeedback.Broadcast(FText::FromString(NameText + TEXT("已完工")));
 }
@@ -282,7 +283,7 @@ void ARTSConstructionSite::Completed(ARTSPlayerState* P)
 bool ARTSConstructionSite::Upgrade(ARTSPlayerState* P)
 {
 	if (!HasAuthority() || !IsValid(P) || !BelongsTo(P) || !IsBuilt() || bUpgraded || UpgradeTech == ERTSTech::None ||
-	    !P->GetResearch()->Has(UpgradeTech) || !P->TrySpendResources(UpgradeCost(P->GetResearch())))
+	    !P->GetResearch()->Has(UpgradeTech) || !P->Spend(UpgradeBill(P->GetResearch())))
 		return false;
 	bUpgraded = true;
 	if (UpgradeTech == ERTSTech::Housing)

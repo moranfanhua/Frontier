@@ -3,6 +3,7 @@
 #include "RTSPlayerController.h"
 #include "RTSSelectionComponent.h"
 #include "Buildings/RTSPlanter.h"
+#include "Buildings/RTSIndustry.h"
 #include "Buildings/RTSFoundation.h"
 #include "Buildings/RTSBuilderComponent.h"
 #include "Match/RTSPlayerState.h"
@@ -15,8 +16,10 @@
 URTSPlacementComponent::URTSPlacementComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
-	Catalog = {ARTSPlanter::StaticClass(),    ARTSHouse::StaticClass(),   ARTSResearchLab::StaticClass(),
-	           ARTSGreenhouse::StaticClass(), ARTSGranary::StaticClass(), ARTSTower::StaticClass()};
+	Catalog = {ARTSPlanter::StaticClass(),    ARTSHouse::StaticClass(),    ARTSResearchLab::StaticClass(),
+	           ARTSGreenhouse::StaticClass(), ARTSGranary::StaticClass(),  ARTSTower::StaticClass(),
+	           ARTSFoundry::StaticClass(),    ARTSPump::StaticClass(),     ARTSWorkshop::StaticClass(),
+	           ARTSGenerator::StaticClass(),  ARTSWarehouse::StaticClass()};
 }
 
 ARTSUnit* URTSPlacementComponent::BuilderFor(FVector Point) const
@@ -116,9 +119,10 @@ ARTSConstructionSite* URTSPlacementComponent::PlaceAt(int32 Index, FVector Point
 	const FRotator Rot(0, (Turns % 4) * 90, 0);
 	auto* Type = Catalog[Index].GetDefaultObject();
 	const FString Error = Check(Type, Worker, Point, Rot);
-	if (!Error.IsEmpty() || !P || !P->CanAfford(Type->Price(P->GetResearch())))
+	if (!Error.IsEmpty() || !P || !P->CanPay(Type->Quote(P->GetResearch())))
 	{
-		Status = FText::FromString(Error.IsEmpty() ? TEXT("可用资源不足") : Error);
+		Status = FText::FromString(
+		    Error.IsEmpty() && P ? TEXT("缺 ") + P->Missing(Type->Quote(P->GetResearch())).Describe() : Error);
 		return nullptr;
 	}
 	auto* Site = GetWorld()->SpawnActor<ARTSConstructionSite>(Catalog[Index], Point, Rot);
@@ -217,12 +221,13 @@ void URTSPlacementComponent::UpdateCursor(bool bConfirm)
 		return;
 	NextCheck = Now + .075;
 	const FString Error = Check(Preview.Get(), BuilderFor(Point), Point, Rot);
-	const bool Funds = PC->GetPlayerState<ARTSPlayerState>()->CanAfford(
-	    Preview->Price(PC->GetPlayerState<ARTSPlayerState>()->GetResearch()));
+	auto* P = PC->GetPlayerState<ARTSPlayerState>();
+	auto lack = P->Missing(Preview->Quote(P->GetResearch()));
+	const bool Funds = lack.Empty();
 	Preview->SetPreview(Error.IsEmpty(), Funds);
 	Status = !Error.IsEmpty() ? FText::FromString(Error)
 	         : Funds          ? FText::GetEmpty()
-	                          : FText::FromString(TEXT("可用资源不足"));
+	                          : FText::FromString(TEXT("缺 ") + lack.Describe());
 }
 void URTSPlacementComponent::Cancel()
 {

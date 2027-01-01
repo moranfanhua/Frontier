@@ -5,7 +5,7 @@
 #include "TimerManager.h"
 #include "RTSResearchComponent.generated.h"
 
-class ARTSResearchLab;
+class ARTSWorkplace;
 class ARTSPlayerState;
 class ARTSUnit;
 UENUM()
@@ -109,8 +109,8 @@ public:
 		return Id == ERTSTech::Origin || Id == ERTSTech::None ? -1 : (int32(Id) - 1) / 8;
 	}
 	int32 Staff() const;
-	void Register(ARTSResearchLab* Lab);
-	void Unregister(ARTSResearchLab* Lab);
+	void Register(ARTSWorkplace* Lab);
+	void Unregister(ARTSWorkplace* Lab);
 	bool Assigned(ARTSUnit* Unit) const;
 	void Release(ARTSUnit* Unit);
 	bool UsingAsset() const
@@ -126,7 +126,7 @@ private:
 	friend struct FRTSResearchCheck;
 	UPROPERTY(EditDefaultsOnly, Category = "Research")
 	TObjectPtr<URTSTechnologyTree> Tree;
-	TArray<TWeakObjectPtr<ARTSResearchLab>> Labs;
+	TArray<TWeakObjectPtr<ARTSWorkplace>> Labs;
 	TArray<ERTSTech> Queue;
 	TMap<ERTSTech, float> Progress;
 	FTimerHandle Clock;

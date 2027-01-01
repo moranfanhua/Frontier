@@ -5,6 +5,7 @@
 #include "Player/RTSSelectable.h"
 #include "TimerManager.h"
 #include "Units/RTSUnitDefinition.h"
+#include "Match/RTSEconomy.h"
 #include "RTSFoundation.generated.h"
 
 class USceneComponent;
@@ -57,7 +58,7 @@ struct FRTSTrainingOrder
 
 	// 实际支付费用
 	UPROPERTY(VisibleAnywhere)
-	int32 PaidCost = 0;
+	FRTSBundle PaidCost;
 
 	// 训练持续时间
 	UPROPERTY(VisibleAnywhere)
@@ -91,6 +92,7 @@ class FRONTIER_API ARTSFoundation : public AActor, public IRTSSelectable
 
 public:
 	ARTSFoundation();
+	static FRTSBundle TrainingBill(const URTSUnitDefinition* Def);
 
 	// ==================== 生产状态查询 ====================
 

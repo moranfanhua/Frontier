@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "ResourceNode.h"
+#include "Match/RTSEconomy.h"
 #include "Match/RTSResearchComponent.h"
 #include "Player/RTSSelectable.h"
 #include "TimerManager.h"
@@ -17,6 +18,23 @@ class FRONTIER_API ARTSConstructionSite : public AResourceNode, public IRTSSelec
 	GENERATED_BODY()
 public:
 	ARTSConstructionSite();
+	ERTSProcess Process = ERTSProcess::None;
+	int Watts = 0;
+	FRTSBundle Materials;
+	FRTSBundle Bill(int Ore) const
+	{
+		auto Result = Materials;
+		Result.Ore = Ore;
+		return Result;
+	}
+	FRTSBundle Quote(const URTSResearchComponent* R) const
+	{
+		return Bill(Price(R));
+	}
+	FRTSBundle UpgradeBill(const URTSResearchComponent* R) const
+	{
+		return FRTSBundle(UpgradeCost(R), 1, UpgradeTech == ERTSTech::Targeting ? 1 : 0);
+	}
 	ERTSTech Unlock = ERTSTech::None;
 	ERTSTech UpgradeTech = ERTSTech::None;
 	bool IsUpgraded() const

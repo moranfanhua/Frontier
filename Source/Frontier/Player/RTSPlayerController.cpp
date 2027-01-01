@@ -532,7 +532,10 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 		break;
 
 	case ERTSTrainResult::NotEnoughResources:
-		Message = NSLOCTEXT("RTS", "TrainNoFunds", "资源不足");
+		Message = FText::FromString(TEXT("缺 ") +
+		                            GetPlayerState<ARTSPlayerState>()
+		                                ->Missing(Foundation->TrainingBill(Foundation->FindTrainableUnit(UnitType)))
+		                                .Describe());
 		break;
 
 	case ERTSTrainResult::NotEnoughCivilians:
@@ -712,7 +715,7 @@ void ARTSPlayerController::WithdrawResearcher()
 {
 	if (ResearchPanel.IsValid() || Placement->IsActive() || bBattlefieldLocked || IsFoundationWindowOpen())
 		return;
-	auto* Lab = Cast<ARTSResearchLab>(SelectionComponent->GetNonUnit());
+	auto* Lab = Cast<ARTSWorkplace>(SelectionComponent->GetNonUnit());
 	if (Lab && CanControlActor(Lab))
 		Lab->Withdraw();
 }
