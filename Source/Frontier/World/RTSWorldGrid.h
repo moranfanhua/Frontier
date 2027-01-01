@@ -9,6 +9,9 @@ inline constexpr int32 Cells = 64;
 inline constexpr double CellSize = 500.;
 inline constexpr double Side = Cells * CellSize;
 
+// 远景镜头之外额外保留一圈安全余量，避免复制完整的九张显示地图。
+inline constexpr double DrawLimit = Side * .5 + 10000.;
+
 inline double WrapAxis(double Value)
 {
 	return Value - Side * FMath::FloorToDouble(Value / Side + .5);

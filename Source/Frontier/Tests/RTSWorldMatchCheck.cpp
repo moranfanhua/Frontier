@@ -69,6 +69,29 @@ void Run(UWorld* World)
 		      for (TActorIterator<AResourceNode> It(World); It; ++It)
 			      ++Nodes;
 		      VERIFY_WORLD(Camps == 2 && Nodes == 7);
+		      auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		      VERIFY_WORLD(Nav);
+		      int32 Samples = 0;
+		      for (int32 I = 0; I < Map->Layout.Tiles.Num(); ++I)
+		      {
+			      if (Map->Layout.Passable(I))
+				      continue;
+			      FNavLocation Out;
+			      if (Nav->ProjectPointToNavigation(RTSWorld::Center(I), Out, FVector(24, 24, 55)))
+			      {
+				      UE_LOG(LogTemp, Warning, TEXT("WorldMatch projection %s to %s"), *RTSWorld::Center(I).ToString(),
+				             *Out.Location.ToString());
+				      VERIFY_WORLD(false);
+			      }
+			      ++Samples;
+		      }
+		      VERIFY_WORLD(Samples > 0);
+		      for (auto Camp : Map->Layout.Camps)
+		      {
+			      auto* CampRoute = UNavigationSystemV1::FindPathToLocationSynchronously(
+			          World, Camp + FVector(435, 215, 0), FVector(300, -450, 0));
+			      VERIFY_WORLD(CampRoute && CampRoute->IsValid() && !CampRoute->IsPartial());
+		      }
 		      auto* Route =
 		          UNavigationSystemV1::FindPathToLocationSynchronously(World, FVector(300, -450, 0), Map->Layout.Relic);
 		      VERIFY_WORLD(Route && Route->IsValid() && !Route->IsPartial());
@@ -101,6 +124,10 @@ void Run(UWorld* World)
 				            if (RTSWorld::Pick(*It) == Scout)
 					            Mirror = true;
 			            VERIFY_WORLD(Mirror && Map->Visible(FVector(0, -15600, 0)));
+			            FHitResult Pick;
+			            VERIFY_WORLD(World->LineTraceSingleByChannel(Pick, FVector(16600, 0, 480),
+			                                                         FVector(16600, 0, -20), ECC_Visibility));
+			            VERIFY_WORLD(RTSWorld::Pick(Pick.GetActor()) == Scout);
 			            PC->FindComponentByClass<URTSSelectionComponent>()->SelectActor(Worker, false);
 			            auto* Place = PC->FindComponentByClass<URTSPlacementComponent>();
 			            auto* Site = Place->PlaceAt(1, FVector(0, 16400, 0), 1);

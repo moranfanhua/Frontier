@@ -42,6 +42,7 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	friend struct FRTSWorldCheck;
 	void Survey(APlayerController* PC);
 	void UpdateImages(APlayerController* PC);
 	float NextSurvey = 0;

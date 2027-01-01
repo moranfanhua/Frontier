@@ -30,36 +30,41 @@ struct FRTSWorldCheck
 		TActorIterator<ARTSWorldPreview> Preview(World);
 		if (!Preview)
 			return false;
-		TInlineComponentArray<UInstancedStaticMeshComponent*> Layers(*Preview);
-		int32 Ground = 0;
+		const int32 Span = FMath::RoundToInt(2 * DrawLimit / CellSize);
+		TBitArray<> Covered(false, Span * Span);
 		uint32 Hash = 0;
-		for (auto* Layer : Layers)
+		int32 Total = 0;
+		for (int32 Kind = 0; Kind < Count; ++Kind)
 		{
-			if (Layer == Preview->Barriers)
-				continue;
-			const int32 N = Layer->GetInstanceCount();
-			if (N % 9 || Layer->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+			auto* Layer = Preview->TerrainLayers[Kind].Get();
+			if (!Layer || !Layer->GetStaticMesh() || Layer->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
 				return false;
-			if ((Layer->GetName().Len() == 6 && Layer->GetName() <= TEXT("Layer4")) ||
-			    Layer->GetName() == TEXT("Layer6"))
-				Ground += N / 9;
-			Hash = HashCombine(Hash, GetTypeHash(N));
-			for (int32 I = 0; I < N; I += 9)
+			Total += Layer->GetInstanceCount();
+			Hash = HashCombine(Hash, GetTypeHash(Kind));
+			for (int32 I = 0; I < Layer->GetInstanceCount(); ++I)
 			{
-				FTransform Center;
-				Layer->GetInstanceTransform(I + 4, Center);
-				Hash = HashCombine(Hash, GetTypeHash(Center.GetLocation()));
-				for (int32 J = 0; J < 9; ++J)
-				{
-					FTransform Copy;
-					Layer->GetInstanceTransform(I + J, Copy);
-					const FVector Delta((J / 3 - 1) * Side, (J % 3 - 1) * Side, 0);
-					if (!(Copy.GetLocation() - Center.GetLocation()).Equals(Delta, .01))
-						return false;
-				}
+				FTransform Transform;
+				Layer->GetInstanceTransform(I, Transform);
+				const FVector P = Transform.GetLocation();
+				if (P.GetAbsMax() > DrawLimit + .01)
+					return false;
+				Hash = HashCombine(Hash, GetTypeHash(P));
+				if (Kind > Road || Kind == Rock)
+					continue;
+				const int32 Id = FMath::FloorToInt((P.X + DrawLimit) / CellSize) +
+				                 Span * FMath::FloorToInt((P.Y + DrawLimit) / CellSize);
+				if (Id < 0 || Id >= Covered.Num() || Covered[Id])
+					return false;
+				Covered[Id] = true;
+				const auto Tile = Preview->Layout.Tiles[Index(P)];
+				if (Kind != (Tile == Rock ? Grass : Tile))
+					return false;
 			}
 		}
-		UE_LOG(LogTemp, Display, TEXT("WorldCheck ground=%d layoutHash=%u"), Ground, Hash);
+		if (Covered.CountSetBits() != Span * Span || !Preview->Barriers->GetInstanceCount())
+			return false;
+		UE_LOG(LogTemp, Display, TEXT("WorldCheck ground=%d display=%d instances=%d layoutHash=%u"), Cells * Cells,
+		       Span * Span, Total, Hash);
 		for (int32 Seed = 0; Seed < 100; ++Seed)
 		{
 			FLayout Plan;
@@ -70,7 +75,7 @@ struct FRTSWorldCheck
 				if (ShortestDelta(FVector(-1000, 0, 0), P).Size2D() < 10000)
 					return false;
 		}
-		return Ground == Cells * Cells;
+		return true;
 	}
 
 	static void Run(UWorld* World)

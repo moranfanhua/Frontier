@@ -3,6 +3,8 @@
 #include "Buildings/RTSFoundation.h"
 #include "EngineUtils.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/BoxComponent.h"
+#include "NavAreas/NavArea_Null.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
@@ -72,7 +74,7 @@ ARTSWorldPreview::ARTSWorldPreview()
 	Barriers->SetStaticMesh(Cube.Object);
 	Barriers->SetHiddenInGame(true);
 	Barriers->SetCollisionProfileName(TEXT("BlockAll"));
-	Barriers->SetCanEverAffectNavigation(true);
+	Barriers->SetCanEverAffectNavigation(false);
 	for (int32 I = 0; I < Count; ++I)
 	{
 		auto* Layer = CreateDefaultSubobject<UInstancedStaticMeshComponent>(*FString::Printf(TEXT("Layer%d"), I));
@@ -106,10 +108,14 @@ void ARTSWorldPreview::BeginPlay()
 	TArray<FTransform> Instances[Count];
 	auto Add = [&](ETile Layer, FVector Center, FVector Size, double Yaw = 0.)
 	{
-		// 只生成一次地貌，八个相邻周期共用同一批网格和材质。
+		// 仅复制镜头可能看见的边缘和角落。导航阻挡仍按扩展后的导航区域生成。
 		for (int32 I = -1; I <= 1; ++I)
 			for (int32 J = -1; J <= 1; ++J)
-				Instances[Layer].Emplace(FRotator(0, Yaw, 0), Center + FVector(I * Side, J * Side, 0), Size / 100.);
+			{
+				const FVector At = Center + FVector(I * Side, J * Side, 0);
+				if (At.GetAbsMax() <= DrawLimit)
+					Instances[Layer].Emplace(FRotator(0, Yaw, 0), At, Size / 100.);
+			}
 	};
 
 	for (int32 Y = 0; Y < Cells; ++Y)
@@ -190,6 +196,20 @@ void ARTSWorldPreview::BeginPlay()
 		TerrainLayers[I]->SetVectorParameterValueOnMaterials(TEXT("Color"), Colors[I]);
 		TerrainLayers[I]->AddInstances(Instances[I], false, false, false);
 	}
-	Barriers->AddInstances(Blocks, false, false, true);
+	Barriers->SetCanEverAffectNavigation(false);
+	Barriers->AddInstances(Blocks, false, false, false);
+	// ISM 的物理碰撞与 Recast 禁行区分开。空 ISM 注册后批量加实例不一定导出导航几何。
+	for (const auto& Region : Blocks)
+	{
+		auto* Obstacle = NewObject<UBoxComponent>(this);
+		Obstacle->SetupAttachment(GetRootComponent());
+		Obstacle->InitBoxExtent(Region.GetScale3D() * 50. + FVector(38, 38, 40));
+		Obstacle->SetRelativeLocation(Region.GetLocation());
+		Obstacle->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Obstacle->bDynamicObstacle = true;
+		Obstacle->SetAreaClassOverride(UNavArea_Null::StaticClass());
+		Obstacle->SetCanEverAffectNavigation(true);
+		Obstacle->RegisterComponent();
+	}
 	UE_LOG(LogTemp, Display, TEXT("RTS world seed=%d cells=%d"), ActiveSeed, Cells * Cells);
 }
