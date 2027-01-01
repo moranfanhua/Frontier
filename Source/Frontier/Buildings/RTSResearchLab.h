@@ -28,6 +28,7 @@ protected:
 	void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
+	friend struct FRTSVictoryCheck;
 	TArray<TWeakObjectPtr<ARTSUnit>> People;
 	TMap<TWeakObjectPtr<ARTSUnit>, double> Arrivals;
 	FTimerHandle Doors;
@@ -56,6 +57,7 @@ class FRONTIER_API ARTSGranary : public ARTSConstructionSite
 	GENERATED_BODY()
 public:
 	ARTSGranary();
+	int CapacityBonus = 0;
 
 protected:
 	void Completed(ARTSPlayerState* Account) override;

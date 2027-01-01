@@ -173,8 +173,8 @@ struct FRTSResearchCheck
 			Later(16,
 			      [=]()
 			      {
-				      VERIFY_TECH(IsValid(Store) && Store->IsBuilt() && P->GetGrowth()->GetFoodCap() == 350);
-				      VERIFY_TECH(Store->Upgrade(P) && P->GetGrowth()->GetFoodCap() == 500);
+				      VERIFY_TECH(IsValid(Store) && Store->IsBuilt() && P->GetGrowth()->GetFoodCap() == 450);
+				      VERIFY_TECH(Store->Upgrade(P) && P->GetGrowth()->GetFoodCap() == 600);
 				      Store->Destroy();
 				      VERIFY_TECH(P->GetGrowth()->GetFoodCap() == 200);
 				      Later(.5f, VerifyGreenhouse);

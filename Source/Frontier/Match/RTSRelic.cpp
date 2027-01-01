@@ -86,7 +86,7 @@ FRTSRelicOccupants ARTSRelic::CountOccupants(const ARTSPlayerState* Player) cons
 
 void ARTSRelic::StartCapture(ARTSPlayerState* Player)
 {
-	if (!HasAuthority() || !IsValid(Player) || !Player->HasValidIdentity() || State == ERTSRelicState::Captured)
+	if (!HasAuthority() || !IsValid(Player) || !Player->HasValidIdentity())
 		return;
 	CapturingPlayer = Player;
 	SetActorTickEnabled(true);
@@ -101,9 +101,31 @@ void ARTSRelic::StopCapture()
 void ARTSRelic::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!CapturingPlayer.IsValid() || State == ERTSRelicState::Captured)
+	if (!CapturingPlayer.IsValid())
 		return;
 	const FRTSRelicOccupants Inside = CountOccupants(CapturingPlayer.Get());
+	if (Controlled)
+	{
+		if (Inside.Enemies == 0)
+		{
+			State = ERTSRelicState::Captured;
+			Elapsed = Duration;
+			return;
+		}
+		if (Inside.Soldiers > 0)
+		{
+			State = ERTSRelicState::Contested;
+			return;
+		}
+		Elapsed = FMath::Max(0.f, Elapsed - DeltaSeconds);
+		State = ERTSRelicState::Receding;
+		if (Elapsed <= 0)
+		{
+			Controlled = false;
+			State = ERTSRelicState::Guarded;
+		}
+		return;
+	}
 	if (Inside.Enemies > 0)
 	{
 		State = Inside.Soldiers > 0 ? ERTSRelicState::Contested : ERTSRelicState::Guarded;
@@ -121,7 +143,7 @@ void ARTSRelic::Tick(float DeltaSeconds)
 	if (Elapsed >= Duration)
 	{
 		State = ERTSRelicState::Captured;
-		StopCapture();
+		Controlled = true;
 		OnCaptured.Broadcast();
 	}
 }

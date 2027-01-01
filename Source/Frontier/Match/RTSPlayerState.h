@@ -73,6 +73,7 @@ public:
 	}
 	FRTSBundle Capacity() const;
 	FRTSBundle Reserved() const;
+	int ProjectLoad = 0;
 	FRTSPower Grid() const;
 	FRTSBundle Missing(const FRTSBundle& Bill) const;
 	bool CanPay(const FRTSBundle& Bill) const;

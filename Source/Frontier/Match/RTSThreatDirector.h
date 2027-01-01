@@ -77,6 +77,10 @@ public:
 	TArray<FVector> Borders;
 	UPROPERTY(EditAnywhere, meta = (ClampMin = "60"))
 	float FirstAttack = 300;
+	UPROPERTY(EditAnywhere)
+	FVector Headquarters = FVector(-5200, 4850, 0);
+	UPROPERTY(EditAnywhere)
+	TArray<FVector> TowerOffsets = {FVector(680, -120, 0), FVector(120, -680, 0)};
 	UPROPERTY(EditAnywhere, meta = (ClampMin = "10"))
 	float RallySeconds = 30;
 	UPROPERTY(EditAnywhere, meta = (ClampMin = "30"))
@@ -97,6 +101,8 @@ public:
 	ARTSEnemyCamp();
 	void BeginPlay() override;
 	int Sector = 0;
+	bool CommandPost = false;
+	float NextShot = 0;
 	float Reserve = 90, ReadyAt = 0, NextGuard = 0;
 	float ControlRadius = 1450;
 	TArray<TWeakObjectPtr<ARTSUnit>> Patrol;
@@ -120,7 +126,7 @@ struct FRTSRaid
 	FVector Origin = FVector::ZeroVector, Rally = FVector::ZeroVector;
 	float Launch = 0, End = 0;
 	int Initial = 0, Cost = 0;
-	bool External = false, Identified = false;
+	bool External = false, Identified = false, Counter = false, Finale = false;
 };
 
 UCLASS(ClassGroup = (RTS))
@@ -142,11 +148,28 @@ public:
 	bool Warning() const;
 	FVector Contact();
 	int Revision = 0;
+	TWeakObjectPtr<ARTSEnemyCamp> HQ;
+	TArray<TWeakObjectPtr<ARTSEnemyCamp>> Towers;
+	bool Crisis = false;
+	int CampCount() const
+	{
+		return Camps.Num();
+	}
+	int WaveCount() const
+	{
+		return Wave;
+	}
+	bool Reinforce(AActor* Goal, int Stage, bool Counter = false);
+	void StandDown();
+	void Defend(float Now);
+	float NextTransfer = 90, NextCounter = 0;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Threat")
 	TObjectPtr<URTSThreatRules> Rules;
 
 private:
 	friend struct FRTSThreatCheck;
+	friend class URTSVictory;
 	int32 ContactIndex = 0, ReportIndex = 0;
 	FTimerHandle Clock;
 	FRandomStream Random;

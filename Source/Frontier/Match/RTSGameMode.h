@@ -46,10 +46,17 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Threat")
 	TObjectPtr<class URTSThreatDirector> Director;
 	virtual void StartPlay() override;
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<class URTSVictory> Victory;
+	void ContinueGame();
+	friend class URTSVictory;
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Population", meta = (ClampMin = "0"))
 	int32 InitialCivilians = 4;
 
-	// 仅在 RTSTestMap 中按此配置生成守卫，无需修改关卡资产。
+	// 关卡可直接摆放晶矿，缺省位置由各地图使用的模式配置。
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Map")
+	TArray<FVector> CrystalLocations = {FVector(1800, -1300, 0), FVector(3650, -2970, 0)};
+
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Guard")
 	TArray<FRTSGuardPost> GuardPosts;
 

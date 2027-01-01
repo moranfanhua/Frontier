@@ -3,6 +3,7 @@
 #include "RTSMatchUI.h"
 #include "Match/RTSGameMode.h"
 #include "Match/RTSThreatDirector.h"
+#include "Match/RTSVictory.h"
 #include "Player/RTSPlacementComponent.h"
 #include "Buildings/RTSResearchLab.h"
 #include "Buildings/RTSPlanter.h"
@@ -45,6 +46,12 @@ class SRTSBattleHUD final : public SLeafWidget
 	{
 		Block,
 		Stats,
+		Objectives,
+		RouteTab,
+		Track,
+		Module,
+		LocateGoal,
+		BeginGoal,
 		LedgerTab,
 		LedgerPage,
 		LedgerFocus,
@@ -109,7 +116,7 @@ class SRTSBattleHUD final : public SLeafWidget
 	TArray<TWeakObjectPtr<ARTSUnit>> Workers;
 	TArray<TWeakObjectPtr<AResourceNode>> Mines;
 	double Outputs[FRTSBundle::Count] = {}, Inputs[FRTSBundle::Count] = {};
-	int Tab = 0, Page = 0;
+	int Tab = 0, Page = 0, RouteTab = 0;
 	TArray<TWeakObjectPtr<AActor>> Lines;
 	TWeakObjectPtr<ARTSConstructionSite> Stalled;
 	TWeakObjectPtr<AExtractor> Exhausted;
@@ -291,6 +298,50 @@ class SRTSBattleHUD final : public SLeafWidget
 		if (right && PC->bEconomyOpen)
 		{
 			PC->bEconomyOpen = false;
+			return;
+		}
+		if (!right && (hit.Kind == Action::Objectives || (PC->bEconomyOpen && Tab == 3 && hit.Kind != Action::Stats)))
+		{
+			auto* GM = PC->GetWorld()->GetAuthGameMode<ARTSGameMode>();
+			if (!GM || !GM->Victory)
+				return;
+			auto* Goals = GM->Victory.Get();
+			auto Route = ERTSRoute(RouteTab);
+			switch (hit.Kind)
+			{
+			case Action::Objectives:
+				PC->CancelPlacement();
+				PC->bEconomyOpen = true;
+				Tab = 3;
+				RouteTab = int(Goals->Tracked);
+				break;
+			case Action::RouteTab:
+				RouteTab = hit.Index;
+				break;
+			case Action::Track:
+				Goals->Tracked = Route;
+				break;
+			case Action::Module:
+				Goals->Act(Route, hit.Index);
+				break;
+			case Action::BeginGoal:
+				Goals->Act(Route);
+				break;
+			case Action::LedgerClose:
+				PC->bEconomyOpen = false;
+				break;
+			case Action::LocateGoal:
+				if (auto* Target = Goals->Focus(Route); Target && PC->GetPawn())
+				{
+					FVector Loc = Target->GetActorLocation();
+					Loc.Z = PC->GetPawn()->GetActorLocation().Z;
+					PC->GetPawn()->SetActorLocation(Loc);
+					PC->bEconomyOpen = false;
+				}
+				break;
+			default:
+				break;
+			}
 			return;
 		}
 		if (hit.Kind == Action::Stats && !right)
@@ -565,6 +616,7 @@ public:
 		auto* Selected = PC->SelectionComponent.Get();
 		auto* Mode = PC->GetWorld()->GetAuthGameMode<ARTSGameMode>();
 		auto* Threat = Mode ? Mode->Director.Get() : nullptr;
+		auto* Victory = Mode ? Mode->Victory.Get() : nullptr;
 		auto* Goal = PC->GetRelic();
 		auto* F = Cast<ARTSFoundation>(Selected->GetNonUnit());
 		bool Training = PC->IsFoundationWindowOpen() && F;
@@ -780,6 +832,94 @@ public:
 			if (Hit(x, 0, SlotWidth, 58, Action::Stats, i))
 				Box(x, 56, SlotWidth, 2, Mint, 3);
 		}
+		if (PC->bEconomyOpen && Tab == 3 && Victory)
+		{
+			const float X = (W - 1080) * .5f, Y = (H - 706) * .5f;
+			Box(0, 58, W, H - 58, C(.002f, .008f, .016f, .58f), 0);
+			Hit(0, 58, W, H - 58, Action::LedgerClose);
+			Panel(X, Y, 1080, 706);
+			Hit(X, Y, 1080, 706, Action::Block);
+			Label(X + 36, Y + 44, TEXT("战略目标"), 21, White);
+			Button(X + 1005, Y + 22, 42, TEXT("×"), Action::LedgerClose);
+			const C Colors[] = {Red, Blue, Violet, Mint};
+			using Route = ERTSRoute;
+			auto Path = Route(RouteTab);
+			C Accent = Colors[RouteTab];
+			for (int i = 0; i < 4; i++)
+			{
+				float tx = X + 32 + i * 254;
+				bool over = Hit(tx, Y + 92, 244, 60, Action::RouteTab, i);
+				Box(tx, Y + 92, 244, 60, over || RouteTab == i ? Tile : Ink, 2);
+				Icon(i == 0 ? 4 : i == 1 ? 0 : i == 2 ? 3 : 1, tx + 40, Y + 122, Colors[i]);
+				Label(tx + 78, Y + 122, URTSVictory::Name(Route(i)), 16, RouteTab == i ? White : Grey);
+				Box(tx, Y + 152, 244, 2, RouteTab == i ? Colors[i] : Edge, 3);
+				if (Victory->Tracked == Route(i))
+					Box(tx + 216, Y + 118, 7, 7, Colors[i], 3);
+			}
+			auto Tasks = Victory->Goals(Path);
+			int Done = 0;
+			for (int i = 0; i < Tasks.Num(); i++)
+			{
+				const auto& Row = Tasks[i];
+				Done += Row.Done;
+				float top = Y + 196 + 54 * i;
+				if (i % 2 == 0)
+					Box(X + 32, top - 24, 692, 48, Tile, 2);
+				if (i + 1 < Tasks.Num())
+					Box(X + 54, top, 2, 54, Edge, 3);
+				Box(X + 49, top - 6, 12, 12, Row.Done ? Mint : Grey, 4);
+				if (!Row.Done)
+					Box(X + 51, top - 4, 8, 8, Ink, 5);
+				Label(X + 80, top, Row.Name, 14, Row.Done ? Mint : White);
+				Label(X + 230, top, Row.Detail, 13, Grey, false);
+				if (Row.Module >= 0 && !Row.Done && Victory->Job < 0 && Victory->Won == Route::None)
+				{
+					auto& Plan = Victory->Rules->Modules[Row.Module];
+					bool Ready = Victory->Focus(Path) && R->Has(Plan.Tech) && P->CanPay(Plan.Materials);
+					Button(X + 630, top - 21, 78, TEXT("制造"), Action::Module, Row.Module, {}, Ready ? Mint : Grey);
+				}
+			}
+			Box(X + 752, Y + 182, 1, 407, Edge, 3);
+			Label(X + 786, Y + 210, Victory->Summary(Path), 18, Accent);
+			bool Running = Victory->Active == Path;
+			float Fraction =
+			    Running ? float(Victory->Elapsed) / Victory->Duration(Path) : float(Done) / FMath::Max(1, Tasks.Num());
+			Bar(X + 786, Y + 250, 253, Fraction, Accent);
+			if (Path != Route::Conquest)
+			{
+				Label(X + 786, Y + 292, FString::Printf(TEXT("坚守   %d 秒"), Victory->Duration(Path)), 14, Grey,
+				      false);
+				if (Running && !Victory->Problem.IsEmpty())
+					Label(X + 786, Y + 341, Victory->Problem + FString::Printf(TEXT("  %ds"), Victory->Shortage), 14,
+					      Red);
+				if (Path == Route::Ascension && R->Staff() == 0)
+					Label(X + 786, Y + 382, TEXT("解析需要在岗研究员"), 13, Gold);
+				if (Path == Route::Launch && Victory->Job >= 0)
+					Label(X + 786, Y + 382, grid.Factor() < 1 ? TEXT("制造暂停 · 供电不足") : TEXT("装配中 · 电力 25"),
+					      13, Gold);
+			}
+			if (Victory->Focus(Path))
+				Button(X + 786, Y + 428, 252,
+				       Path == Route::Conquest    ? TEXT("定位指挥中心")
+				       : Path == Route::Ascension ? TEXT("定位遗迹")
+				                                  : TEXT("定位发射场"),
+				       Action::LocateGoal);
+			Button(X + 786, Y + 484, 252, Victory->Tracked == Path ? TEXT("正在追踪") : TEXT("追踪目标"), Action::Track,
+			       0, {}, Victory->Tracked == Path ? Mint : White);
+			if (Path != Route::Conquest && Victory->Won == Route::None)
+				Button(X + 786, Y + 540, 252, Running ? TEXT("中止计划") : TEXT("启动计划"), Action::BeginGoal, 0, {},
+				       Running               ? Red
+				       : Done == Tasks.Num() ? Accent
+				                             : Grey);
+			Box(X + 32, Y + 618, 1016, 1, Edge, 2);
+			if (PC->GetWorld()->GetTimeSeconds() < PC->FeedbackUntil)
+				Label(X + 40, Y + 658, PC->Feedback.ToString(), 14, Gold);
+			else if (!Victory->Record.IsEmpty())
+				Label(X + 40, Y + 658, Victory->Record, 14, Mint);
+			else if (Victory->Active != Route::None)
+				Label(X + 40, Y + 658, Victory->Summary(Victory->Active), 14, Gold);
+			return L + 10;
+		}
 		if (PC->bEconomyOpen)
 		{
 			const float x = (W - 1080) * .5f, y = (H - 694) * .5f;
@@ -940,16 +1080,16 @@ public:
 				Box(left, 56, 84, 2, tint, 3);
 			Box(W - 218, 17, 1, 24, Edge, 2);
 		}
-		if (Goal)
+		if (Victory && Victory->Rules)
 		{
-			const C col = Goal->GetCaptureState() == ERTSRelicState::Contested ? Red : Gold;
+			auto Route = Victory->Active != ERTSRoute::None ? Victory->Active : Victory->Tracked;
 			float x = W - 194;
-			Icon(4, x, 29, col);
-			Label(x + 23, 29, TEXT("遗迹"), 14, White, false);
-			Label(x + 78, 29, FString::Printf(TEXT("%.0f / %.0f s"), Goal->GetElapsed(), Goal->GetDuration()), 14, col);
-			if (Goal->GetFraction() > 0)
-				Bar(x - 12, 54, 186, Goal->GetFraction(), col);
-			Hit(x - 20, 0, 214, 58, Action::Focus, Relic, RTSMatchUI::Describe(*Goal).ToString());
+			Icon(4, x, 29, Gold);
+			Label(x + 24, 29, Victory->Active != ERTSRoute::None ? Victory->Summary(Route) : FString(TEXT("战略目标")),
+			      14, White);
+			if (Goal && Goal->GetFraction() > 0 && !Goal->Controlled)
+				Bar(x - 12, 54, 186, Goal->GetFraction(), Gold);
+			Hit(x - 20, 0, 214, 58, Action::Objectives, 0, Victory->Summary(Route));
 		}
 		static const FSlateRoundedBoxBrush Disc(C::White, 32.f);
 		auto Circle = [&](float x, float y, float r, C c, int layer)

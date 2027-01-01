@@ -1,4 +1,5 @@
 #include "RTSGameMode.h"
+#include "RTSVictory.h"
 #include "RTSThreatDirector.h"
 #include "RTSPopulationGrowthComponent.h"
 #include "RTSRelic.h"
@@ -19,6 +20,7 @@
 ARTSGameMode::ARTSGameMode()
 {
 	// 默认使用自定义玩家状态类
+	Victory = CreateDefaultSubobject<URTSVictory>(TEXT("Victory"));
 	Director = CreateDefaultSubobject<URTSThreatDirector>(TEXT("ThreatDirector"));
 	PlayerStateClass = ARTSPlayerState::StaticClass();
 	RelicClass = ARTSRelic::StaticClass();
@@ -45,12 +47,13 @@ void ARTSGameMode::FinishBattle(ERTSBattleResult Result)
 		return;
 	// 在通知界面和暂停之前锁定结果，同帧的另一个终局事件不能覆盖它。
 	BattleResult = Result;
-	Director->Stop();
+	if (Result == ERTSBattleResult::Defeat)
+		Director->Stop();
 	if (Relic.IsValid())
 		Relic->StopCapture();
 	if (auto* PC = GetWorld()->GetFirstPlayerController<ARTSPlayerController>())
 	{
-		if (auto* Account = PC->GetPlayerState<ARTSPlayerState>())
+		if (auto* Account = PC->GetPlayerState<ARTSPlayerState>(); Account && Result == ERTSBattleResult::Defeat)
 			Account->GetGrowth()->Stop();
 		PC->LockBattlefield(Result);
 		SetPause(PC);
@@ -62,10 +65,19 @@ void ARTSGameMode::OnRelicCaptured()
 {
 	if (Relic.IsValid() && Relic->GetCaptureState() == ERTSRelicState::Captured)
 	{
-		FinishBattle(ERTSBattleResult::Victory);
+		Victory->Captured();
 	}
 }
 
+void ARTSGameMode::ContinueGame()
+{
+	if (BattleResult != ERTSBattleResult::Victory || !HomeBase.IsValid())
+		return;
+	BattleResult = ERTSBattleResult::InProgress;
+	if (Relic.IsValid())
+		Relic->StartCapture(GetWorld()->GetFirstPlayerController()->GetPlayerState<ARTSPlayerState>());
+	ClearPause();
+}
 void ARTSGameMode::SetupRelic()
 {
 	auto* PC = GetWorld()->GetFirstPlayerController<ARTSPlayerController>();
@@ -84,7 +96,7 @@ void ARTSGameMode::SetupRelic()
 	}
 	if (!Relic.IsValid())
 	{
-		UE_LOG(LogTemp, Error, TEXT("RTS Relic missing on RTSTestMap"));
+		UE_LOG(LogTemp, Error, TEXT("RTS Relic missing"));
 		return;
 	}
 	PC->TrackRelic(Relic.Get());
@@ -107,12 +119,12 @@ void ARTSGameMode::StartPlay()
 {
 	Super::StartPlay();
 	UWorld* World = GetWorld();
-	if (!World->GetMapName().EndsWith(TEXT("RTSTestMap")) || GetNetMode() != NM_Standalone)
+	if (GetNetMode() != NM_Standalone || !TActorIterator<ARTSFoundation>(World))
 		return;
 	SetupRelic();
 	if (!TActorIterator<ARTSCrystalNode>(World))
 	{
-		for (const auto& Spot : {FVector(1800, -1300, 0), FVector(3650, -2970, 0)})
+		for (const auto& Spot : CrystalLocations)
 			World->SpawnActor<ARTSCrystalNode>(Spot, FRotator::ZeroRotator);
 	}
 	auto* PC = World->GetFirstPlayerController<ARTSPlayerController>();
@@ -188,6 +200,7 @@ void ARTSGameMode::StartPlay()
 		       Stats->AttackDamage, *Unit->GetActorLocation().ToString());
 	}
 	Director->Start(Enemy, HomeBase.Get(), Soldier);
+	Victory->Start(PC ? PC->GetPlayerState<ARTSPlayerState>() : nullptr, Director, Relic.Get());
 }
 
 void ARTSGameMode::PostLogin(APlayerController* NewPlayer)

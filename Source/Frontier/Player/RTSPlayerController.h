@@ -95,6 +95,8 @@ private:
 	TSharedPtr<SWidget> ResultWidget;
 	TSharedPtr<class SButton> RestartButton;
 	FReply HandleRestart();
+	FReply HandleContinue();
+	friend struct FRTSVictoryCheck;
 	bool bRestartRequested = false;
 	void RemoveObjective();
 

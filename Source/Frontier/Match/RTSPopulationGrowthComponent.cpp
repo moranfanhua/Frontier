@@ -75,6 +75,8 @@ void URTSPopulationGrowthComponent::AdvanceSecond()
 {
 	auto* P = GetOwner<ARTSPlayerState>();
 	auto* Mode = GetWorld()->GetAuthGameMode<ARTSGameMode>();
+	if (Mode && Mode->GetBattleResult() == ERTSBattleResult::Victory)
+		return;
 	if (!P || !Base.IsValid() || !Mode || Mode->GetBattleResult() != ERTSBattleResult::InProgress)
 	{
 		Stop();

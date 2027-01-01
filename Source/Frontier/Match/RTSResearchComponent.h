@@ -68,6 +68,30 @@ enum class ERTSTech : uint8
 	Rangefinder,
 	Assault,
 	Ambush,
+	Preservation,
+	ClosedLoop,
+	LifeSupport,
+	Cryonics,
+	Resilience,
+	Arcology,
+	Machining,
+	Spaceport,
+	Propulsion,
+	Fusion,
+	Assembly,
+	Launch,
+	Archaeology,
+	Decoding,
+	Navigation,
+	Resonance,
+	Ascender,
+	Upload,
+	Siege,
+	Logistics,
+	Breach,
+	Fortress,
+	Command,
+	Bombard,
 	None
 };
 
@@ -119,6 +143,7 @@ public:
 	{
 		return Progress.FindRef(Id);
 	}
+	float RelicBonus = 0;
 	float Rate() const;
 	float RateFor(ERTSTech Id) const;
 	bool Excluded(ERTSTech Id) const;
@@ -133,7 +158,7 @@ public:
 	{
 		return Id == ERTSTech::Origin || Id == ERTSTech::None
 		           ? -1
-		           : (Id <= ERTSTech::Artillery ? (int32(Id) - 1) / 8 : (int32(Id) - 33) / 6);
+		           : (Id <= ERTSTech::Artillery ? (int32(Id) - 1) / 8 : ((int32(Id) - 33) / 6) % 4);
 	}
 	int32 Staff() const;
 	void Register(ARTSWorkplace* Lab);
@@ -151,6 +176,7 @@ protected:
 
 private:
 	friend struct FRTSResearchCheck;
+	friend struct FRTSVictoryCheck;
 	friend struct FRTSIndustryCheck;
 	UPROPERTY(EditDefaultsOnly, Category = "Research")
 	TObjectPtr<URTSTechnologyTree> Tree;

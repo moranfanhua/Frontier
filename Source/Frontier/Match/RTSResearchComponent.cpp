@@ -76,6 +76,30 @@ URTSTechnologyTree::URTSTechnologyTree()
 	Add(TEXT("激光测距"), TEXT("狙击手射程提高20%"), 135, {Tech::Optics, Tech::Radar});
 	Add(TEXT("突击学说"), TEXT("重装兵伤害提高50%，与伏击学说互斥"), 165, {Tech::Armor, Tech::Loader});
 	Add(TEXT("伏击学说"), TEXT("狙击手伤害提高40%，与突击学说互斥"), 165, {Tech::Rangefinder, Tech::Loader});
+	Add(TEXT("保鲜工程"), TEXT("新粮仓额外增加100食物容量"), 145, {Tech::Ecology, Tech::Nursery});
+	Add(TEXT("水循环"), TEXT("解锁生命维持研究"), 165, {Tech::Sanitation, Tech::Biosphere});
+	Add(TEXT("生命维持"), TEXT("允许制造生命维持模块"), 185, {Tech::ClosedLoop, Tech::Calibration});
+	Add(TEXT("低温休眠"), TEXT("允许制造冬眠舱"), 205, {Tech::Preservation, Tech::LifeSupport});
+	Add(TEXT("生态韧性"), TEXT("定居考验的短缺宽限增加30秒"), 225, {Tech::Habitat, Tech::ClosedLoop});
+	Add(TEXT("自治都市"), TEXT("解锁永久定居计划"), 245, {Tech::Resilience, Tech::Robotics});
+	Add(TEXT("重型制造"), TEXT("解锁大型航天工程"), 145, {Tech::Alloy, Tech::Calibration});
+	Add(TEXT("航天工程"), TEXT("解锁发射场和舰体框架"), 165, {Tech::Machining, Tech::Industry});
+	Add(TEXT("聚变推进"), TEXT("允许制造推进系统"), 185, {Tech::Spaceport, Tech::Chemistry});
+	Add(TEXT("能源核心"), TEXT("允许制造能源核心并解锁核心工程"), 205, {Tech::Combustion, Tech::Quantum});
+	Add(TEXT("轨道装配"), TEXT("飞船模块制造时间缩短30%"), 225, {Tech::Spaceport, Tech::Automation});
+	Add(TEXT("星际航行"), TEXT("允许启动发射程序"), 245, {Tech::Propulsion, Tech::Navigation});
+	Add(TEXT("遗迹勘探"), TEXT("解锁遗迹研究站"), 145, {Tech::Field, Tech::Prospect});
+	Add(TEXT("远古解码"), TEXT("解锁遗迹解析"), 165, {Tech::Archaeology, Tech::Compute});
+	Add(TEXT("量子导航"), TEXT("允许制造导航计算机"), 185, {Tech::Relay, Tech::Circuit});
+	Add(TEXT("时空共振"), TEXT("解析速度提高50%"), 205, {Tech::Decoding, Tech::Quantum});
+	Add(TEXT("飞升工程"), TEXT("解锁飞升核心"), 225, {Tech::Resonance, Tech::Fusion});
+	Add(TEXT("意识上传"), TEXT("允许启动飞升实验"), 245, {Tech::Ascender, Tech::LifeSupport});
+	Add(TEXT("攻城工程"), TEXT("对敌军建筑增伤25%"), 145, {Tech::Artillery, Tech::Alloy});
+	Add(TEXT("前线补给"), TEXT("士兵对敌军单位增伤10%"), 165, {Tech::Drill, Tech::Preservation});
+	Add(TEXT("破甲弹药"), TEXT("对重甲卫士额外增伤35%"), 185, {Tech::Siege, Tech::Optics});
+	Add(TEXT("要塞火控"), TEXT("防御塔额外造成10伤害"), 205, {Tech::Shield, Tech::Targeting});
+	Add(TEXT("战略指挥"), TEXT("对精英敌军额外增伤20%"), 225, {Tech::Logistics, Tech::Radar});
+	Add(TEXT("重型火力"), TEXT("对敌军建筑再增伤40%"), 245, {Tech::Breach, Tech::Command});
 }
 bool URTSTechnologyTree::IsUsable() const
 {
@@ -278,7 +302,7 @@ float URTSResearchComponent::RateFor(Tech Id) const
 		if (Lab.IsValid() && Lab->IsA<ARTSResearchLab>() && Lab->Staff())
 			Counts.Add(Lab->Staff());
 	Counts.Sort(TGreater<int32>());
-	float Sum = 0;
+	float Sum = RelicBonus;
 	for (int32 i = 0; i < Counts.Num(); ++i)
 		Sum += Counts[i] / (1.f + i * (Has(Tech::Relay) ? .1f : Has(Tech::Network) ? .25f : .5f));
 	if (Has(Tech::Quantum))

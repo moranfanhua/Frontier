@@ -34,6 +34,7 @@ private:
 	TArray<TSubclassOf<ARTSConstructionSite>> Catalog;
 	friend class SRTSBattleHUD;
 	friend struct FRTSIndustryCheck;
+	friend struct FRTSVictoryCheck;
 	TWeakObjectPtr<ARTSConstructionSite> Preview;
 	int32 Choice = INDEX_NONE;
 	int32 QuarterTurns = 0;

@@ -217,6 +217,27 @@ void URTSAttackComponent::Strike()
 			Damage = FMath::RoundToInt(Damage * 1.4f);
 		if (auto* Brain = Unit->FindComponentByClass<URTSRaiderComponent>())
 			Damage = Brain->Strike(Damage);
+		if (Research)
+		{
+			using Tech = ERTSTech;
+			if (Enemy->IsA<ARTSEnemyCamp>())
+			{
+				if (Research->Has(Tech::Siege))
+					Damage = FMath::RoundToInt(Damage * 1.25f);
+				if (Research->Has(Tech::Bombard))
+					Damage = FMath::RoundToInt(Damage * 1.4f);
+			}
+			if (Unit->GetUnitType() == ERTSUnitType::Soldier && Enemy->IsA<ARTSUnit>() &&
+			    Research->Has(Tech::Logistics))
+				Damage = FMath::RoundToInt(Damage * 1.1f);
+			if (auto* Foe = Enemy->FindComponentByClass<URTSRaiderComponent>())
+			{
+				if (Foe->Elite && Research->Has(Tech::Command))
+					Damage = FMath::RoundToInt(Damage * 1.2f);
+				if (Foe->Kind == ERTSHostile::Bulwark && Research->Has(Tech::Breach))
+					Damage = FMath::RoundToInt(Damage * 1.35f);
+			}
+		}
 		const bool Boost = Unit->GetUnitType() == ERTSUnitType::Soldier && Research && Research->Has(ERTSTech::Weapons);
 		Enemy->FindComponentByClass<URTSHealthComponent>()->ApplyDamage(
 		    Boost ? FMath::RoundToInt(Damage * 1.25f) : Damage, Unit);

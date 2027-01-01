@@ -14,5 +14,5 @@ namespace RTSMatchUI
 {
 FText Describe(const ARTSRelic& Relic);
 TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& Player, float Time, FOnClicked Restart,
-                               TSharedPtr<SButton>& Button);
+                               FOnClicked Continue, TSharedPtr<SButton>& Button);
 } // namespace RTSMatchUI

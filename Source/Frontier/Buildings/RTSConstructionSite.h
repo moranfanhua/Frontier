@@ -18,6 +18,7 @@ class FRONTIER_API ARTSConstructionSite : public AResourceNode, public IRTSSelec
 	GENERATED_BODY()
 public:
 	friend struct FRTSIndustryCheck;
+	friend struct FRTSVictoryCheck;
 	ARTSConstructionSite();
 	ERTSProcess Process = ERTSProcess::None;
 	int Watts = 0;

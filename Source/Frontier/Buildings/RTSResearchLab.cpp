@@ -211,13 +211,14 @@ ARTSGranary::ARTSGranary()
 }
 void ARTSGranary::Completed(ARTSPlayerState* Account)
 {
-	Account->GetGrowth()->ChangeStorage(150);
+	CapacityBonus = Account->GetResearch()->Has(ERTSTech::Preservation) ? 100 : 0;
+	Account->GetGrowth()->ChangeStorage(150 + CapacityBonus);
 }
 void ARTSGranary::EndPlay(const EEndPlayReason::Type Reason)
 {
 	if (IsBuilt() && Reason == EEndPlayReason::Destroyed)
 		if (auto* P = FindComponentByClass<URTSOwnershipComponent>()->GetOwningPlayerState())
-			P->GetGrowth()->ChangeStorage(IsUpgraded() ? -300 : -150);
+			P->GetGrowth()->ChangeStorage((IsUpgraded() ? -300 : -150) - CapacityBonus);
 	Super::EndPlay(Reason);
 }
 ARTSTower::ARTSTower()
@@ -259,6 +260,7 @@ void ARTSTower::Fire()
 	}
 	if (Target)
 		Target->GetHealthComponent()->ApplyDamage((IsUpgraded() ? 20 : 12) + (R->Has(ERTSTech::Artillery) ? 12 : 0) +
-		                                              (R->Has(ERTSTech::Shield) ? 6 : 0),
+		                                              (R->Has(ERTSTech::Shield) ? 6 : 0) +
+		                                              (R->Has(ERTSTech::Fortress) ? 10 : 0),
 		                                          this);
 }

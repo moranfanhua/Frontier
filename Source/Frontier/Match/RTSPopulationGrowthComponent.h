@@ -15,6 +15,13 @@ public:
 	void Start(ARTSFoundation* Home);
 	void Stop();
 	void AddFood(int32 Amount);
+	bool Consume(int32 Amount)
+	{
+		if (Amount < 0 || GetFood() < Amount || !GetOwner()->HasAuthority())
+			return false;
+		SetFoodTicks(FoodTicks - int64(Amount) * 60);
+		return true;
+	}
 	void ChangeStorage(int32 Delta)
 	{
 		FoodCap += Delta;

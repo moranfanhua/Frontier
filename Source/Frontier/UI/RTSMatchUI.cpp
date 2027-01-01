@@ -1,4 +1,5 @@
 #include "RTSMatchUI.h"
+#include "Match/RTSVictory.h"
 #include "Match/RTSPopulationGrowthComponent.h"
 #include "Buildings/RTSResearchLab.h"
 #include "Buildings/RTSIncomeComponent.h"
@@ -52,9 +53,14 @@ FText Describe(const ARTSRelic& Relic)
 }
 
 TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& Player, float Time, FOnClicked Restart,
-                               TSharedPtr<SButton>& Button)
+                               FOnClicked Continue, TSharedPtr<SButton>& Button)
 {
 	const bool bWon = Result == ERTSBattleResult::Victory;
+	auto* V = Player.GetWorld()->GetAuthGameMode<ARTSGameMode>()->Victory.Get();
+	auto Ending = FText::FromString(bWon ? V->Ending() : FString(TEXT("我方基地已被摧毁")));
+	auto Record = FText::FromString(
+	    bWon ? V->Record
+	         : FString::Printf(TEXT("人口峰值 %d    科技 %d    袭击 %d"), V->Peak, V->TechCount, V->WaveCount));
 	// 使用独立画刷，避免编辑器主题色与按钮颜色相乘后文字难以辨认。
 	static const FButtonStyle Replay = FButtonStyle()
 	                                       .SetNormal(FSlateColorBrush(Aqua))
@@ -81,7 +87,7 @@ TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& P
 		[
 			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
 			[
-				SNew(SBox).WidthOverride(488)
+				SNew(SBox).WidthOverride(610)
 				[
 					SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Panel).Padding(0)
 					[
@@ -95,20 +101,26 @@ TSharedRef<SWidget> MakeResult(ERTSBattleResult Result, const ARTSPlayerState& P
 						]
 						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 						[
-							SNew(STextBlock).Text(bWon ? LOCTEXT("WinReason","已成功占领遗迹") : LOCTEXT("LossReason","我方基地已被摧毁"))
+							SNew(STextBlock).Text(Ending)
 							.Font(FCoreStyle::GetDefaultFontStyle("Regular",15)).ColorAndOpacity(FLinearColor::White)
 						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(32,28)
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,15,0,0)
+ [SNew(STextBlock).Text(Record).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Accent)]
+ + SVerticalBox::Slot().AutoHeight().Padding(32,28)
 						[
 							SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0.06f,0.10f,0.15f,0.7f)).Padding(15)
 							[
 								SNew(SHorizontalBox)
 								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Time","对局用时"),Clock) ]
 								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Units","总人口"),FText::AsNumber(Player.GetTotalPopulation())) ]
-								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Resources","剩余资源"),FText::AsNumber(Player.GetResources())) ]
+								+ SHorizontalBox::Slot()[ Stat(LOCTEXT("Resources","剩余矿石"),FText::AsNumber(Player.GetResources())) ]
 							]
 						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(32,0,32,32)
+						+ SVerticalBox::Slot().AutoHeight().Padding(32,0,32,10)
+ [SNew(SBox).HeightOverride(46).Visibility(bWon?EVisibility::Visible:EVisibility::Collapsed)
+ [SNew(SButton).HAlign(HAlign_Center).VAlign(VAlign_Center).OnClicked(Continue)
+ [SNew(STextBlock).Text(LOCTEXT("Continue","继续游戏")).Font(FCoreStyle::GetDefaultFontStyle("Bold",16)).ColorAndOpacity(FLinearColor::White)]]]
+ + SVerticalBox::Slot().AutoHeight().Padding(32,0,32,32)
 						[
 							SNew(SBox).HeightOverride(50)
 							[
