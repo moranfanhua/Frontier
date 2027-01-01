@@ -141,10 +141,13 @@ void ARTSWorldPreview::BeginPlay()
 				{
 					const double S = Detail.FRandRange(.48, .94);
 					const FVector Pt = Accent + FVector(65 * I, 0, 0).RotateAngleAxis(Angle, FVector::UpVector);
-					Add(I == 2 ? Fern : Tuft, Pt, FVector(83, 68, 36) * S, Angle + I * 42);
+					if (WaterWeight(Layout, ActiveSeed, Pt) < .30f)
+						Add(I == 2 ? Fern : Tuft, Pt, FVector(83, 68, 36) * S, Angle + I * 42);
 				}
 			}
-			if (Ground == Road || Ground == Shore || Ground == Rock || Detail.FRand() < .22f)
+			if ((Ground == Road || Ground == Shore || Ground == Rock || Detail.FRand() < .22f) &&
+			    WaterWeight(Layout, ActiveSeed, Accent) < .28f &&
+			    WaterWeight(Layout, ActiveSeed, Accent + FVector(13, 32, 0)) < .28f)
 			{
 				Add(Pebble, Accent, FVector(59, 35, 27), Angle);
 				Add(Pebble, Accent + FVector(13, 32, 0), FVector(23, 26, 21), Angle + 57);
@@ -153,8 +156,17 @@ void ARTSWorldPreview::BeginPlay()
 				for (int I = 0; I < 3; ++I)
 				{
 					const double Length = Detail.FRandRange(29, 127);
-					Add(Ground == Water ? Ripple : Trail, Accent + FVector(I * 35, I * 21, Top + .7),
-					    FVector(6, Length, 1), Ground == Water ? 0. : Angle);
+					const FVector At = Accent + FVector(I * 35, I * 21, Top + .7);
+					const FVector End =
+					    FVector(0, Length * .5, 0).RotateAngleAxis(Ground == Water ? 0. : Angle, FVector::UpVector);
+					auto Fits = [&](FVector P0)
+					{
+						const float Wet = WaterWeight(Layout, ActiveSeed, P0);
+						return Ground == Water ? Wet > .65f : Wet < .3f;
+					};
+					if (!Fits(At) || !Fits(At - End) || !Fits(At + End))
+						continue;
+					Add(Ground == Water ? Ripple : Trail, At, FVector(6, Length, 1), Ground == Water ? 0. : Angle);
 				}
 			if (!Layout.Passable(Id))
 			{

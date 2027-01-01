@@ -30,7 +30,7 @@ const FLinearColor Palette[] = {{.31f, .216f, .105f, 1.f},  {.31f, .216f, .105f,
                                 {.077f, .156f, .052f, 0.f}, {.032f, .09f, .041f, 0.f}, {.076f, .114f, .064f, 0.f},
                                 {.206f, .148f, .078f, 0.f}};
 
-FColor SampleGround(const FLayout& Layout, uint32 Seed, float X, float Y)
+FLinearColor SampleGround(const FLayout& Layout, uint32 Seed, float X, float Y)
 {
 	const float Wide = Noise(X, Y, 1, Seed);
 	const float Patch = Noise(X, Y, 2, Seed + 1);
@@ -58,10 +58,16 @@ FColor SampleGround(const FLayout& Layout, uint32 Seed, float X, float Y)
 		Color = FMath::Lerp(Color, FLinearColor(.38f, .51f, .389f), Foam * (.52f + .21f * Fine));
 	}
 	Color *= 1.f + .077f * Wide + .073f * Patch + .043f * Fine + .031f * Grain;
-	Color.A = 1.f;
-	return Color.ToFColorSRGB();
+	Color.A = Wet;
+	return Color;
 }
 } // namespace
+
+float WaterWeight(const FLayout& Layout, int32 Seed, FVector Point)
+{
+	Point = Wrap(Point);
+	return SampleGround(Layout, Seed, Point.X / CellSize + Cells * .5, Point.Y / CellSize + Cells * .5).A;
+}
 
 UTexture2D* MakeGroundColor(const FLayout& Layout, int32 Seed)
 {
@@ -72,7 +78,11 @@ UTexture2D* MakeGroundColor(const FLayout& Layout, int32 Seed)
 	            [&](int32 Y)
 	            {
 		            for (int32 X = 0; X < Width; ++X)
-			            Pixels[Y * Width + X] = SampleGround(Layout, Seed, (X + .5f) / Density, (Y + .5f) / Density);
+		            {
+			            auto Color = SampleGround(Layout, Seed, (X + .5f) / Density, (Y + .5f) / Density);
+			            Color.A = 1.f;
+			            Pixels[Y * Width + X] = Color.ToFColorSRGB();
+		            }
 	            });
 	auto* Texture = UTexture2D::CreateTransient(
 	    Width, Width, PF_B8G8R8A8, NAME_None,

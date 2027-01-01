@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "World/RTSWorldGrid.h"
+#include "World/RTSGroundColor.h"
 #include "World/RTSWorldPreview.h"
 #include "Player/RTSCameraPawn.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -49,6 +50,12 @@ struct FRTSWorldCheck
 				if (P.GetAbsMax() > DrawLimit + .01)
 					return false;
 				Hash = HashCombine(Hash, GetTypeHash(P));
+				if (Kind == Ripple || Kind == Pebble)
+				{
+					const float Wet = WaterWeight(Preview->Layout, Preview->ActiveSeed, P);
+					if ((Kind == Ripple && Wet < .649f) || (Kind == Pebble && Wet > .281f))
+						return false;
+				}
 				if (Kind > Road || Kind == Rock)
 					continue;
 				const int32 Id = FMath::FloorToInt((P.X + DrawLimit) / CellSize) +
