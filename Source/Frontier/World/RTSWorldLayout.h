@@ -23,6 +23,8 @@ enum ETile : uint8
 	Count
 };
 
+inline const FVector HomeCenter(-1000, 0, 0);
+
 struct FLayout
 {
 	TArray<uint8> Tiles;

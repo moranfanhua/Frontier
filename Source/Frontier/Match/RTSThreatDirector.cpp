@@ -409,9 +409,9 @@ bool URTSThreatDirector::Muster(ARTSEnemyCamp* Camp, MissionType Mission, int Po
 	G.Goal = ChooseGoal(Mission, G.Origin);
 	if (!G.Goal.IsValid())
 		return false;
-	FVector Forward = RTSWorld::Delta(GetWorld(), G.Origin, G.Goal->GetActorLocation()).GetSafeNormal2D();
-	FVector Side(-Forward.Y, Forward.X, 0);
-	G.Rally = G.Origin + Forward * 850 + Side * (Lane ? 480 : -480);
+	const FRTSRaidFormation Formation{
+	    G.Origin, RTSWorld::Delta(GetWorld(), G.Origin, G.Goal->GetActorLocation()).GetSafeNormal2D()};
+	G.Rally = Formation.Rally(Lane);
 	if (Camp)
 		Points = FMath::Min(Points, int(Camp->Reserve));
 	TArray<K> Pattern;
@@ -455,8 +455,7 @@ bool URTSThreatDirector::Muster(ARTSEnemyCamp* Camp, MissionType Mission, int Po
 		// 指挥官至少留出一名护卫的预算。
 		int Escort = Type == K::Captain ? Rules->Enemies[int(K::Infantry)].Cost : 0;
 		bool Elite = Tier() >= 4 && G.Members.IsEmpty() && Points >= Cost * 2 + Escort;
-		FVector Pos = G.Origin + Forward * (570 + 155 * (n / 4)) + Side * ((n % 4 - 1.5) * 154);
-		if (auto* U = Spawn(Type, Pos, Elite))
+		if (auto* U = Spawn(Type, Formation.SpawnPoint(n), Elite))
 		{
 			G.Members.Add(U);
 			G.Cost += Elite ? Cost * 2 : Cost;

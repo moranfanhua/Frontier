@@ -86,12 +86,45 @@ void Run(UWorld* World)
 			      ++Samples;
 		      }
 		      VERIFY_WORLD(Samples > 0);
-		      for (auto Camp : Map->Layout.Camps)
+		      const FVector Exit(300, -450, 0);
+		      auto Reachable = [World](FVector From, FVector To)
 		      {
-			      auto* CampRoute = UNavigationSystemV1::FindPathToLocationSynchronously(
-			          World, Camp + FVector(435, 215, 0), FVector(300, -450, 0));
-			      VERIFY_WORLD(CampRoute && CampRoute->IsValid() && !CampRoute->IsPartial());
+			      auto* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World, From, To);
+			      return Path && Path->IsValid() && !Path->IsPartial();
+		      };
+		      for (const auto& Camp : Map->Layout.Camps)
+		      {
+			      VERIFY_WORLD(Reachable(Camp + FVector(435, 215, 0), Exit));
+			      const FRTSRaidFormation Formation{
+			          Camp, RTSWorld::ShortestDelta(Camp, RTSWorld::HomeCenter).GetSafeNormal2D()};
+			      for (int Lane : {0, 1})
+			      {
+				      const FVector Rally = Formation.Rally(Lane);
+				      VERIFY_WORLD(Reachable(Rally, Exit));
+				      for (int Slot = 0; Slot < 12; ++Slot)
+				      {
+					      FNavLocation Feet;
+					      VERIFY_WORLD(
+					          Nav->ProjectPointToNavigation(Formation.SpawnPoint(Slot), Feet, FVector(175, 175, 300)));
+					      VERIFY_WORLD(Reachable(Feet.Location, Rally));
+				      }
+			      }
 		      }
+		      // 矿点模型会阻挡导航，按工人建造时的半径寻找可达站位。
+		      for (const FVector& Node : {Map->Layout.Ore[0], Map->Layout.Crystals[0]})
+		      {
+			      bool Found = false;
+			      for (int I = 0; I < 8 && !Found; ++I)
+			      {
+				      const FVector Direction =
+				          (Exit - Node).GetSafeNormal2D().RotateAngleAxis(45. * I, FVector::UpVector);
+				      FNavLocation Stand;
+				      Found = Nav->ProjectPointToNavigation(Node + Direction * 190., Stand, FVector(30, 30, 100)) &&
+				              FVector::Dist2D(Node, Stand.Location) <= 210 && Reachable(Exit, Stand.Location);
+			      }
+			      VERIFY_WORLD(Found);
+		      }
+		      UE_LOG(LogTemp, Display, TEXT("WorldMatch camp formations and near resources passed"));
 		      auto* Route =
 		          UNavigationSystemV1::FindPathToLocationSynchronously(World, FVector(300, -450, 0), Map->Layout.Relic);
 		      VERIFY_WORLD(Route && Route->IsValid() && !Route->IsPartial());
