@@ -2,11 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "World/RTSWorldLayout.h"
 #include "RTSWorldPreview.generated.h"
 
 class UInstancedStaticMeshComponent;
 
-// 仅用于在独立关卡里验证环绕与地貌。所有实例都是无碰撞的显示层。
+// 保留原关卡的序列化类名。逻辑地貌、显示和阻挡分别管理。
 UCLASS()
 class FRONTIER_API ARTSWorldPreview : public AActor
 {
@@ -16,7 +17,11 @@ public:
 	ARTSWorldPreview();
 
 	UPROPERTY(EditInstanceOnly, Category = "RTS|World")
-	int32 Seed = 20270101;
+	int32 Seed = 0;
+	int32 ActiveSeed = 0;
+	RTSWorld::FLayout Layout;
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> Barriers;
 
 protected:
 	virtual void BeginPlay() override;

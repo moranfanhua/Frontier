@@ -1,4 +1,5 @@
 #include "RTSGameMode.h"
+#include "World/RTSWorldPreview.h"
 #include "RTSThreatDirector.h"
 #include "RTSPopulationGrowthComponent.h"
 #include "RTSRelic.h"
@@ -84,7 +85,7 @@ void ARTSGameMode::SetupRelic()
 	}
 	if (!Relic.IsValid())
 	{
-		UE_LOG(LogTemp, Error, TEXT("RTS Relic missing on RTSTestMap"));
+		UE_LOG(LogTemp, Error, TEXT("RTS Relic missing"));
 		return;
 	}
 	PC->TrackRelic(Relic.Get());
@@ -107,8 +108,61 @@ void ARTSGameMode::StartPlay()
 {
 	Super::StartPlay();
 	UWorld* World = GetWorld();
-	if (!World->GetMapName().EndsWith(TEXT("RTSTestMap")) || GetNetMode() != NM_Standalone)
+	if (GetNetMode() != NM_Standalone)
 		return;
+	TActorIterator<ARTSWorldPreview> Map(World);
+	if (Map)
+	{
+		WorldMap = *Map;
+		const auto& Plan = Map->Layout;
+		RelicLocation = Plan.Relic;
+		const FVector Facing = (-Plan.Relic).GetSafeNormal2D();
+		for (int32 I = 0; I < GuardPosts.Num(); ++I)
+			GuardPosts[I].Location =
+			    Plan.Relic +
+			    Facing.RotateAngleAxis(I == 0 ? 0 : (I % 2 ? 64 : -64), FVector::UpVector) * (I == 0 ? 820. : 310.);
+		Director->Rules = DuplicateObject<URTSThreatRules>(
+		    Director->Rules ? Director->Rules.Get() : GetMutableDefault<URTSThreatRules>(), Director);
+		Director->Rules->Outposts = Plan.Camps;
+		Director->Rules->Seed = Map->ActiveSeed;
+		for (const auto& At : Plan.Crystals)
+			World->SpawnActor<ARTSCrystalNode>(At, FRotator::ZeroRotator);
+		for (TActorIterator<AResourceNode> It(World); It; ++It)
+		{
+			if (It->IsA<ARTSCrystalNode>() || It->GetActorLocation().X < 0)
+				continue;
+			auto* OreClass = It->GetClass();
+			It->SetActorLocation(Plan.Ore[0]);
+			for (int32 I = 1; I < Plan.Ore.Num(); ++I)
+				World->SpawnActor<AResourceNode>(OreClass, Plan.Ore[I], FRotator::ZeroRotator);
+			break;
+		}
+	}
+	else if (!World->GetMapName().EndsWith(TEXT("RTSTestMap")))
+		return;
+	StartColony();
+}
+
+void ARTSGameMode::StartColony()
+{
+	auto* World = GetWorld();
+	if (WorldMap.IsValid())
+	{
+		auto* System = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		FNavLocation Projected;
+		if (!System || UNavigationSystemV1::IsNavigationBeingBuiltOrLocked(World) ||
+		    !System->ProjectPointToNavigation(RelicLocation, Projected, FVector(100)))
+		{
+			if (++NavAttempts > 300)
+			{
+				UE_LOG(LogTemp, Error, TEXT("RTS world navigation unavailable"));
+				return;
+			}
+			FTimerHandle Retry;
+			World->GetTimerManager().SetTimer(Retry, this, &ARTSGameMode::StartColony, .1f, false);
+			return;
+		}
+	}
 	SetupRelic();
 	if (!TActorIterator<ARTSCrystalNode>(World))
 	{

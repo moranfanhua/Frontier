@@ -485,7 +485,8 @@ void URTSThreatDirector::Dispatch(float Now)
 		Points = FMath::Min(Points, 120);
 	float Launch = Now + Rules->RallySeconds;
 	bool Started = false;
-	if (Camps.IsEmpty() || (Wave > 0 && Random.FRand() < .13f))
+	if (!CastChecked<ARTSGameMode>(GetOwner())->WorldMap.IsValid() &&
+	    (Camps.IsEmpty() || (Wave > 0 && Random.FRand() < .13f)))
 		Started = Muster(nullptr, MissionType::Raid, FMath::Clamp(Points, 40, 155), Launch, 0);
 	else if (Available.Num())
 	{

@@ -49,7 +49,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Population", meta = (ClampMin = "0"))
 	int32 InitialCivilians = 4;
 
-	// 仅在 RTSTestMap 中按此配置生成守卫，无需修改关卡资产。
+	TWeakObjectPtr<class ARTSWorldPreview> WorldMap;
+	// TestMap 使用绝对坐标，环绕关卡根据遗迹位置布防。
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Guard")
 	TArray<FRTSGuardPost> GuardPosts;
 
@@ -79,6 +80,8 @@ private:
 
 	TWeakObjectPtr<ARTSRelic> Relic;
 	void SetupRelic();
+	void StartColony();
+	int32 NavAttempts = 0;
 
 	// 下一个可分配的玩家席位
 	int32 NextPlayerSlot = 0;

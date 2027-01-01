@@ -35,10 +35,12 @@ struct FRTSWorldCheck
 		uint32 Hash = 0;
 		for (auto* Layer : Layers)
 		{
+			if (Layer == Preview->Barriers)
+				continue;
 			const int32 N = Layer->GetInstanceCount();
 			if (N % 9 || Layer->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
 				return false;
-			if (Layer->GetName() <= TEXT("Layer4"))
+			if (Layer->GetName() <= TEXT("Layer4") || Layer->GetName() == TEXT("Layer6"))
 				Ground += N / 9;
 			Hash = HashCombine(Hash, GetTypeHash(N));
 			for (int32 I = 0; I < N; I += 9)
@@ -57,6 +59,16 @@ struct FRTSWorldCheck
 			}
 		}
 		UE_LOG(LogTemp, Display, TEXT("WorldCheck ground=%d layoutHash=%u"), Ground, Hash);
+		for (int32 Seed = 0; Seed < 100; ++Seed)
+		{
+			FLayout Plan;
+			Plan.Generate(Seed);
+			if (!Plan.Connected())
+				return false;
+			for (auto P : Plan.Camps)
+				if (ShortestDelta(FVector(-1000, 0, 0), P).Size2D() < 10000)
+					return false;
+		}
 		return Ground == Cells * Cells;
 	}
 

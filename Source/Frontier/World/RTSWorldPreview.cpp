@@ -5,37 +5,13 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
+using namespace RTSWorld;
 namespace
 {
-enum ELayer
-{
-	Water,
-	Shore,
-	Meadow,
-	Grass,
-	Forest,
-	Rock,
-	Pine,
-	Tip,
-	Count
-};
-const FVector Colors[Count] = {{.035, .23, .35}, {.66, .51, .26}, {.36, .52, .18},   {.22, .4, .14},
-                               {.11, .27, .12},  {.32, .33, .31}, {.032, .16, .085}, {.08, .31, .14}};
-
-// 每层噪声都在完整一圈内采样整数个周期，末端插值回第一个样本。
-double Sample(const TArray<float>& Field, int32 X, int32 Y, int32 Step)
-{
-	auto Smooth = [](double T) { return T * T * (3. - 2. * T); };
-	const int32 A = X / Step * Step, B = Y / Step * Step;
-	const double U = Smooth(double(X - A) / Step), V = Smooth(double(Y - B) / Step);
-	auto Row = [&](int32 J)
-	{
-		return FMath::Lerp(double(Field[RTSWorld::CellIndex(A, J)]), double(Field[RTSWorld::CellIndex(A + Step, J)]),
-		                   U);
-	};
-	return FMath::Lerp(Row(B), Row(B + Step), V);
+const FVector Colors[RTSWorld::Count] = {{.012, .097, .17}, {.51, .35, .155},   {.22, .35, .10},
+                                         {.10, .235, .06},  {.048, .145, .064}, {.17, .18, .21},
+                                         {.36, .245, .121}, {.013, .071, .043}, {.035, .15, .074}};
 }
-} // namespace
 
 ARTSWorldPreview::ARTSWorldPreview()
 {
@@ -44,6 +20,12 @@ ARTSWorldPreview::ARTSWorldPreview()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cone(TEXT("/Engine/BasicShapes/Cone.Cone"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Mat(
 	    TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	Barriers = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Barriers"));
+	Barriers->SetupAttachment(GetRootComponent());
+	Barriers->SetStaticMesh(Cube.Object);
+	Barriers->SetHiddenInGame(true);
+	Barriers->SetCollisionProfileName(TEXT("BlockAll"));
+	Barriers->SetCanEverAffectNavigation(true);
 	for (int32 I = 0; I < Count; ++I)
 	{
 		auto* Layer = CreateDefaultSubobject<UInstancedStaticMeshComponent>(*FString::Printf(TEXT("Layer%d"), I));
@@ -60,16 +42,15 @@ ARTSWorldPreview::ARTSWorldPreview()
 void ARTSWorldPreview::BeginPlay()
 {
 	Super::BeginPlay();
-	using namespace RTSWorld;
-	int32 ActiveSeed = Seed;
+	ActiveSeed = Seed ? Seed : FMath::RandRange(1, 999999999);
 	FParse::Value(FCommandLine::Get(), TEXT("WorldSeed="), ActiveSeed);
+	Layout.Generate(ActiveSeed);
+	if (!ensure(Layout.Connected()))
+		return;
 	FRandomStream Random(ActiveSeed);
-	TArray<float> Field;
-	for (int32 I = 0; I < Cells * Cells; ++I)
-		Field.Add(Random.FRand());
-
+	TArray<FTransform> Blocks;
 	TArray<FTransform> Instances[Count];
-	auto Add = [&](ELayer Layer, FVector Center, FVector Size, double Yaw = 0.)
+	auto Add = [&](ETile Layer, FVector Center, FVector Size, double Yaw = 0.)
 	{
 		// 只生成一次地貌，八个相邻周期共用同一批网格和材质。
 		for (int32 I = -1; I <= 1; ++I)
@@ -80,17 +61,35 @@ void ARTSWorldPreview::BeginPlay()
 	for (int32 Y = 0; Y < Cells; ++Y)
 		for (int32 X = 0; X < Cells; ++X)
 		{
-			const FVector P((X + .5) * CellSize - Side / 2, (Y + .5) * CellSize - Side / 2, 0);
-			const double H = .55 * Sample(Field, X, Y, 8) + .3 * Sample(Field, X, Y, 4) + .15 * Sample(Field, X, Y, 2);
-			ELayer Ground = H < .32 ? Water : H < .37 ? Shore : H < .48 ? Meadow : H < .61 ? Grass : Forest;
-			if (P.SizeSquared2D() < FMath::Square(1800.))
-				Ground = Meadow;
+			const int32 Id = CellIndex(X, Y);
+			const FVector P = Center(Id);
+			const auto Ground = static_cast<ETile>(Layout.Tiles[Id]);
 			const double Top = Ground == Water ? -45. : 0.;
-			Add(Ground, P + FVector(0, 0, Top - 60), FVector(CellSize, CellSize, 120));
-			if (H > .74 && Ground == Forest)
+			Add(Ground == Rock ? Grass : Ground, P + FVector(0, 0, Top - 60), FVector(CellSize, CellSize, 120));
+			if (!Layout.Passable(Id))
 			{
-				Add(Rock, P + FVector(0, 0, 65), FVector(390, 340, Random.FRandRange(240, 590)),
-				    Random.FRandRange(0, 90));
+				// 同一行连续的水域或岩壁共享一块阻挡体。
+				if (X == 0 || Layout.Passable(Id - 1))
+				{
+					int32 N = 1;
+					while (X + N < Cells && !Layout.Passable(Id + N))
+						++N;
+					for (int32 A = -1; A <= 1; ++A)
+						for (int32 B = -1; B <= 1; ++B)
+						{
+							const FVector At = P + FVector(A * Side + (N - 1) * CellSize * .5, B * Side, 120);
+							if (FMath::Abs(At.X) <= 34500 + N * CellSize * .5 && FMath::Abs(At.Y) <= 35000)
+								Blocks.Emplace(FRotator::ZeroRotator, At,
+								               FVector(N * CellSize / 100., CellSize / 100., 2.5));
+						}
+				}
+				if (Ground == Rock)
+				{
+					const double Height = Random.FRandRange(270, 540);
+					Add(Rock, P + FVector(0, 0, Height * .38), FVector(440, 420, Height), Random.FRandRange(-12, 12));
+					Add(Rock, P + FVector(-110, 96, Height * .21), FVector(285, 280, Height * .62),
+					    Random.FRandRange(0, 35));
+				}
 			}
 			else if (Ground == Forest || (Ground == Grass && Random.FRand() < .12f))
 			{
@@ -110,5 +109,6 @@ void ARTSWorldPreview::BeginPlay()
 		TerrainLayers[I]->SetVectorParameterValueOnMaterials(TEXT("Color"), Colors[I]);
 		TerrainLayers[I]->AddInstances(Instances[I], false, false, false);
 	}
+	Barriers->AddInstances(Blocks, false, false, true);
 	UE_LOG(LogTemp, Display, TEXT("RTS world preview seed=%d cells=%d"), ActiveSeed, Cells * Cells);
 }
