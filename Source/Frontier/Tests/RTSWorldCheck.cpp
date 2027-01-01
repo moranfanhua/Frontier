@@ -40,7 +40,8 @@ struct FRTSWorldCheck
 			const int32 N = Layer->GetInstanceCount();
 			if (N % 9 || Layer->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
 				return false;
-			if (Layer->GetName() <= TEXT("Layer4") || Layer->GetName() == TEXT("Layer6"))
+			if ((Layer->GetName().Len() == 6 && Layer->GetName() <= TEXT("Layer4")) ||
+			    Layer->GetName() == TEXT("Layer6"))
 				Ground += N / 9;
 			Hash = HashCombine(Hash, GetTypeHash(N));
 			for (int32 I = 0; I < N; I += 9)

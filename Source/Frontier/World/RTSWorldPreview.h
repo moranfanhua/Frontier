@@ -46,6 +46,7 @@ private:
 	void UpdateImages(APlayerController* PC);
 	float NextSurvey = 0;
 	TMap<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<class ARTSWorldImage>>> Images;
-	UPROPERTY()
+	// 数组由构造函数按枚举顺序建立，关卡中旧版本的组件列表不能覆盖它。
+	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> TerrainLayers;
 };

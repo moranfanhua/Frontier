@@ -66,6 +66,9 @@ FString URTSPlacementComponent::Check(const ARTSConstructionSite* Type, ARTSUnit
 		for (int32 j = -1; j <= 1; ++j)
 		{
 			const FVector Pos = Center + Rotation.RotateVector({i * Half.X, j * Half.Y, 0});
+			if (auto* Surface = RTSWorld::Map(World);
+			    Surface && Surface->Layout.Tiles[RTSWorld::Index(Pos)] == RTSWorld::Forest)
+				return TEXT("林地无法建造");
 			FHitResult Hit;
 			if (!World->LineTraceSingleByChannel(Hit, Pos + FVector(0, 0, 500), Pos - FVector(0, 0, 500),
 			                                     ECC_Visibility, Query) ||

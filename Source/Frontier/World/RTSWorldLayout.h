@@ -14,6 +14,12 @@ enum ETile : uint8
 	Road,
 	Pine,
 	Tip,
+	Tuft,
+	Pebble,
+	Trail,
+	Ripple,
+	Bark,
+	Fern,
 	Count
 };
 
