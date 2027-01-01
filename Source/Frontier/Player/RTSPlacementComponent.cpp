@@ -10,14 +10,7 @@
 #include "Units/RTSUnit.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/OverlapResult.h"
-#include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SUniformGridPanel.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Styling/CoreStyle.h"
 
 URTSPlacementComponent::URTSPlacementComponent()
 {
@@ -154,7 +147,6 @@ void URTSPlacementComponent::Open()
 	bActive = true;
 	GetOwner<ARTSPlayerController>()->FindComponentByClass<URTSSelectionComponent>()->CancelDrag();
 	Status = FText::GetEmpty();
-	ShowPanel();
 }
 void URTSPlacementComponent::Choose(int32 Index)
 {
@@ -239,12 +231,7 @@ void URTSPlacementComponent::Cancel()
 		Preview->Destroy();
 	Preview.Reset();
 	Choice = INDEX_NONE;
-	if (Panel.IsValid())
-	{
-		if (auto* Viewport = GetWorld()->GetGameViewport())
-			Viewport->RemoveViewportWidgetContent(Panel.ToSharedRef());
-		Panel.Reset();
-	}
+	Status = FText::GetEmpty();
 }
 void URTSPlacementComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
@@ -259,64 +246,4 @@ void URTSPlacementComponent::Demolish()
 	auto* Site = Cast<ARTSConstructionSite>(PC->FindComponentByClass<URTSSelectionComponent>()->GetNonUnit());
 	if (Site && PC->CanControlActor(Site))
 		Site->Destroy();
-}
-
-void URTSPlacementComponent::ShowPanel()
-{
-	auto* Viewport = GetWorld()->GetGameViewport();
-	if (!Viewport)
-		return;
-	auto Row = SNew(SUniformGridPanel).SlotPadding(FMargin(4));
-	int32 Slot = 0;
-	TWeakObjectPtr<URTSPlacementComponent> Weak(this);
-	for (int32 i = 0; i < Catalog.Num(); ++i)
-	{
-		if (!Catalog[i])
-			continue;
-		const auto* CDO = Catalog[i].GetDefaultObject();
-		auto* Account = GetOwner<ARTSPlayerController>()->GetPlayerState<ARTSPlayerState>();
-		if (!Account || !Account->GetResearch()->Has(CDO->Unlock))
-			continue;
-		const float Duration =
-		    CDO->GetBuildSeconds() * (Account->GetResearch()->Has(ERTSTech::Construction) ? .75f : 1.f);
-		const auto Title = FText::FromString(FString::Printf(TEXT("%d  %s    %d资源 · %g秒"), i + 1, *CDO->Label(),
-		                                                     CDO->Price(Account->GetResearch()), Duration));
-		auto Click = [Weak, i]()
-		{
-			if (Weak.IsValid())
-				Weak->Choose(i);
-			return FReply::Handled();
-		};
-		// clang-format off
-		Row->AddSlot(Slot%3,Slot/3)
-		[
-			SNew(SButton).IsFocusable(false).HAlign(HAlign_Center).ContentPadding(FMargin(8,10)).OnClicked_Lambda(Click)
-			.ButtonColorAndOpacity(FLinearColor(.065f,.22f,.27f))
-			[
-				SNew(STextBlock).Text(Title).ColorAndOpacity(FLinearColor::White)
-				.Font(FCoreStyle::GetDefaultFontStyle("Bold",14))
-			]
-		];
-		// clang-format on
-		++Slot;
-	}
-	auto Description = [Weak]() { return Weak.IsValid() ? Weak->GetStatus() : FText::GetEmpty(); };
-	// clang-format off
-	Panel=SNew(SBox).Visibility(EVisibility::SelfHitTestInvisible)
-		.HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0,0,0,30)
-		[
-			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(.012f,.026f,.047f,.97f)).Padding(14)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[Row]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,7)
-				[
-					SNew(STextBlock).Visibility_Lambda([Description](){return Description().IsEmpty()?EVisibility::Collapsed:EVisibility::HitTestInvisible;}).Font(FCoreStyle::GetDefaultFontStyle("Regular",15))
-					.Text_Lambda(Description).ColorAndOpacity(FLinearColor(.45f,.95f,.8f))
-				]
-			]
-		];
-	// clang-format on
-	Viewport->AddViewportWidgetContent(Panel.ToSharedRef(), 20);
 }

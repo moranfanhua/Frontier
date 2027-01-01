@@ -131,7 +131,10 @@ void ARTSHUD::DrawHealthBars(ARTSPlayerController* PC)
 		if (!HP || HP->IsDead() || Actor->IsHidden())
 			continue;
 		const bool bUnit = Actor->IsA<ARTSUnit>();
-		if (!bUnit && HP->GetHealth() == HP->GetMaxHealth())
+		const auto* Attack = Actor->FindComponentByClass<URTSAttackComponent>();
+		const bool bWindup = Attack && Attack->IsWindingUp();
+		const bool bFull = HP->GetHealth() == HP->GetMaxHealth();
+		if (bFull && !bWindup)
 			continue;
 		const auto* OwnerInfo = Actor->FindComponentByClass<URTSOwnershipComponent>();
 		if (!OwnerInfo || OwnerInfo->GetTeamID() == INDEX_NONE)
@@ -151,13 +154,12 @@ void ARTSHUD::DrawHealthBars(ARTSPlayerController* PC)
 
 		const FLinearColor Fill =
 		    OwnerInfo->IsFriendlyTo(Player) ? FLinearColor(0.03f, 0.78f, 0.42f) : FLinearColor(1.f, 0.07f, 0.04f);
+		if (bWindup)
+			DrawRect(FLinearColor(1.f, 0.55f, 0.025f), X, Y + H + 2, W, 2.f);
+		if (bFull)
+			continue;
 		DrawRect(FLinearColor(0.012f, 0.022f, 0.04f, 0.96f), X - 1, Y - 1, W + 2, H + 2);
 		DrawRect(Fill, X, Y, W * float(HP->GetHealth()) / HP->GetMaxHealth(), H);
-		const auto* Attack = Actor->FindComponentByClass<URTSAttackComponent>();
-		if (Attack && Attack->IsWindingUp())
-		{
-			DrawRect(FLinearColor(1.f, 0.55f, 0.025f), X, Y + H + 2, W, 2.f);
-		}
 		for (int32 i = 1; i < 4; ++i)
 		{
 			DrawRect(FLinearColor(0, 0, 0, 0.46f), X + FMath::RoundToFloat(W * i / 4.f), Y, 1, H);

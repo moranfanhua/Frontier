@@ -60,14 +60,22 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 
 private:
+	friend class SRTSBattleHUD;
+	friend struct FRTSHUDCheck;
 	friend struct FRTSMatchCheck;
 	friend struct FRTSResearchCheck;
 	bool bBattlefieldLocked = false;
 	TWeakObjectPtr<ARTSRelic> Objective;
 	TSharedPtr<SWidget> ObjectiveWidget;
-	TSharedPtr<SWidget> FoodWidget;
 	TSharedPtr<SWidget> ResearchPanel;
-	TSharedPtr<SWidget> ResearchBar;
+	bool bTrainingOpen = false;
+	uint32 FeedbackRevision = 0;
+	FText Feedback;
+	double FeedbackUntil = 0;
+	TWeakObjectPtr<class ARTSPlayerState> FeedbackSource;
+	void BindFeedback();
+	void ShowFeedback(const FText& Message);
+	void InstallHUD();
 	void UpgradeSelected();
 	void WithdrawResearcher();
 	void CloseResearch();
@@ -95,46 +103,8 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Command")
 	TObjectPtr<URTSCommandComponent> CommandComponent;
 
-	// 仅记录生产委托绑定到哪座基地，当前选择只保存在选择组件里。
-	TWeakObjectPtr<ARTSFoundation> ObservedFoundation;
-	void StopObservingFoundation();
-
-	// ==================== 玩家界面 ====================
-
-	// 资源界面蓝图类
-	UPROPERTY(EditDefaultsOnly, Category = "RTS|UI")
-	TSubclassOf<URTSResourceWidget> ResourceWidgetClass;
-
-	// 运行时创建的资源界面实例
-	UPROPERTY(Transient)
-	TObjectPtr<URTSResourceWidget> ResourceWidget;
-
-	// 创建资源界面
-	void CreateResourceWidget();
-
-	// 基地管理窗口蓝图类
-	UPROPERTY(EditDefaultsOnly, Category = "RTS|UI")
-	TSubclassOf<URTSFoundationWidget> FoundationWidgetClass;
-
-	// 运行时创建的基地管理窗口实例
-	UPROPERTY(Transient)
-	TObjectPtr<URTSFoundationWidget> FoundationWidget;
-
-	// ==================== 战场快捷面板 ====================
-
-	// 快捷面板蓝图类
-	UPROPERTY(EditDefaultsOnly, Category = "RTS|UI")
-	TSubclassOf<URTSSelectionWidget> SelectionWidgetClass;
-
-	// 快捷面板运行时实例
-	UPROPERTY(Transient)
-	TObjectPtr<URTSSelectionWidget> SelectionWidget;
-
-	// 选择发生变化时刷新快捷面板
+	// 选择改变时收起训练窗口。
 	void RefreshSelectionPanel();
-
-	// 生产状态变化时刷新摘要
-	void RefreshProductionSummary();
 
 	// 打开基地管理窗口
 	void OpenFoundationWindow();

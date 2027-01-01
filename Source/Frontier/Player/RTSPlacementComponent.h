@@ -32,7 +32,7 @@ public:
 private:
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Build")
 	TArray<TSubclassOf<ARTSConstructionSite>> Catalog;
-	TSharedPtr<SWidget> Panel;
+	friend class SRTSBattleHUD;
 	TWeakObjectPtr<ARTSConstructionSite> Preview;
 	int32 Choice = INDEX_NONE;
 	int32 QuarterTurns = 0;
@@ -41,6 +41,5 @@ private:
 	double NextCheck = 0;
 	ARTSUnit* BuilderFor(FVector Point) const;
 	FString Check(const ARTSConstructionSite* Type, ARTSUnit* Worker, FVector& Center, FRotator Rotation) const;
-	void ShowPanel();
 	void EndPlay(const EEndPlayReason::Type Reason) override;
 };

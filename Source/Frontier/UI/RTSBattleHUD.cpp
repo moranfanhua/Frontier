@@ -1,0 +1,917 @@
+#include "RTSBattleHUD.h"
+#include "RTSMatchUI.h"
+#include "Match/RTSGameMode.h"
+#include "Player/RTSPlacementComponent.h"
+#include "Buildings/RTSResearchLab.h"
+#include "Buildings/RTSPlanter.h"
+#include "Buildings/RTSBuilderComponent.h"
+#include "EngineUtils.h"
+#include "Widgets/SLeafWidget.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/CoreStyle.h"
+#include "Match/RTSPlayerState.h"
+#include "Match/RTSResearchComponent.h"
+#include "Match/RTSPopulationGrowthComponent.h"
+#include "Match/RTSRelic.h"
+#include "Player/RTSPlayerController.h"
+#include "Player/RTSSelectionComponent.h"
+#include "Units/RTSUnit.h"
+#include "Combat/RTSHealthComponent.h"
+#include "Buildings/RTSFoundation.h"
+#include "Buildings/ResourceNode.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Buildings/RTSIncomeComponent.h"
+
+namespace BattleStyle
+{
+using V = FVector2f;
+using C = FLinearColor;
+const C Ink(.005f, .012f, .023f, .95f), Tile(.021f, .043f, .065f), Edge(.11f, .19f, .25f), White(.87f, .95f, 1),
+    Grey(.45f, .6f, .7f), Mint(.1f, .87f, .68f), Gold(1, .63f, .14f), Blue(.19f, .65f, 1), Violet(.69f, .46f, 1),
+    Red(1, .29f, .18f);
+
+} // namespace BattleStyle
+
+class SRTSBattleHUD final : public SLeafWidget
+{
+	using V = FVector2f;
+	using C = FLinearColor;
+
+	enum class Action : uint8
+	{
+		Block,
+		Stats,
+		Notice,
+		Focus,
+		Build,
+		Train,
+		Research,
+		Plan,
+		Order,
+		Cancel,
+		Upgrade,
+		Pause,
+		Withdraw,
+		Inspect,
+		Rotate,
+		Back
+	};
+	enum Alert
+	{
+		Assault,
+		Hunger,
+		Deficit,
+		Full,
+		Blocked,
+		Idle,
+		Contest,
+		Message
+	};
+	enum Destination
+	{
+		Home,
+		Worker,
+		Mine,
+		Relic
+	};
+	struct Region
+	{
+		V Pos, Size;
+		Action Kind;
+		int Index;
+		FGuid Order;
+		FString Tip;
+		bool Contains(V p) const
+		{
+			return p.X >= Pos.X && p.Y >= Pos.Y && p.X < Pos.X + Size.X && p.Y < Pos.Y + Size.Y;
+		}
+	};
+	mutable TArray<Region> Regions;
+	TWeakObjectPtr<ARTSPlayerController> Owner;
+	TWeakObjectPtr<ARTSFoundation> Base;
+	TArray<TWeakObjectPtr<ARTSUnit>> Workers;
+	TArray<TWeakObjectPtr<AResourceNode>> Mines;
+	int NextWorker = 0, NextMine = 0;
+	int Counts[3] = {};
+	double BaseRate = 0, MineRate = 0, FarmRate = 0, NextSample = -1;
+	TSet<int> Muted;
+	uint32 LastMessage = 0;
+	V Cursor = V(-1, -1);
+	static constexpr float SlotWidth = 152;
+	static float Scale(const FGeometry& G)
+	{
+		return FMath::Min(G.GetLocalSize().X / 1920.f, G.GetLocalSize().Y / 900.f);
+	}
+	void Sample(ARTSPlayerController* PC, ARTSPlayerState* P)
+	{
+		auto* W = PC->GetWorld();
+		if (W->GetTimeSeconds() < NextSample)
+			return;
+		NextSample = W->GetTimeSeconds() + .25;
+		BaseRate = MineRate = FarmRate = 0;
+		Workers.Reset();
+		Mines.Reset();
+		Base.Reset();
+		for (auto& n : Counts)
+			n = 0;
+		for (TActorIterator<AActor> It(W); It; ++It)
+		{
+			auto* Actor = *It;
+			if (auto* U = Cast<ARTSUnit>(Actor))
+			{
+				if (!PC->CanControlActor(U))
+					continue;
+				switch (U->GetUnitType())
+				{
+				case ERTSUnitType::Worker:
+					++Counts[0];
+					Workers.Add(U);
+					break;
+				case ERTSUnitType::Scout:
+					++Counts[1];
+					break;
+				case ERTSUnitType::Soldier:
+					++Counts[2];
+					break;
+				default:
+					break;
+				}
+				continue;
+			}
+			if (auto* F = Cast<ARTSFoundation>(Actor); F && PC->CanControlActor(F))
+				Base = F;
+			if (auto* Node = Cast<AResourceNode>(Actor); Node && !Node->IsA<ARTSConstructionSite>())
+				Mines.Add(Node);
+			auto* Income = Actor->FindComponentByClass<URTSIncomeComponent>();
+			if (!Income || !Income->IsIncomeActive() || URTSResearchComponent::For(Actor) != P->GetResearch())
+				continue;
+			if (Income->Kind() == ERTSIncomeType::Food)
+				FarmRate += Income->PerMinute();
+			else if (Actor->IsA<ARTSFoundation>())
+				BaseRate += Income->PerMinute();
+			else
+				MineRate += Income->PerMinute();
+		}
+	}
+	TArray<int> Alerts(ARTSPlayerController* PC, ARTSPlayerState* P) const
+	{
+		TArray<int> A;
+		auto* Mode = PC->GetWorld()->GetAuthGameMode<ARTSGameMode>();
+		auto* G = P->GetGrowth();
+		if (Mode && Mode->IsBaseUnderAttack())
+			A.Add(Assault);
+		if (G->GetHungerSeconds() > 0)
+			A.Add(Hunger);
+		else if (FarmRate < P->GetTotalPopulation())
+			A.Add(Deficit);
+		if (P->GetAvailablePopulation() == 0)
+			A.Add(Full);
+		if (G->IsWaitingForExit() ||
+		    (Base.IsValid() && Base->GetProductionState() == ERTSProductionState::WaitingForSpace))
+			A.Add(Blocked);
+		if (P->GetResearch()->Current() == ERTSTech::None)
+			A.Add(Idle);
+		if (PC->GetRelic() && PC->GetRelic()->GetCaptureState() == ERTSRelicState::Contested)
+			A.Add(Contest);
+		if (!PC->Feedback.IsEmpty() && PC->GetWorld()->GetTimeSeconds() < PC->FeedbackUntil)
+			A.Add(Message);
+		return A;
+	}
+	void Focus(ARTSPlayerController* PC, int dest)
+	{
+		AActor* Target = nullptr;
+		if (dest == Home)
+			Target = Base.Get();
+		if (dest == Relic)
+			Target = PC->GetRelic();
+		if (dest == Worker && !Workers.IsEmpty())
+			Target = Workers[NextWorker++ % Workers.Num()].Get();
+		if (dest == Mine && !Mines.IsEmpty())
+			Target = Mines[NextMine++ % Mines.Num()].Get();
+		APawn* Pawn = PC->GetPawn();
+		if (!Target || !Pawn)
+		{
+			PC->ShowFeedback(FText::FromString(TEXT("没有可定位的目标")));
+			return;
+		}
+		auto Location = Target->GetActorLocation();
+		Location.Z = Pawn->GetActorLocation().Z;
+		Pawn->SetActorLocation(Location);
+		if (dest == Worker || dest == Home)
+			PC->SelectionComponent->SelectActor(Target, false);
+	}
+	void Activate(Region hit, bool right)
+	{
+		auto* PC = Owner.Get();
+		if (!PC || PC->IsBattlefieldLocked() || PC->IsResearchOpen())
+			return;
+		auto* Build = PC->Placement.Get();
+		auto* Selection = PC->SelectionComponent.Get();
+		if (right)
+		{
+			if (hit.Kind == Action::Notice)
+				Muted.Add(hit.Index);
+			else
+				PC->CancelPlacement();
+			return;
+		}
+		if (hit.Kind == Action::Notice)
+		{
+			switch (hit.Index)
+			{
+			case Idle:
+				hit.Kind = Action::Research;
+				break;
+			case Hunger:
+			case Deficit:
+			case Full:
+				hit.Kind = Action::Build;
+				break;
+			case Blocked:
+			case Assault:
+			case Contest:
+				hit.Kind = Action::Focus;
+				hit.Index = hit.Index == Contest ? Relic : Home;
+				break;
+			default:
+				Muted.Add(hit.Index);
+				return;
+			}
+		}
+		switch (hit.Kind)
+		{
+		case Action::Build:
+		{
+			PC->CloseFoundationWindow();
+			if (!Build->IsActive() && !Build->BuilderFor(FVector::ZeroVector))
+			{
+				for (auto Ref : Workers)
+					if (PC->CanControlActor(Ref.Get()) && !Ref->IsConstructing())
+					{
+						Selection->SelectActor(Ref.Get(), false);
+						break;
+					}
+			}
+			PC->OpenBuildMenu();
+			break;
+		}
+		case Action::Train:
+			Build->Cancel();
+			if (PC->IsFoundationWindowOpen())
+				PC->CloseFoundationWindow();
+			else if (PC->CanControlActor(Base.Get()))
+			{
+				Selection->SelectActor(Base.Get(), false);
+				PC->OpenFoundationWindow();
+			}
+			else
+				PC->ShowFeedback(FText::FromString(TEXT("没有可用基地")));
+			break;
+		case Action::Research:
+			PC->CloseFoundationWindow();
+			PC->ToggleResearch();
+			break;
+		case Action::Focus:
+			PC->CancelPlacement();
+			Focus(PC, hit.Index);
+			break;
+		case Action::Plan:
+			Build->Choose(hit.Index);
+			break;
+		case Action::Order:
+			if (PC->IsFoundationWindowOpen())
+				PC->OnTrainUnit(static_cast<ERTSUnitType>(hit.Index));
+			break;
+		case Action::Cancel:
+			PC->OnCancelTraining(hit.Order);
+			break;
+		case Action::Upgrade:
+			PC->UpgradeSelected();
+			break;
+		case Action::Pause:
+			PC->TogglePlanter();
+			break;
+		case Action::Withdraw:
+			PC->WithdrawResearcher();
+			break;
+		case Action::Rotate:
+			Build->Rotate();
+			break;
+		case Action::Back:
+			PC->CancelPlacement();
+			break;
+		default:
+			break;
+		}
+	}
+
+public:
+	SLATE_BEGIN_ARGS(SRTSBattleHUD)
+	{
+	}
+	SLATE_END_ARGS()
+	void Construct(const FArguments&, ARTSPlayerController* PC)
+	{
+		Owner = PC;
+		ForceVolatile(true);
+	}
+	virtual void Tick(const FGeometry& G, const double Now, const float Delta) override
+	{
+		SLeafWidget::Tick(G, Now, Delta);
+		auto* PC = Owner.Get();
+		if (!PC)
+			return;
+		auto* P = PC->GetPlayerState<ARTSPlayerState>();
+		if (!P)
+			return;
+		Sample(PC, P);
+		if (LastMessage != PC->FeedbackRevision)
+		{
+			Muted.Remove(Message);
+			LastMessage = PC->FeedbackRevision;
+		}
+		if (Muted.Num())
+		{
+			auto Active = Alerts(PC, P);
+			for (auto It = Muted.CreateIterator(); It; ++It)
+				if (!Active.Contains(*It))
+					It.RemoveCurrent();
+		}
+	}
+	virtual FReply OnMouseMove(const FGeometry& G, const FPointerEvent& E) override
+	{
+		Cursor = V(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / Scale(G);
+		return FReply::Unhandled();
+	}
+	virtual void OnMouseLeave(const FPointerEvent& E) override
+	{
+		Cursor = V(-1, -1);
+		SLeafWidget::OnMouseLeave(E);
+	}
+	virtual FReply OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override
+	{
+		if (!Owner.IsValid() || Owner->IsResearchOpen())
+			return FReply::Unhandled();
+		if (E.GetEffectingButton() != EKeys::LeftMouseButton && E.GetEffectingButton() != EKeys::RightMouseButton)
+			return FReply::Unhandled();
+		Cursor = V(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / Scale(G);
+		for (int i = Regions.Num() - 1; i >= 0; --i)
+			if (Regions[i].Contains(Cursor))
+			{
+				Activate(Regions[i], E.GetEffectingButton() == EKeys::RightMouseButton);
+				return FReply::Handled();
+			}
+		if (Owner->IsFoundationWindowOpen())
+		{
+			Owner->CloseFoundationWindow();
+			return FReply::Handled();
+		}
+		return FReply::Unhandled();
+	}
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& G, const FPointerEvent& E) override
+	{
+		return OnMouseButtonDown(G, E);
+	}
+	virtual FVector2D ComputeDesiredSize(float) const override
+	{
+		return FVector2D::ZeroVector;
+	}
+	virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out,
+	                      int32 L, const FWidgetStyle&, bool) const override
+	{
+		using namespace BattleStyle;
+		Regions.Reset();
+		auto* PC = Owner.Get();
+		if (!PC || PC->IsResearchOpen() || PC->IsBattlefieldLocked())
+			return L;
+		auto* P = PC->GetPlayerState<ARTSPlayerState>();
+		if (!P || !P->GetGrowth() || !P->GetResearch() || Scale(G) <= 0)
+			return L;
+		auto* R = P->GetResearch();
+		auto* Growth = P->GetGrowth();
+		auto* Place = PC->Placement.Get();
+		auto* Selected = PC->SelectionComponent.Get();
+		auto* Goal = PC->GetRelic();
+		auto* F = Cast<ARTSFoundation>(Selected->GetNonUnit());
+		bool Training = PC->IsFoundationWindowOpen() && F;
+		const float Z = Scale(G), H = G.GetLocalSize().Y / Z, W = G.GetLocalSize().X / Z;
+		const double Food = FarmRate - P->GetTotalPopulation();
+		auto Num = [](int n) { return FString::FromInt(n); };
+		const FString Values[] = {Num(P->GetResources()), Num(FMath::FloorToInt(Growth->GetFood())),
+		                          Num(P->GetTotalPopulation()), FString::Printf(TEXT("%.1f /s"), R->Rate())};
+		const double Changes[] = {BaseRate + MineRate, Food};
+		const FString Deltas[] = {FString::Printf(TEXT("%+.0f"), Changes[0]),
+		                          FString::Printf(TEXT("%+.0f"), Changes[1])};
+		auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		auto Box = [&](float x, float y, float w, float h, C c, int layer = 1)
+		{
+			FSlateDrawElement::MakeBox(Out, L + layer,
+			                           G.ToPaintGeometry(V(w, h) * Z, FSlateLayoutTransform(V(x, y) * Z)),
+			                           FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, c);
+		};
+		auto Panel = [&](float x, float y, float w, float h)
+		{
+			Box(x, y + 4, w, h, C(0, 0, 0, .22f), 0);
+			Box(x, y, w, h, Ink);
+			Box(x, y, w, 1, Edge, 2);
+		};
+		auto Font = [Z](int n, bool bold)
+		{ return FCoreStyle::GetDefaultFontStyle(bold ? "Bold" : "Regular", FMath::RoundToInt(n * Z)); };
+		auto Label = [&](float x, float y, const FString& s, int n, C c, bool bold = true, int layer = 6)
+		{
+			auto f = Font(n, bold);
+			V d(Measure->Measure(FStringView(s), f));
+			FSlateDrawElement::MakeText(Out, L + layer,
+			                            G.ToPaintGeometry(d, FSlateLayoutTransform(V(x, y) * Z - V(0, d.Y * .5f))), s,
+			                            f, ESlateDrawEffect::None, c);
+			return x + d.X / Z;
+		};
+		auto Line = [&](TArray<V> p, C c, float w = 2)
+		{
+			for (auto& a : p)
+				a *= Z;
+			FSlateDrawElement::MakeLines(Out, L + 5, G.ToPaintGeometry(), MoveTemp(p), ESlateDrawEffect::None, c, true,
+			                             w * Z);
+		};
+		auto Icon = [&](int id, float x, float y, C c, float k = 1.f)
+		{
+			auto Path = [&](TArray<V> p)
+			{
+				for (auto& a : p)
+					a = V(x, y) + a * k;
+				Line(MoveTemp(p), c, 2.2 * k);
+			};
+			switch (id)
+			{
+			case 0:
+				Path({{0, -12}, {11, -6}, {11, 6}, {0, 12}, {-11, 6}, {-11, -6}, {0, -12}});
+				Path({{-11, -6}, {0, 0}, {11, -6}});
+				Path({{0, 0}, {0, 12}});
+				break;
+			case 1:
+				Path({{-8, 7}, {-10, 0}, {-8, -5}, {-3, -9}, {11, -11}, {9, 2}, {6, 7}, {1, 9}, {-8, 7}});
+				Path({{-12, 12}, {5, -5}});
+				break;
+			case 2:
+				Path({{-10, 10}, {-10, 6}, {-7, 3}, {-1, 2}, {5, 3}, {8, 6}, {8, 10}, {-10, 10}});
+				Path({{-5, -8}, {-3, -11}, {1, -11}, {3, -8}, {3, -5}, {1, -2}, {-3, -2}, {-5, -5}, {-5, -8}});
+				break;
+			case 3:
+				Path({{-6, -11}, {6, -11}});
+				Path({{-3, -11}, {-3, -3}, {-10, 8}, {-9, 10}, {9, 10}, {10, 8}, {3, -3}, {3, -11}});
+				Path({{-6, 3}, {6, 3}});
+				break;
+			case 4:
+				Path({{0, -13}, {10, 0}, {0, 13}, {-10, 0}, {0, -13}});
+				Path({{0, -5}, {0, 5}});
+				break;
+			case 5:
+				Path({{-10, 0}, {-9, -5}, {-4, -9}, {4, -9}, {9, -5}, {10, 0}});
+				Path({{-13, 1}, {13, 1}});
+				Path({{-8, 4}, {-5, 9}, {5, 9}, {8, 4}});
+				Path({{0, -12}, {0, -4}});
+				break;
+			case 7:
+				Path({{-11, 8}, {1, -4}, {5, 0}, {-7, 12}, {-11, 8}});
+				Path({{-3, -8}, {3, -11}, {8, -6}, {12, -2}, {8, 2}, {-3, -8}});
+				break;
+			case 10:
+				Path({{-12, 0}, {0, -11}, {12, 0}});
+				Path({{-9, -2}, {-9, 10}, {9, 10}, {9, -2}});
+				Path({{-3, 10}, {-3, 2}, {3, 2}, {3, 10}});
+				break;
+			case 11:
+				Path({{0, -12}, {10, -8}, {9, 3}, {5, 8}, {0, 11}, {-5, 8}, {-9, 3}, {-10, -8}, {0, -12}});
+				Path({{-5, 0}, {5, 0}});
+				Path({{0, -5}, {0, 5}});
+				break;
+			}
+		};
+		auto Stat = [&](int i, float left, float y)
+		{
+			const C colors[] = {Gold, Mint, Blue, Violet};
+			constexpr float IconRadius = 12.f, TextOffset = 23.f, Gap = 10.f;
+			int size = 16;
+			float MainWidth = Measure->Measure(FStringView(Values[i]), Font(size, true)).X / Z;
+			const float DeltaWidth =
+			    i < 2 ? Gap + Measure->Measure(FStringView(Deltas[i]), Font(12, false)).X / Z : 0.f;
+			while (size > 10 && IconRadius + TextOffset + MainWidth + DeltaWidth > SlotWidth - 8)
+			{
+				MainWidth = Measure->Measure(FStringView(Values[i]), Font(--size, true)).X / Z;
+			}
+			const float GroupWidth = IconRadius + TextOffset + MainWidth + DeltaWidth;
+			const float x = left + (SlotWidth - GroupWidth) * .5f + IconRadius;
+			Icon(i, x, y, colors[i]);
+			const float End = Label(x + TextOffset, y, Values[i], size, White);
+			if (i < 2)
+				Label(End + Gap, y + 1, Deltas[i], 12, Changes[i] < 0 ? Red : Mint, false);
+		};
+
+		auto Hit = [&](float x, float y, float w, float h, Action kind, int idx = 0, FString tip = {}, FGuid order = {})
+		{
+			Region target{V(x, y), V(w, h), kind, idx, order, MoveTemp(tip)};
+			Regions.Add(target);
+			return target.Contains(Cursor);
+		};
+		auto Bar = [&](float x, float y, float w, float fraction, C c)
+		{
+			Box(x, y, w, 4, Edge, 3);
+			Box(x, y, w * FMath::Clamp(fraction, 0.f, 1.f), 4, c, 4);
+		};
+		auto Button =
+		    [&](float x, float y, float width, FString title, Action kind, int idx = 0, FString tip = {}, C col = White)
+		{
+			bool over = Hit(x, y, width, 42, kind, idx, tip);
+			Box(x, y, width, 42, over ? Edge : Tile, 2);
+			Label(x + 14, y + 21, title, 13, over ? Mint : col, false);
+		};
+		Panel(0, 0, W, 58);
+		Hit(0, 0, W, 58, Action::Block);
+		Box(0, 57, W, 1, Edge, 2);
+		for (int i = 0; i < 4; ++i)
+		{
+			float x = i * SlotWidth;
+			Stat(i, x, 29);
+			Box(x + SlotWidth, 17, 1, 24, Edge, 2);
+			if (Hit(x, 0, SlotWidth, 58, Action::Stats, i))
+				Box(x, 56, SlotWidth, 2, Mint, 3);
+		}
+		if (Goal)
+		{
+			const C col = Goal->GetCaptureState() == ERTSRelicState::Contested ? Red : Gold;
+			float x = W - 194;
+			Icon(4, x, 29, col);
+			Label(x + 23, 29, TEXT("遗迹"), 14, White, false);
+			Label(x + 78, 29, FString::Printf(TEXT("%.0f / %.0f s"), Goal->GetElapsed(), Goal->GetDuration()), 14, col);
+			if (Goal->GetFraction() > 0)
+				Bar(x - 12, 54, 186, Goal->GetFraction(), col);
+			Hit(x - 20, 0, 214, 58, Action::Focus, Relic, RTSMatchUI::Describe(*Goal).ToString());
+		}
+		static const FSlateRoundedBoxBrush Disc(C::White, 32.f);
+		auto Circle = [&](float x, float y, float r, C c, int layer)
+		{
+			FSlateDrawElement::MakeBox(
+			    Out, L + layer, G.ToPaintGeometry(V(2 * r, 2 * r) * Z, FSlateLayoutTransform(V(x - r, y - r) * Z)),
+			    &Disc, ESlateDrawEffect::None, c);
+		};
+
+		int Slot = 0;
+		for (int id : Alerts(PC, P))
+		{
+			if (Muted.Contains(id))
+				continue;
+			FString tip;
+			C color = Gold;
+			int icon = 4;
+			switch (id)
+			{
+			case Assault:
+				icon = 10;
+				color = Red;
+				tip = TEXT("基地遭到攻击");
+				break;
+			case Hunger:
+			{
+				icon = 1;
+				color = Red;
+				int t = Growth->GetHungerSeconds();
+				tip = FString::Printf(TEXT("缺粮 · %d 秒后减员"), t < 120 ? 120 - t : 30 - (t - 120) % 30);
+				break;
+			}
+			case Deficit:
+				icon = 1;
+				tip = FString::Printf(TEXT("食物赤字  %.1f /分"), Food);
+				break;
+			case Full:
+				icon = 2;
+				tip = TEXT("人口已达上限");
+				break;
+			case Blocked:
+				icon = 10;
+				tip = TEXT("基地出口受阻");
+				break;
+			case Idle:
+				icon = 3;
+				color = Violet;
+				tip = TEXT("研究队列为空");
+				break;
+			case Contest:
+				color = Red;
+				tip = TEXT("遗迹争夺中");
+				break;
+			case Message:
+				color = Blue;
+				icon = 11;
+				tip = PC->Feedback.ToString();
+				break;
+			}
+			float x = 49 + Slot++ * 62;
+			bool over = Hit(x - 26, 75, 52, 52, Action::Notice, id, tip);
+			Circle(x, 104, 26, C(0, 0, 0, .22f), 0);
+			Circle(x, 101, 26, color, 1);
+			Circle(x, 101, over ? 23 : 24, over ? Tile : Ink, 2);
+			Icon(icon, x, 101, color);
+		}
+		const int nav[] = {10, 5, 0, 4};
+		const TCHAR* dest[] = {TEXT("基地"), TEXT("工人"), TEXT("矿点"), TEXT("遗迹")};
+		for (int i = 0; i < 4; ++i)
+		{
+			float y = H * .44f - 96 + i * 64;
+			Panel(W - 80, y - 28, 56, 56);
+			bool over = Hit(W - 80, y - 28, 56, 56, Action::Focus, i, dest[i]);
+			Icon(nav[i], W - 52, y, over ? Mint : White);
+		}
+		const int tabs[] = {7, 11, 3};
+		const TCHAR* title[] = {TEXT("建造"), TEXT("训练"), TEXT("科技")};
+		const Action commands[] = {Action::Build, Action::Train, Action::Research};
+		for (int i = 0; i < 3; ++i)
+		{
+			float x = 24 + i * 128;
+			bool active = Hit(x, H - 82, 120, 58, commands[i]) || (i == 0 && Place->IsActive()) || (i == 1 && Training);
+			Panel(x, H - 82, 120, 58);
+			if (active)
+				Box(x, H - 82, 120, 3, Mint, 3);
+			Icon(tabs[i], x + 30, H - 53, active ? Mint : Grey);
+			Label(x + 57, H - 53, title[i], 15, White, false);
+		}
+		// 建造和训练只展示原始目录中的项目，操作仍由控制器和组件校验。
+		if (Place->IsActive())
+		{
+			int count = 0;
+			for (int i = 0; i < Place->Catalog.Num(); ++i)
+			{
+				if (!Place->Catalog[i])
+					continue;
+				auto* Type = Place->Catalog[i].GetDefaultObject();
+				if (!Type || !R->Has(Type->Unlock))
+					continue;
+				float x = 24 + 160 * (count % 3), y = H - 174 - 86 * (count / 3);
+				++count;
+				Panel(x, y, 152, 78);
+				float time = Type->GetBuildSeconds() * (R->Has(ERTSTech::Construction) ? .75f : 1.f);
+				int price = Type->Price(R);
+				bool over = Hit(x, y, 152, 78, Action::Plan, i);
+				if (over || Place->Choice == i)
+					Box(x, y, 152, 3, Mint, 3);
+				Label(x + 13, y + 23, Num(i + 1), 12, Grey);
+				Label(x + 38, y + 23, Type->Label(), 14, White, false);
+				Icon(0, x + 22, y + 55, Gold, .68f);
+				Label(x + 39, y + 55, Num(price), 13, P->CanAfford(price) ? Gold : Red);
+				Label(x + 84, y + 55, FString::Printf(TEXT("%gs"), time), 12, Grey, false);
+			}
+			if (Place->Choice != INDEX_NONE)
+			{
+				Button(408, H - 74, 86, TEXT("旋转"), Action::Rotate);
+				Button(502, H - 74, 86, TEXT("取消"), Action::Back);
+			}
+			if (!Place->GetStatus().IsEmpty())
+			{
+				FString s = Place->GetStatus().ToString();
+				Panel(24, H - 218 - 86 * ((count - 1) / 3), 472, 38);
+				Label(40, H - 199 - 86 * ((count - 1) / 3), s, 13, Gold, false);
+			}
+		}
+		if (Training)
+		{
+			auto Queue = F->GetQueueSnapshot();
+			// 保持兵种卡和关闭按钮不动，避免连续点击时误触取消。
+			const float y = H - 241;
+			const float queueTop = y - Queue.Num() * 45 - 8;
+			if (!Queue.IsEmpty())
+			{
+				Panel(24, queueTop, 516, Queue.Num() * 45);
+				Hit(24, queueTop, 516, Queue.Num() * 45, Action::Block);
+			}
+			Panel(24, y, 516, H - 94 - y);
+			Hit(24, y, 516, H - 94 - y, Action::Block);
+			Label(42, y + 27, FString::Printf(TEXT("训练   %d / %d"), Queue.Num(), F->GetQueueCapacity()), 15, White);
+			Label(205, y + 27, TEXT("可用平民  ") + Num(P->AvailableCivilians()), 13, Grey, false);
+			Button(468, y + 6, 62, TEXT("关闭"), Action::Back);
+			int column = 0;
+			for (auto* D : F->GetTrainableDefinitions())
+			{
+				float x = 36 + 166 * column++;
+				int price = D->TrainingCost;
+				FString description = D->RoleDescription.ToString();
+				if (!description.IsEmpty())
+					description += TEXT("   ·   ");
+				description += FString::Printf(TEXT("生命 %d   移速 %.0f"), D->MaxHealth, D->MoveSpeed);
+				bool over = Hit(x, y + 57, 160, 76, Action::Order, int(D->UnitType), description);
+				Box(x, y + 57, 160, 76, over ? Edge : Tile, 2);
+				Label(x + 12, y + 78, D->DisplayName.ToString(), 14, White);
+				Icon(2, x + 111, y + 78, Blue, .65f);
+				Label(x + 127, y + 78, Num(D->PopulationCost), 12, Blue);
+				Icon(0, x + 19, y + 109, Gold, .65f);
+				Label(x + 36, y + 109, Num(price), 13, P->CanAfford(price) ? Gold : Red);
+				Label(x + 91, y + 109,
+				      FString::Printf(TEXT("%gs"), D->TrainingTime * (R->Has(ERTSTech::Drill) ? .75f : 1.f)), 12, Grey,
+				      false);
+			}
+			for (int i = 0; i < Queue.Num(); ++i)
+			{
+				float row = queueTop + 2 + i * 45;
+				auto& Q = Queue[i];
+				Label(44, row + 20, Num(i + 1), 12, Grey);
+				Label(77, row + 20, Q.UnitName.ToString(), 13, White, false);
+				float progress = 0, secs = Q.Duration;
+				if (!i)
+				{
+					F->TryGetFrontProgress(progress, secs);
+					Bar(180, row + 18, 142, progress, Mint);
+				}
+				Label(336, row + 20,
+				      Q.bWaitingForSpace ? FString(TEXT("出口受阻")) : FString::Printf(TEXT("%.1fs"), secs), 12,
+				      Q.bWaitingForSpace ? Red : Grey);
+				bool over = Hit(448, row + 2, 80, 36, Action::Cancel, i, {}, Q.OrderId);
+				Box(448, row + 2, 80, 36, over ? Edge : Tile, 2);
+				Label(469, row + 20, TEXT("取消"), 13, over ? Red : White, false);
+			}
+		}
+		// 右下角只显示选择摘要和设施管理操作，单位行为由战场目标决定。
+		const auto& Units = Selected->GetUnits();
+		if (!Units.IsEmpty())
+		{
+			int health = 0, maximum = 0, count = 0;
+			TMap<FString, int> groups;
+			ARTSUnit* single = nullptr;
+			for (auto Ref : Units)
+			{
+				auto* U = Ref.Get();
+				if (!PC->CanControlActor(U))
+					continue;
+				auto* Hp = U->GetHealthComponent();
+				if (!Hp)
+					continue;
+				health += Hp->GetHealth();
+				maximum += Hp->GetMaxHealth();
+				++count;
+				single = U;
+				FString name = U->GetDefinition() ? U->GetDefinition()->DisplayName.ToString() : FString();
+				if (name.IsEmpty())
+					name = TEXT("平民");
+				++groups.FindOrAdd(name);
+			}
+			if (count)
+			{
+				FString detail;
+				for (auto& pair : groups)
+					detail += FString::Printf(TEXT("%s × %d    "), *pair.Key, pair.Value);
+				const FString name = groups.Num() == 1 ? groups.CreateConstIterator().Key() : FString(TEXT("编队"));
+				const float width = count == 1 ? 256 : 342, x = W - 24 - width, y = H - 82;
+				Panel(x, y, width, 58);
+				Hit(x, y, width, 58, Action::Inspect, 0, count > 1 ? detail : FString());
+				Box(x + 8, y + 8, 42, 42, Tile, 2);
+				Icon(count == 1 && single->GetUnitType() == ERTSUnitType::Worker ? 5 : 2, x + 29, y + 29, Mint);
+				Label(x + 65, y + 22, count == 1 ? name : name + TEXT(" × ") + Num(count), 14, White);
+				Label(x + width - (count == 1 ? 99 : 135), y + 22, Num(health) + TEXT(" / ") + Num(maximum), 12, Grey);
+				Bar(x + 65, y + 43, width - 81, maximum ? float(health) / maximum : 0, Mint);
+				if (count == 1)
+				{
+					auto* Builder = single->FindComponentByClass<URTSBuilderComponent>();
+					float fraction = 0, seconds = 0;
+					if (Builder && Builder->TryGetBuildProgress(fraction, seconds))
+					{
+						Panel(x, y - 56, width, 50);
+						Label(x + 16, y - 35, FString::Printf(TEXT("施工   %.1fs"), seconds), 13, Gold);
+						Bar(x + 16, y - 16, width - 32, fraction, Gold);
+					}
+				}
+			}
+		}
+		else if (auto* Other = Selected->GetNonUnit())
+		{
+			const float x = W - 398, y = H - 114;
+			Panel(x, y, 374, 90);
+			Hit(x, y, 374, 90, Action::Inspect);
+			FString name = F ? TEXT("基地") : TEXT("采矿设施"), detail;
+			float fraction = -1;
+			if (F)
+			{
+				float left = 0;
+				detail = FString::Printf(TEXT("训练  %d / %d"), F->GetTrainingCount(), F->GetQueueCapacity());
+				if (F->TryGetFrontProgress(fraction, left))
+					detail += FString::Printf(TEXT("    %.1fs"), left);
+				if (F->GetProductionState() == ERTSProductionState::WaitingForSpace)
+					detail = TEXT("出口受阻");
+				Button(x + 271, y + 39, 90, Training ? TEXT("收起") : TEXT("训练"), Action::Train);
+			}
+			if (auto* Site = Cast<ARTSConstructionSite>(Other))
+			{
+				name = Site->Label();
+				if (!Site->IsBuilt())
+				{
+					fraction = Site->Fraction();
+					detail = FString::Printf(TEXT("%s  %.0f%%"), Site->IsReserved() ? TEXT("施工中") : TEXT("等待工人"),
+					                         fraction * 100);
+				}
+				else
+				{
+					if (Site->IsUpgraded())
+						name += TEXT("  II");
+					if (auto* Lab = Cast<ARTSResearchLab>(Site))
+					{
+						detail = FString::Printf(TEXT("岗位 %d/%d   途中 %d"), Lab->Staff(), Lab->IsUpgraded() ? 4 : 3,
+						                         Lab->Incoming());
+						Button(x + 190, y + 39, 74, TEXT("撤回"), Action::Withdraw);
+					}
+					if (auto* Farm = Cast<ARTSPlanter>(Site))
+					{
+						auto* Prod = Farm->GetProduction();
+						detail = FString::Printf(TEXT("食物  +%d /轮"), Prod->Yield());
+						fraction = Prod->GetProgress();
+						Button(x + 190, y + 39, 74, Prod->IsPaused() ? TEXT("恢复") : TEXT("暂停"), Action::Pause);
+					}
+					if (Site->GetHousing())
+						detail = TEXT("居住容量  +") + Num(Site->GetHousing());
+					if (!Site->IsUpgraded() && Site->UpgradeTech != ERTSTech::None && R->Has(Site->UpgradeTech))
+						Button(x + 270, y + 39, 94, TEXT("升级 ") + Num(Site->UpgradeCost(R)), Action::Upgrade);
+				}
+			}
+			Label(x + 16, y + 21, name, 15, White);
+			if (auto* Hp = Other->FindComponentByClass<URTSHealthComponent>())
+				Label(x + 195, y + 21, Num(Hp->GetHealth()) + TEXT(" / ") + Num(Hp->GetMaxHealth()), 13, Grey);
+			Label(x + 16, y + 57, detail, 13, Grey, false);
+			if (fraction >= 0)
+				Bar(x + 16, y + 78, 159, fraction, Mint);
+		}
+		// 详情层绘制在通知和菜单之上，不额外占用战场的命中区域。
+		const Region* Hot = nullptr;
+		for (int i = Regions.Num() - 1; i >= 0; --i)
+			if (Regions[i].Contains(Cursor))
+			{
+				Hot = &Regions[i];
+				break;
+			}
+		if (Hot && Hot->Kind == Action::Stats)
+		{
+			int id = Hot->Index;
+			TArray<TPair<FString, FString>> rows;
+			auto Row = [&](FString key, FString value) { rows.Emplace(MoveTemp(key), MoveTemp(value)); };
+			if (id == 0)
+			{
+				Row(TEXT("资源"), Num(P->GetResources()));
+				Row(TEXT("基地 /分"), FString::Printf(TEXT("+%.1f"), BaseRate));
+				Row(TEXT("矿场 /分"), FString::Printf(TEXT("+%.1f"), MineRate));
+				Row(TEXT("预留"), Num(P->GetReservedResources()));
+				Row(TEXT("可用"), Num(P->GetSpendable()));
+			}
+			if (id == 1)
+			{
+				Row(TEXT("食物"), FString::Printf(TEXT("%.1f / %d"), Growth->GetFood(), Growth->GetFoodCap()));
+				Row(TEXT("生产 /分"), FString::Printf(TEXT("+%.1f"), FarmRate));
+				Row(TEXT("口粮 /分"), TEXT("-") + Num(P->GetTotalPopulation()));
+			}
+			if (id == 2)
+			{
+				Row(TEXT("人口"), Values[2] + TEXT(" / ") + Num(P->GetPopulationCap()));
+				Row(TEXT("平民"), Num(P->GetCivilianPopulation()));
+				Row(TEXT("工人"), Num(Counts[0]));
+				Row(TEXT("侦察兵"), Num(Counts[1]));
+				Row(TEXT("士兵"), Num(Counts[2]));
+				Row(TEXT("训练预留"), Num(P->GetReservedPopulation()));
+				double rate = Growth->GetRate();
+				Row(TEXT("增长"), FString::Printf(TEXT("%.0f%%"), 100 * Growth->GetProgress()));
+				if (rate > 0)
+					Row(TEXT("预计"), Num(FMath::CeilToInt((1 - Growth->GetProgress()) / rate)) + TEXT(" 秒"));
+			}
+			if (id == 3)
+			{
+				auto tech = R->Current();
+				Row(TEXT("科技"), tech == ERTSTech::None ? FString(TEXT("待选")) : R->Row(tech).Title);
+				Row(TEXT("研究员"), Num(R->Staff()));
+				if (tech != ERTSTech::None)
+					Row(TEXT("进度"), FString::Printf(TEXT("%.1f / %d"), R->Points(tech), R->Row(tech).Cost));
+			}
+			float x = Hot->Pos.X;
+			Box(x, 66, 252, rows.Num() * 38 + 18, C(.005f, .012f, .023f, 1), 7);
+			for (int i = 0; i < rows.Num(); ++i)
+			{
+				float y = 94 + 38 * i;
+				Label(x + 16, y, rows[i].Key, 13, i ? Grey : Mint, false, 8);
+				Label(x + 118, y, rows[i].Value, 13, White, true, 8);
+			}
+		}
+		else if (Hot && !Hot->Tip.IsEmpty())
+		{
+			float width = Measure->Measure(FStringView(Hot->Tip), Font(13, false)).X / Z + 32;
+			float x = FMath::Clamp(Hot->Pos.X, 12.f, W - width - 12);
+			float y = Hot->Pos.Y < 130 ? Hot->Pos.Y + Hot->Size.Y + 10 : Hot->Pos.Y - 54;
+			Box(x, y, width, 44, Ink, 7);
+			Label(x + 16, y + 22, Hot->Tip, 13, White, false, 8);
+		}
+		if (!PC->Feedback.IsEmpty() && PC->GetWorld()->GetTimeSeconds() < PC->FeedbackUntil && !Muted.Contains(Message))
+		{
+			auto s = PC->Feedback.ToString();
+			float width = Measure->Measure(FStringView(s), Font(13, false)).X / Z + 36;
+			Box((W - width) / 2, 74, width, 42, Ink, 3);
+			Label((W - width) / 2 + 18, 95, s, 13, White, false);
+		}
+		return L + 10;
+	}
+};
+TSharedRef<SWidget> MakeRTSBattleHUD(ARTSPlayerController* PC)
+{
+	return SNew(SRTSBattleHUD, PC);
+}

@@ -1,4 +1,5 @@
 #include "RTSPlayerController.h"
+#include "UI/RTSBattleHUD.h"
 #include "UI/RTSResearchUI.h"
 #include "Buildings/RTSResearchLab.h"
 #include "RTSPlacementComponent.h"
@@ -13,10 +14,7 @@
 #include "RTSSelectionComponent.h"
 #include "Match/RTSOwnershipComponent.h"
 #include "Match/RTSPlayerState.h"
-#include "UI/RTSResourceWidget.h"
 #include "Buildings/RTSFoundation.h"
-#include "UI/RTSFoundationWidget.h"
-#include "UI/RTSSelectionWidget.h"
 #include "RTSCommandComponent.h"
 #include "Buildings/RTSBuilderComponent.h"
 #include "Units/RTSUnit.h"
@@ -41,15 +39,6 @@ ARTSPlayerController::ARTSPlayerController()
 	SelectionComponent = CreateDefaultSubobject<URTSSelectionComponent>(TEXT("SelectionComponent"));
 }
 
-void ARTSPlayerController::StopObservingFoundation()
-{
-	if (auto* Foundation = ObservedFoundation.Get())
-	{
-		Foundation->OnProductionChanged.RemoveAll(this);
-	}
-	ObservedFoundation.Reset();
-}
-
 ARTSRelic* ARTSPlayerController::GetRelic() const
 {
 	return Objective.Get();
@@ -57,21 +46,35 @@ ARTSRelic* ARTSPlayerController::GetRelic() const
 
 void ARTSPlayerController::TrackRelic(ARTSRelic* Relic)
 {
-	RemoveObjective();
-	if (!IsLocalController() || !IsValid(Relic))
+	if (!IsLocalController() || bBattlefieldLocked)
 		return;
 	Objective = Relic;
+	InstallHUD();
+}
+void ARTSPlayerController::InstallHUD()
+{
+	if (!IsLocalController() || bBattlefieldLocked || ObjectiveWidget.IsValid())
+		return;
 	if (auto* Viewport = GetWorld()->GetGameViewport())
 	{
-		ObjectiveWidget = RTSMatchUI::MakeObjective(Relic);
-		Viewport->AddViewportWidgetContent(ObjectiveWidget.ToSharedRef(), 2);
-		FoodWidget = RTSMatchUI::MakeFood(GetPlayerState<ARTSPlayerState>(), SelectionComponent);
-		Viewport->AddViewportWidgetContent(FoodWidget.ToSharedRef(), 2);
-		ResearchBar = RTSResearchUI::Bar(this);
-		Viewport->AddViewportWidgetContent(ResearchBar.ToSharedRef(), 9);
+		ObjectiveWidget = MakeRTSBattleHUD(this);
+		Viewport->AddViewportWidgetContent(ObjectiveWidget.ToSharedRef(), 9);
 	}
 }
-
+void ARTSPlayerController::BindFeedback()
+{
+	if (auto* Old = FeedbackSource.Get())
+		Old->OnBuildFeedback.RemoveAll(this);
+	FeedbackSource = GetPlayerState<ARTSPlayerState>();
+	if (auto* P = FeedbackSource.Get())
+		P->OnBuildFeedback.AddUObject(this, &ARTSPlayerController::ShowFeedback);
+}
+void ARTSPlayerController::ShowFeedback(const FText& Message)
+{
+	++FeedbackRevision;
+	Feedback = Message;
+	FeedbackUntil = GetWorld()->GetTimeSeconds() + 3.5;
+}
 void ARTSPlayerController::LockBattlefield(ERTSBattleResult Result)
 {
 	if (bBattlefieldLocked)
@@ -80,14 +83,8 @@ void ARTSPlayerController::LockBattlefield(ERTSBattleResult Result)
 	Placement->Cancel();
 	SelectionComponent->CancelDrag();
 	SelectionComponent->ClearSelection();
-	StopObservingFoundation();
+	bTrainingOpen = false;
 	RemoveObjective();
-	if (IsValid(FoundationWidget))
-		FoundationWidget->SetVisibility(ESlateVisibility::Collapsed);
-	if (IsValid(SelectionWidget))
-		SelectionWidget->SetVisibility(ESlateVisibility::Collapsed);
-	if (IsValid(ResourceWidget))
-		ResourceWidget->SetVisibility(ESlateVisibility::Collapsed);
 	SetInputMode(FInputModeUIOnly());
 	auto* Viewport = GetWorld()->GetGameViewport();
 	auto* LocalState = GetPlayerState<ARTSPlayerState>();
@@ -116,19 +113,7 @@ FReply ARTSPlayerController::HandleRestart()
 void ARTSPlayerController::RemoveObjective()
 {
 	CloseResearch();
-	if (ResearchBar.IsValid())
-	{
-		if (auto* V = GetWorld()->GetGameViewport())
-			V->RemoveViewportWidgetContent(ResearchBar.ToSharedRef());
-		ResearchBar.Reset();
-	}
 	Objective.Reset();
-	if (FoodWidget.IsValid())
-	{
-		if (auto* Viewport = GetWorld()->GetGameViewport())
-			Viewport->RemoveViewportWidgetContent(FoodWidget.ToSharedRef());
-		FoodWidget.Reset();
-	}
 	if (ObjectiveWidget.IsValid())
 	{
 		if (auto* Viewport = GetWorld()->GetGameViewport())
@@ -150,21 +135,14 @@ void ARTSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 	// 解除选择变化监听
 	SelectionComponent->OnSelectionChanged.RemoveAll(this);
 
-	// 停止观察基地
-	StopObservingFoundation();
-
-	// 停止观察工人
-	if (IsValid(SelectionWidget))
-	{
-		SelectionWidget->ObserveBuilder(nullptr);
-	}
-
+	if (auto* Old = FeedbackSource.Get())
+		Old->OnBuildFeedback.RemoveAll(this);
 	Super::EndPlay(Reason);
 }
 
 bool ARTSPlayerController::IsFoundationWindowOpen() const
 {
-	return IsValid(FoundationWidget) && FoundationWidget->IsVisible();
+	return bTrainingOpen;
 }
 
 void ARTSPlayerController::PlayerTick(float DeltaTime)
@@ -218,7 +196,8 @@ void ARTSPlayerController::BeginPlay()
 
 	// 创建玩家资源界面
 	SelectionComponent->OnSelectionChanged.AddUObject(this, &ARTSPlayerController::RefreshSelectionPanel);
-	CreateResourceWidget();
+	BindFeedback();
+	InstallHUD();
 }
 
 void ARTSPlayerController::SetupInputComponent()
@@ -358,13 +337,13 @@ void ARTSPlayerController::OnRightClick()
 	}
 
 	// 保存处理指令之前的反馈版本号
-	const uint32 Before = IsValid(ResourceWidget) ? ResourceWidget->GetFeedbackRevision() : 0;
+	const uint32 Before = FeedbackRevision;
 
 	// 将指令交给指令组件
 	const auto Result = CommandComponent->HandleContextCommand(Hit.GetActor(), Hit.ImpactPoint, *SelectionComponent);
 
 	// 指令执行期间已经产生了更具体的反馈
-	if (!IsValid(ResourceWidget) || ResourceWidget->GetFeedbackRevision() != Before)
+	if (FeedbackRevision != Before)
 	{
 		return;
 	}
@@ -373,36 +352,36 @@ void ARTSPlayerController::OnRightClick()
 	switch (Result)
 	{
 	case ERTSContextResult::NeedsAttacker:
-		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "AttackRejected", "请选中能够到达目标的士兵"));
+		ShowFeedback(NSLOCTEXT("RTS", "AttackRejected", "请选中能够到达目标的士兵"));
 		break;
 
 	case ERTSContextResult::NeedsBuilder:
 
-		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "BuildNeedsBuilder", "请选择能建造设施的工人"));
+		ShowFeedback(NSLOCTEXT("RTS", "BuildNeedsBuilder", "请选择能建造设施的工人"));
 
 		break;
 
 	case ERTSContextResult::BuildRejected:
 
-		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "BuilderRejected", "该单位暂时无法接单"));
+		ShowFeedback(NSLOCTEXT("RTS", "BuilderRejected", "该单位暂时无法接单"));
 
 		break;
 
 	case ERTSContextResult::BuildAssigned:
 
-		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "BuildAssigned", "已指定建造目标"));
+		ShowFeedback(NSLOCTEXT("RTS", "BuildAssigned", "已指定建造目标"));
 
 		break;
 
 	case ERTSContextResult::NodeReserved:
 
-		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "NodeReserved", "该工地已有工人接单"));
+		ShowFeedback(NSLOCTEXT("RTS", "NodeReserved", "该工地已有工人接单"));
 
 		break;
 
 	case ERTSContextResult::NodeBuilt:
 
-		ResourceWidget->ShowTrainingFeedback(NSLOCTEXT("RTS", "NodeBuilt", "该设施已完工"));
+		ShowFeedback(NSLOCTEXT("RTS", "NodeBuilt", "该设施已完工"));
 
 		break;
 
@@ -517,63 +496,11 @@ bool ARTSPlayerController::CanControlActor(const AActor* TargetActor) const
 	return Ownership->IsOwnedByPlayer(MyPlayerState);
 }
 
-void ARTSPlayerController::CreateResourceWidget()
-{
-	// 只为本地玩家创建 UI
-	if (!IsLocalController())
-	{
-		return;
-	}
-
-	// 防止重复创建
-	if (IsValid(ResourceWidget))
-	{
-		return;
-	}
-
-	// 检查蓝图类是否已经配置
-	if (!ResourceWidgetClass)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS ResourceWidgetClass missing!"));
-
-		return;
-	}
-
-	// 创建资源界面实例
-	ResourceWidget = CreateWidget<URTSResourceWidget>(this, ResourceWidgetClass);
-
-	if (!IsValid(ResourceWidget))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Resource Widget creation failed!"));
-
-		return;
-	}
-
-	// 允许鼠标穿透资源栏及其子控件
-	ResourceWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
-
-	// 添加到当前玩家的屏幕
-	if (!ResourceWidget->AddToPlayerScreen(0))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("RTS Resource Widget display failed!"));
-
-		ResourceWidget = nullptr;
-
-		return;
-	}
-
-	UE_LOG(LogTemp, Display, TEXT("RTS Resource Widget added to screen"));
-}
-
 void ARTSPlayerController::OnRep_PlayerState()
 {
 	Super::OnRep_PlayerState();
-
-	// 玩家状态更新后重新绑定资源界面
-	if (IsLocalController() && IsValid(ResourceWidget))
-	{
-		ResourceWidget->SetObservedPlayerState(GetPlayerState<ARTSPlayerState>());
-	}
+	if (IsLocalController())
+		BindFeedback();
 }
 
 void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
@@ -590,12 +517,6 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 
 	// 向指令组件提交训练请求
 	const ERTSTrainResult Result = CommandComponent->IssueTrainCommand(Foundation, UnitType);
-
-	// 检查反馈界面
-	if (!IsValid(ResourceWidget))
-	{
-		return;
-	}
 
 	// 根据训练结果生成提示内容
 	FText Message;
@@ -624,224 +545,28 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 	}
 
 	// 将反馈交给 UI 显示
-	ResourceWidget->ShowTrainingFeedback(Message);
+	ShowFeedback(Message);
 }
 
 void ARTSPlayerController::RefreshSelectionPanel()
 {
-	if (IsResearchOpen())
-		return;
-	// 只有本地玩家需要显示UI
-	if (!IsLocalController())
-	{
-		return;
-	}
-
-	// 停止观察之前选中的基地
-	StopObservingFoundation();
-
-	// 选择变化时收起基地管理窗口
-	if (IsValid(FoundationWidget))
-	{
-		FoundationWidget->SetVisibility(ESlateVisibility::Collapsed);
-	}
-
-	// 停止观察之前选中的工人
-	if (IsValid(SelectionWidget))
-	{
-		SelectionWidget->ObserveBuilder(nullptr);
-	}
-
-	// 获取当前选中的单位
-	const auto& Units = SelectionComponent->GetUnits();
-
-	// 当前只选中了一个单位
-	ARTSUnit* Unit = Units.Num() == 1 ? Units[0].Get() : nullptr;
-
-	// 获取该单位的建造组件
-	auto* Builder = CanControlActor(Unit) ? Unit->FindComponentByClass<URTSBuilderComponent>() : nullptr;
-
-	// 获取当前选中的基地
-	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
-
-	// 没有选中可建造单位或己方基地
-	if (!Builder && !CanControlActor(Foundation))
-	{
-		if (IsValid(SelectionWidget))
-		{
-			SelectionWidget->SetVisibility(ESlateVisibility::Collapsed);
-		}
-
-		return;
-	}
-
-	// 第一次使用时创建快捷面板
-	if (!IsValid(SelectionWidget))
-	{
-		if (!SelectionWidgetClass)
-		{
-			UE_LOG(LogTemp, Warning, TEXT("RTS SelectionWidgetClass missing"));
-
-			return;
-		}
-
-		SelectionWidget = CreateWidget<URTSSelectionWidget>(this, SelectionWidgetClass);
-
-		if (!SelectionWidget || !SelectionWidget->AddToPlayerScreen(5))
-		{
-			SelectionWidget = nullptr;
-
-			return;
-		}
-
-		// 绑定管理基地按钮
-		SelectionWidget->OnManageRequested.BindUObject(this, &ARTSPlayerController::OpenFoundationWindow);
-	}
-
-	// ==================== 工人快捷面板 ====================
-
-	if (Builder)
-	{
-		// 设置当前观察的建造组件
-		SelectionWidget->ObserveBuilder(Builder);
-
-		// 显示快捷面板
-		SelectionWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-
-		return;
-	}
-
-	// ==================== 基地快捷面板 ====================
-
-	// 保存当前观察的基地
-	ObservedFoundation = Foundation;
-
-	// 监听基地生产状态
-	Foundation->OnProductionChanged.AddUObject(this, &ARTSPlayerController::RefreshProductionSummary);
-
-	// 初始化生产摘要
-	RefreshProductionSummary();
-
-	// 显示快捷面板
-	SelectionWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	bTrainingOpen = false;
 }
-
-void ARTSPlayerController::RefreshProductionSummary()
-{
-	// 获取当前选中的基地
-	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
-
-	// 基地已经失效或失去控制权
-	if (!CanControlActor(Foundation))
-	{
-		SelectionComponent->ClearSelection();
-
-		return;
-	}
-
-	// 刷新战场快捷面板
-	if (IsValid(SelectionWidget))
-	{
-		SelectionWidget->RefreshSummary(Foundation);
-	}
-
-	// 管理窗口打开时，同步刷新生产摘要
-	if (IsValid(FoundationWidget) && FoundationWidget->IsVisible())
-	{
-		FoundationWidget->RefreshSummary(Foundation);
-	}
-}
-
 void ARTSPlayerController::OpenFoundationWindow()
 {
-	if (Placement->IsActive())
-	{
+	if (!IsLocalController() || IsResearchOpen() || bBattlefieldLocked || Placement->IsActive())
 		return;
-	}
-	// 管理窗口已经打开
-	if (ResearchPanel.IsValid() || IsFoundationWindowOpen())
-	{
-		return;
-	}
-
-	// 只允许本地玩家打开 UI
-	if (!IsLocalController())
-	{
-		return;
-	}
-
-	// 清理失效选择
 	SelectionComponent->CleanupInvalidUnits();
-
-	// 获取当前选中的基地
-	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
-
-	// 检查基地归属和快捷面板
-	if (!CanControlActor(Foundation) || !IsValid(SelectionWidget))
+	auto* Base = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
+	if (Base && CanControlActor(Base))
 	{
-		return;
+		CancelSelectionDrag();
+		bTrainingOpen = true;
 	}
-
-	// 第一次打开时创建管理窗口
-	if (!IsValid(FoundationWidget))
-	{
-		// 检查蓝图类是否已经配置
-		if (!FoundationWidgetClass)
-		{
-			UE_LOG(LogTemp, Warning, TEXT("RTS FoundationWidgetClass missing"));
-
-			return;
-		}
-
-		// 创建基地管理窗口
-		FoundationWidget = CreateWidget<URTSFoundationWidget>(this, FoundationWidgetClass);
-
-		// 添加到当前玩家的屏幕
-		if (!FoundationWidget || !FoundationWidget->AddToPlayerScreen(10))
-		{
-			FoundationWidget = nullptr;
-
-			UE_LOG(LogTemp, Warning, TEXT("RTS Foundation window creation failed"));
-
-			return;
-		}
-
-		// 绑定关闭请求
-		FoundationWidget->OnCloseRequested.BindUObject(this, &ARTSPlayerController::CloseFoundationWindow);
-
-		// 绑定训练请求
-		FoundationWidget->OnTrainRequested.BindUObject(this, &ARTSPlayerController::OnTrainUnit);
-
-		// 绑定取消订单请求
-		FoundationWidget->OnCancelRequested.BindUObject(this, &ARTSPlayerController::OnCancelTraining);
-	}
-
-	// 初始化当前基地的数据
-	FoundationWidget->ShowFoundation(Foundation);
-
-	// 隐藏右下角快捷面板
-	SelectionWidget->SetVisibility(ESlateVisibility::Collapsed);
-
-	// 取消正在进行的框选
-	CancelSelectionDrag();
-
-	// 显示基地管理窗口并允许接收鼠标事件
-	FoundationWidget->SetVisibility(ESlateVisibility::Visible);
 }
-
 void ARTSPlayerController::CloseFoundationWindow()
 {
-	// 管理窗口没有打开
-	if (!IsFoundationWindowOpen())
-	{
-		return;
-	}
-
-	// 检查当前选择是否仍然有效
-	SelectionComponent->CleanupInvalidUnits();
-
-	// 隐藏管理窗口，并恢复快捷面板
-	RefreshSelectionPanel();
+	bTrainingOpen = false;
 }
 
 void ARTSPlayerController::OnCancelTraining(FGuid OrderId)
@@ -905,22 +630,26 @@ void ARTSPlayerController::RetireSelected()
 			}
 		}
 	}
-	if (ResourceWidget)
-		ResourceWidget->ShowTrainingFeedback(
-		    FText::Format(NSLOCTEXT("RTS", "Retired", "退役 {0}/{1}（需靠近己方基地出口，非施工中）"),
-		                  FText::AsNumber(Retired), FText::AsNumber(Selected.Num())));
+	ShowFeedback(FText::Format(NSLOCTEXT("RTS", "Retired", "退役 {0}/{1}（需靠近己方基地出口，非施工中）"),
+	                           FText::AsNumber(Retired), FText::AsNumber(Selected.Num())));
 }
 
 void ARTSPlayerController::OpenBuildMenu()
 {
 	if (ResearchPanel.IsValid())
 		return;
+	if (bBattlefieldLocked || IsFoundationWindowOpen())
+		return;
+	bool active = Placement->IsActive();
 	Placement->Open();
+	if (!active && !Placement->IsActive())
+		ShowFeedback(FText::FromString(TEXT("需要空闲工人")));
 }
 void ARTSPlayerController::CancelPlacement()
 {
 	if (IsResearchOpen())
 		ToggleResearch();
+	CloseFoundationWindow();
 	Placement->Cancel();
 }
 void ARTSPlayerController::ChooseFarm()
@@ -961,8 +690,7 @@ void ARTSPlayerController::ToggleResearch()
 	{
 		Placement->Cancel();
 		SelectionComponent->CancelDrag();
-		if (IsValid(SelectionWidget))
-			SelectionWidget->SetVisibility(ESlateVisibility::Collapsed);
+
 		ResearchPanel = RTSResearchUI::Panel(this);
 		V->AddViewportWidgetContent(ResearchPanel.ToSharedRef(), 25);
 	}
