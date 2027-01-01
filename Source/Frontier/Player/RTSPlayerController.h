@@ -36,6 +36,7 @@ public:
 	bool GetSelectionBox(FBox2D& OutBox) const;
 
 	// 判断当前是否打开了基地管理窗口
+	bool bEconomyOpen = false;
 	bool IsFoundationWindowOpen() const;
 
 protected:
@@ -61,6 +62,7 @@ protected:
 
 private:
 	friend class SRTSBattleHUD;
+	friend struct FRTSIndustryCheck;
 	friend struct FRTSHUDCheck;
 	friend struct FRTSMatchCheck;
 	friend struct FRTSResearchCheck;

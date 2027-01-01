@@ -16,6 +16,9 @@ static bool SoldierTech(const ARTSUnit* Unit, ERTSTech Tech)
 }
 static float EffectiveRange(const ARTSUnit* Unit)
 {
+	if (auto* R = URTSResearchComponent::For(Unit);
+	    Unit->GetUnitType() == ERTSUnitType::Sniper && R && R->Has(ERTSTech::Rangefinder))
+		return Unit->GetDefinition()->AttackRange * 1.2f;
 	return Unit->GetDefinition()->AttackRange * (SoldierTech(Unit, ERTSTech::Rifling) ? 1.15f : 1.f);
 }
 URTSAttackComponent::URTSAttackComponent()
@@ -206,7 +209,11 @@ void URTSAttackComponent::Strike()
 	{
 		auto* Unit = GetOwner<ARTSUnit>();
 		auto* Research = URTSResearchComponent::For(Unit);
-		const int32 Damage = Unit->GetDefinition()->AttackDamage;
+		int32 Damage = Unit->GetDefinition()->AttackDamage;
+		if (Research && Unit->GetUnitType() == ERTSUnitType::Heavy && Research->Has(ERTSTech::Assault))
+			Damage = FMath::RoundToInt(Damage * 1.5f);
+		if (Research && Unit->GetUnitType() == ERTSUnitType::Sniper && Research->Has(ERTSTech::Ambush))
+			Damage = FMath::RoundToInt(Damage * 1.4f);
 		const bool Boost = Unit->GetUnitType() == ERTSUnitType::Soldier && Research && Research->Has(ERTSTech::Weapons);
 		Enemy->FindComponentByClass<URTSHealthComponent>()->ApplyDamage(
 		    Boost ? FMath::RoundToInt(Damage * 1.25f) : Damage, Unit);

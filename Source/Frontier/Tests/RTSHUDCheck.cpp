@@ -164,6 +164,21 @@ struct FRTSHUDCheck
 				    shot(TEXT("Group14.png"));
 				    break;
 			    case 180:
+				    HUD_REQUIRE(click(80, 28) && Controller->bEconomyOpen);
+				    break;
+			    case 185:
+				    shot(TEXT("Ledger16.png"));
+				    break;
+			    case 190:
+				    HUD_REQUIRE(click(831, 235));
+				    break;
+			    case 195:
+				    HUD_REQUIRE(click(943, 235));
+				    break;
+			    case 200:
+				    HUD_REQUIRE(click(1445, 235) && !Controller->bEconomyOpen);
+				    break;
+			    case 205:
 				    UE_LOG(LogTemp, Display, TEXT("HUDCheck PASS"));
 				    FPlatformMisc::RequestExit(false);
 				    return false;

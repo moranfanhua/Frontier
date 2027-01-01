@@ -1,6 +1,10 @@
 #include "ResourceNode.h"
 #include "RTSBuilderComponent.h"
 #include "Extractor.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Match/RTSResearchComponent.h"
 #include "Match/RTSPlayerState.h"
 
 #include "Components/SceneComponent.h"
@@ -107,6 +111,8 @@ bool AResourceNode::TryCreateExtractor(const URTSBuilderComponent* Builder, ARTS
 		return false;
 	}
 
+	if (IsA<ARTSCrystalNode>() && !Player->GetResearch()->Has(ERTSTech::Prospect))
+		return false;
 	// 获取矿点模型顶部中心位置
 	const FVector Top = NodeMesh->Bounds.Origin + FVector::UpVector * NodeMesh->Bounds.BoxExtent.Z;
 
@@ -155,4 +161,24 @@ void AResourceNode::EndPlay(const EEndPlayReason::Type Reason)
 	}
 
 	Super::EndPlay(Reason);
+}
+
+ARTSCrystalNode::ARTSCrystalNode()
+{
+	Deposit = 180;
+	BuildCost = 35;
+	IncomeAmount = 2;
+	IncomeInterval = 6;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Mat(
+	    TEXT("/Game/RTS/Materials/M_UnitState.M_UnitState"));
+	NodeMesh->SetStaticMesh(Mesh.Object);
+	NodeMesh->SetMaterial(0, Mat.Object);
+	NodeMesh->SetRelativeScale3D(FVector(1.8, 1.8, 1.35));
+	NodeMesh->SetRelativeLocation(FVector(0, 0, 67.5));
+}
+void ARTSCrystalNode::BeginPlay()
+{
+	Super::BeginPlay();
+	NodeMesh->SetVectorParameterValueOnMaterials(TEXT("StateColor"), FVector(.63, .05, .95));
 }

@@ -14,6 +14,8 @@ enum class ERTSUnitType : uint8
 	Scout,
 	Soldier,
 	Civilian,
+	Heavy,
+	Sniper,
 
 	None UMETA(Hidden) // 无效兵种，仅用于查询失败时返回
 };

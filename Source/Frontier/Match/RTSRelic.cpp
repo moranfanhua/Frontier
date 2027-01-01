@@ -76,7 +76,9 @@ FRTSRelicOccupants ARTSRelic::CountOccupants(const ARTSPlayerState* Player) cons
 			continue;
 		if (!OwnerInfo->IsFriendlyTo(Player))
 			++Result.Enemies;
-		else if (It->GetUnitType() == ERTSUnitType::Soldier && It->HasAbility(ERTSUnitAbility::Capture))
+		else if ((It->GetUnitType() == ERTSUnitType::Soldier || It->GetUnitType() == ERTSUnitType::Heavy ||
+		          It->GetUnitType() == ERTSUnitType::Sniper) &&
+		         It->HasAbility(ERTSUnitAbility::Capture))
 			++Result.Soldiers;
 	}
 	return Result;

@@ -1,4 +1,5 @@
 #include "RTSConstructionSite.h"
+#include "RTSResearchLab.h"
 #include "Match/RTSPopulationGrowthComponent.h"
 #include "Components/BoxComponent.h"
 #include "RTSBuilderComponent.h"
@@ -275,17 +276,31 @@ void ARTSConstructionSite::Work()
 void ARTSConstructionSite::Completed(ARTSPlayerState* P)
 {
 	if (Housing > 0)
+	{
+		if (P->GetResearch()->Has(ERTSTech::Habitat))
+			Housing += 2;
 		P->RegisterHousing(this);
+	}
 	else
 		Income->StartIncome(IncomeAmount, IncomeInterval, ERTSIncomeType::Food);
 }
 
 bool ARTSConstructionSite::Upgrade(ARTSPlayerState* P)
 {
-	if (!HasAuthority() || !IsValid(P) || !BelongsTo(P) || !IsBuilt() || bUpgraded || UpgradeTech == ERTSTech::None ||
-	    !P->GetResearch()->Has(UpgradeTech) || !P->Spend(UpgradeBill(P->GetResearch())))
+	if (!HasAuthority() || !IsValid(P) || !BelongsTo(P) || !IsBuilt() || !CanUpgrade(P->GetResearch()) ||
+	    !P->Spend(UpgradeBill(P->GetResearch())))
 		return false;
+	if (bUpgraded)
+	{
+		Automated = true;
+		Watts = 35;
+		CastChecked<ARTSWorkplace>(this)->Withdraw();
+		NameText = TEXT("自动配件机");
+		return true;
+	}
 	bUpgraded = true;
+	if (UpgradeTech == ERTSTech::Calibration)
+		Watts = Process == ERTSProcess::Workshop ? 22 : Watts + 4;
 	if (UpgradeTech == ERTSTech::Housing)
 	{
 		Housing += 4;

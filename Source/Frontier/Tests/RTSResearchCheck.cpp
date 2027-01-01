@@ -140,10 +140,10 @@ struct FRTSResearchCheck
 			Later(16,
 			      [=]()
 			      {
-				      VERIFY_TECH(IsValid(House) && House->IsBuilt() && P->GetPopulationCap() == 18);
+				      VERIFY_TECH(IsValid(House) && House->IsBuilt() && P->GetPopulationCap() == 20);
 				      Sel->SelectActor(House, false);
 				      PC->UpgradeSelected();
-				      VERIFY_TECH(P->GetPopulationCap() == 22);
+				      VERIFY_TECH(P->GetPopulationCap() == 24);
 				      House->Destroy();
 				      VERIFY_TECH(P->GetPopulationCap() == 12);
 				      Later(.5f, VerifyTower);
@@ -244,12 +244,13 @@ struct FRTSResearchCheck
 					                  float OldRate = R->Rate();
 					                  int32 Funds = P->GetResources();
 					                  for (int32 i = 0; i < int32(T::None); ++i)
-						                  if (!R->Has(T(i)) && R->Position(T(i)) < 0)
+						                  if (!R->Excluded(T(i)) && !R->Has(T(i)) && R->Position(T(i)) < 0)
 							                  VERIFY_TECH(R->EnqueuePath(T(i)));
-					                  for (int32 i = 0; i < 4500; ++i)
+					                  for (int32 i = 0; i < 9000; ++i)
 						                  R->Advance();
 					                  for (int32 i = 0; i < int32(T::None); ++i)
-						                  VERIFY_TECH(R->Has(T(i)));
+						                  VERIFY_TECH(R->Has(T(i)) ||
+						                              (R->Excluded(T(i)) && (T(i) == T::Diet || T(i) == T::Ambush)));
 					                  VERIFY_TECH(R->Rate() > OldRate && R->Current() == T::None &&
 					                              Funds == P->GetResources());
 					                  Other->Withdraw();

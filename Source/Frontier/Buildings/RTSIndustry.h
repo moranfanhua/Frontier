@@ -46,3 +46,51 @@ class FRONTIER_API ARTSWarehouse : public ARTSIndustrialSite
 public:
 	ARTSWarehouse();
 };
+
+UCLASS()
+class FRONTIER_API ARTSShaper : public ARTSIndustrialSite
+{
+	GENERATED_BODY()
+public:
+	ARTSShaper();
+};
+
+UCLASS()
+class FRONTIER_API ARTSPurifier : public ARTSIndustrialSite
+{
+	GENERATED_BODY()
+public:
+	ARTSPurifier();
+};
+
+UCLASS()
+class FRONTIER_API ARTSPackager : public ARTSIndustrialSite
+{
+	GENERATED_BODY()
+public:
+	ARTSPackager();
+};
+
+UCLASS()
+class FRONTIER_API ARTSReactor : public ARTSIndustrialSite
+{
+	GENERATED_BODY()
+public:
+	ARTSReactor();
+};
+
+UCLASS()
+class FRONTIER_API ARTSTurbine : public ARTSIndustrialSite
+{
+	GENERATED_BODY()
+public:
+	ARTSTurbine();
+};
+
+UCLASS()
+class FRONTIER_API ARTSDepot : public ARTSIndustrialSite
+{
+	GENERATED_BODY()
+public:
+	ARTSDepot();
+};

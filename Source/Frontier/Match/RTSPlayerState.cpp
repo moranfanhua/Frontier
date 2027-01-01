@@ -1,4 +1,5 @@
 #include "RTSPlayerState.h"
+#include "Buildings/Extractor.h"
 #include "RTSResearchComponent.h"
 #include "Buildings/RTSIncomeComponent.h"
 #include "Buildings/RTSResearchLab.h"
@@ -74,7 +75,7 @@ void ARTSPlayerState::BeginPlay()
 {
 	Super::BeginPlay();
 	Stock = EconomyRules()->Initial;
-	for (int i = 0; i < 4; ++i)
+	for (int i = 0; i < FRTSBundle::Count; ++i)
 		if (Stock.At(i) > 0)
 			VisibleMaterials.Add(i);
 
@@ -115,7 +116,7 @@ FRTSBundle ARTSPlayerState::Reserved() const
 {
 	FRTSBundle result;
 	for (const auto& pair : ConstructionFunds)
-		for (int i = 0; i < 4; ++i)
+		for (int i = 0; i < FRTSBundle::Count; ++i)
 			result.At(i) += pair.Value.At(i);
 	return result;
 }
@@ -124,20 +125,31 @@ FRTSBundle ARTSPlayerState::Capacity() const
 	auto* Rules = EconomyRules();
 	FRTSBundle result = Rules->Limits;
 	for (auto Ref : Facilities)
-		if (Ref.IsValid() && Ref->Process == ERTSProcess::Warehouse)
-			for (int i = 0; i < 4; ++i)
-				result.At(i) = int32(FMath::Min<int64>(MAX_int32, int64(result.At(i)) + Rules->Expansion.At(i)));
+		if (Ref.IsValid() && (Ref->Process == ERTSProcess::Warehouse || Ref->Process == ERTSProcess::Depot))
+			for (int i = 0; i < FRTSBundle::Count; ++i)
+				result.At(i) = int32(FMath::Min<int64>(
+				    MAX_int32, int64(result.At(i)) +
+				                   int64(Rules->Expansion.At(i)) * (Ref->Process == ERTSProcess::Depot ? 3 : 1)));
 	return result;
 }
 FRTSPower ARTSPlayerState::Grid() const
 {
 	FRTSPower power;
 	power.Supply = EconomyRules()->BaseSupply;
+	for (auto Weak : Drives)
+		if (auto* Mine = Weak.Get())
+		{
+			auto* Node = Cast<AResourceNode>(Mine->GetOwner());
+			if (Node && Node->RemainingOre() != 0 && !Mine->FindComponentByClass<URTSIncomeComponent>()->IsPaused())
+				power.Demand += 8;
+		}
 	for (auto Ref : Facilities)
 		if (auto* Site = Ref.Get())
 		{
 			if (Site->Process == ERTSProcess::Generator)
 				power.Supply += EconomyRules()->GeneratorSupply;
+			if (Site->Process == ERTSProcess::Turbine && Site->GetProduction()->HasFuel())
+				power.Supply += 100;
 			if (!Site->GetProduction()->IsPaused())
 				power.Demand += Site->Watts;
 		}
@@ -148,6 +160,11 @@ void ARTSPlayerState::RegisterFacility(ARTSConstructionSite* Site)
 	if (!HasAuthority() || !IsValid(Site) || !Site->IsBuilt() || !Site->BelongsTo(this))
 		return;
 	Facilities.Add(Site);
+	for (const auto& Row : EconomyRules()->Recipes)
+		if (Row.Machine == Site->Process)
+			for (int i = 0; i < FRTSBundle::Count; ++i)
+				if (Row.Output.At(i))
+					VisibleMaterials.Add(i);
 	if (Site->Process == ERTSProcess::Pump || Site->IsA<ARTSGreenhouse>())
 		VisibleMaterials.Add(int32(ERTSMaterial::Water));
 	if (Site->Process == ERTSProcess::Workshop)
@@ -157,7 +174,7 @@ FRTSBundle ARTSPlayerState::Missing(const FRTSBundle& Bill) const
 {
 	auto held = Reserved();
 	FRTSBundle missing;
-	for (int i = 0; i < 4; ++i)
+	for (int i = 0; i < FRTSBundle::Count; ++i)
 		missing.At(i) = FMath::Max(0, Bill.At(i) - (Stock.At(i) - held.At(i)));
 	return missing;
 }
@@ -170,7 +187,7 @@ bool ARTSPlayerState::CanProduce(const FRTSBundle& Input, const FRTSBundle& Outp
 	if (!CanPay(Input) || !Output.Valid())
 		return false;
 	auto limits = Capacity();
-	for (int i = 0; i < 4; ++i)
+	for (int i = 0; i < FRTSBundle::Count; ++i)
 		if (Output.At(i) > 0 && int64(Stock.At(i)) - Input.At(i) + Output.At(i) > limits.At(i))
 			return false;
 	return true;
@@ -179,7 +196,7 @@ bool ARTSPlayerState::Exchange(const FRTSBundle& Input, const FRTSBundle& Output
 {
 	if (!HasAuthority() || !CanProduce(Input, Output))
 		return false;
-	for (int i = 0; i < 4; ++i)
+	for (int i = 0; i < FRTSBundle::Count; ++i)
 	{
 		Stock.At(i) += Output.At(i) - Input.At(i);
 		if (Stock.At(i) > 0)
@@ -197,10 +214,10 @@ void ARTSPlayerState::Refund(const FRTSBundle& Bill)
 	// 退款是已有资产的返还，仓库拆除或刚好满仓时允许临时超容，不截断。
 	if (!HasAuthority() || !Bill.Valid())
 		return;
-	for (int i = 0; i < 4; ++i)
+	for (int i = 0; i < FRTSBundle::Count; ++i)
 		if (Bill.At(i) > MAX_int32 - Stock.At(i))
 			return;
-	for (int i = 0; i < 4; ++i)
+	for (int i = 0; i < FRTSBundle::Count; ++i)
 		Stock.At(i) += Bill.At(i);
 	OnResourcesChanged.Broadcast(Stock.Ore);
 }

@@ -17,9 +17,16 @@ class FRONTIER_API ARTSConstructionSite : public AResourceNode, public IRTSSelec
 {
 	GENERATED_BODY()
 public:
+	friend struct FRTSIndustryCheck;
 	ARTSConstructionSite();
 	ERTSProcess Process = ERTSProcess::None;
 	int Watts = 0;
+	bool Automated = false;
+	bool CanUpgrade(const URTSResearchComponent* R) const
+	{
+		return UpgradeTech != ERTSTech::None && R->Has(UpgradeTech) &&
+		       (!IsUpgraded() || (Process == ERTSProcess::Workshop && !Automated && R->Has(ERTSTech::Automation)));
+	}
 	FRTSBundle Materials;
 	FRTSBundle Bill(int Ore) const
 	{
@@ -33,6 +40,10 @@ public:
 	}
 	FRTSBundle UpgradeBill(const URTSResearchComponent* R) const
 	{
+		if (Process == ERTSProcess::Workshop && IsUpgraded())
+			return FRTSBundle(40, 0, 4, 0, 0, 3, 3);
+		if (UpgradeTech == ERTSTech::Calibration)
+			return FRTSBundle(UpgradeCost(R), 3, 2);
 		return FRTSBundle(UpgradeCost(R), 1, UpgradeTech == ERTSTech::Targeting ? 1 : 0);
 	}
 	ERTSTech Unlock = ERTSTech::None;

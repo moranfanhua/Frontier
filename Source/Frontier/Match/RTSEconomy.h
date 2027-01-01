@@ -10,7 +10,11 @@ enum class ERTSMaterial : uint8
 	Ore,
 	Metal,
 	Parts,
-	Water
+	Water,
+	Crystal,
+	Alloy,
+	Circuit,
+	Fuel
 };
 UENUM(BlueprintType)
 enum class ERTSProcess : uint8
@@ -20,7 +24,13 @@ enum class ERTSProcess : uint8
 	Pump,
 	Workshop,
 	Generator,
-	Warehouse
+	Warehouse,
+	Shaper,
+	Purifier,
+	Packager,
+	Reactor,
+	Turbine,
+	Depot
 };
 USTRUCT(BlueprintType)
 struct FRONTIER_API FRTSBundle
@@ -34,27 +44,41 @@ struct FRONTIER_API FRTSBundle
 	int32 Parts = 0;
 	UPROPERTY(EditAnywhere, meta = (ClampMin = "0"))
 	int32 Water = 0;
+	UPROPERTY(EditAnywhere, meta = (ClampMin = "0"))
+	int32 Crystal = 0;
+	UPROPERTY(EditAnywhere, meta = (ClampMin = "0"))
+	int32 Alloy = 0;
+	UPROPERTY(EditAnywhere, meta = (ClampMin = "0"))
+	int32 Circuit = 0;
+	UPROPERTY(EditAnywhere, meta = (ClampMin = "0"))
+	int32 Fuel = 0;
+	static constexpr int Count = 8;
 	FRTSBundle() = default;
-	explicit FRTSBundle(int32 O, int32 M = 0, int32 P = 0, int32 W = 0) : Ore(O), Metal(M), Parts(P), Water(W)
+	explicit FRTSBundle(int32 O, int32 M = 0, int32 P = 0, int32 W = 0, int32 C = 0, int32 A = 0, int32 E = 0,
+	                    int32 F = 0)
+	    : Ore(O), Metal(M), Parts(P), Water(W), Crystal(C), Alloy(A), Circuit(E), Fuel(F)
 	{
 	}
 	int32& At(int i)
 	{
-		check(i >= 0 && i < 4);
-		return i == 0 ? Ore : i == 1 ? Metal : i == 2 ? Parts : Water;
+		static constexpr int32 FRTSBundle::* Fields[] = {&FRTSBundle::Ore,     &FRTSBundle::Metal,   &FRTSBundle::Parts,
+		                                                 &FRTSBundle::Water,   &FRTSBundle::Crystal, &FRTSBundle::Alloy,
+		                                                 &FRTSBundle::Circuit, &FRTSBundle::Fuel};
+		check(i >= 0 && i < Count);
+		return this->*Fields[i];
 	}
 	int32 At(int i) const
 	{
-		check(i >= 0 && i < 4);
-		return i == 0 ? Ore : i == 1 ? Metal : i == 2 ? Parts : Water;
+		return const_cast<FRTSBundle*>(this)->At(i);
 	}
 	bool Valid() const
 	{
-		return Ore >= 0 && Metal >= 0 && Parts >= 0 && Water >= 0;
+		return Ore >= 0 && Metal >= 0 && Parts >= 0 && Water >= 0 && Crystal >= 0 && Alloy >= 0 && Circuit >= 0 &&
+		       Fuel >= 0;
 	}
 	bool Empty() const
 	{
-		return !Ore && !Metal && !Parts && !Water;
+		return !Ore && !Metal && !Parts && !Water && !Crystal && !Alloy && !Circuit && !Fuel;
 	}
 	FString Describe() const;
 	static const TCHAR* Name(int i);
@@ -88,9 +112,9 @@ public:
 	UPROPERTY(EditAnywhere)
 	FRTSBundle Initial = FRTSBundle(120, 12);
 	UPROPERTY(EditAnywhere)
-	FRTSBundle Limits = FRTSBundle(1000, 300, 100, 200);
+	FRTSBundle Limits = FRTSBundle(1000, 300, 100, 200, 120, 120, 80, 150);
 	UPROPERTY(EditAnywhere)
-	FRTSBundle Expansion = FRTSBundle(500, 150, 50, 100);
+	FRTSBundle Expansion = FRTSBundle(500, 150, 50, 100, 60, 60, 40, 75);
 	UPROPERTY(EditAnywhere, meta = (ClampMin = "1"))
 	int32 BaseSupply = 30;
 	UPROPERTY(EditAnywhere, meta = (ClampMin = "1"))

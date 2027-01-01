@@ -131,3 +131,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "RTS|Economy", meta = (ClampMin = "0.1"))
 	float IncomeInterval = 4.f;
 };
+UCLASS()
+class FRONTIER_API ARTSCrystalNode : public AResourceNode
+{
+	GENERATED_BODY()
+public:
+	ARTSCrystalNode();
+	void BeginPlay() override;
+};

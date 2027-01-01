@@ -86,7 +86,17 @@ bool ARTSUnit::ApplyUnitDefinition(URTSUnitDefinition* InDefinition)
 	}
 
 	// 保存当前兵种配置
+	const bool NewType = GetUnitType() != InDefinition->UnitType;
 	UnitDefinition = InDefinition;
+	if (auto* Body = FindComponentByTag<UStaticMeshComponent>(TEXT("UnitBody"));
+	    Body && NewType && (GetUnitType() == ERTSUnitType::Heavy || GetUnitType() == ERTSUnitType::Sniper))
+	{
+		const bool Heavy = GetUnitType() == ERTSUnitType::Heavy;
+		Body->SetRelativeScale3D(Body->GetRelativeScale3D() *
+		                         (Heavy ? FVector(1.32, 1.32, 1.05) : FVector(.8, .8, 1.12)));
+		Body->SetVectorParameterValueOnMaterials(TEXT("StateColor"),
+		                                         Heavy ? FVector(.18, .26, .55) : FVector(.52, .16, .94));
+	}
 	Health->Configure(UnitDefinition->MaxHealth);
 
 	// 应用移动速度
@@ -312,6 +322,10 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 
 	if (GetUnitType() == ERTSUnitType::Civilian)
 		Color = FVector(0.08, 0.93, 0.58);
+	if (GetUnitType() == ERTSUnitType::Heavy)
+		Color = FVector(.18, .26, .55);
+	if (GetUnitType() == ERTSUnitType::Sniper)
+		Color = FVector(.52, .16, .94);
 	// 移动状态使用橙色
 	if (NewState == ERTSUnitState::Moving)
 	{

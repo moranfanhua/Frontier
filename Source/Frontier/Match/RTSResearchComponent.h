@@ -44,6 +44,30 @@ enum class ERTSTech : uint8
 	Radar,
 	Loader,
 	Artillery,
+	Irrigation,
+	Nursery,
+	Sanitation,
+	Habitat,
+	Cloning,
+	Diet,
+	Electric,
+	Alloy,
+	Chemistry,
+	Combustion,
+	Depot,
+	Automation,
+	Prospect,
+	Purify,
+	Circuit,
+	Recovery,
+	Calibration,
+	Quantum,
+	Armor,
+	Optics,
+	Shield,
+	Rangefinder,
+	Assault,
+	Ambush,
 	None
 };
 
@@ -97,6 +121,7 @@ public:
 	}
 	float Rate() const;
 	float RateFor(ERTSTech Id) const;
+	bool Excluded(ERTSTech Id) const;
 	bool Ready(ERTSTech Id, bool AllowQueue = false) const;
 	TArray<ERTSTech> Plan(ERTSTech Id) const;
 	bool EnqueuePath(ERTSTech Id);
@@ -106,7 +131,9 @@ public:
 	}
 	static int32 Branch(ERTSTech Id)
 	{
-		return Id == ERTSTech::Origin || Id == ERTSTech::None ? -1 : (int32(Id) - 1) / 8;
+		return Id == ERTSTech::Origin || Id == ERTSTech::None
+		           ? -1
+		           : (Id <= ERTSTech::Artillery ? (int32(Id) - 1) / 8 : (int32(Id) - 33) / 6);
 	}
 	int32 Staff() const;
 	void Register(ARTSWorkplace* Lab);
@@ -124,6 +151,7 @@ protected:
 
 private:
 	friend struct FRTSResearchCheck;
+	friend struct FRTSIndustryCheck;
 	UPROPERTY(EditDefaultsOnly, Category = "Research")
 	TObjectPtr<URTSTechnologyTree> Tree;
 	TArray<TWeakObjectPtr<ARTSWorkplace>> Labs;

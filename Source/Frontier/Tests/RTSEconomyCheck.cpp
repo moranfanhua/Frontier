@@ -79,7 +79,7 @@ struct FRTSEconomyCheck
 		}
 		VERIFY_ECONOMY(Build && First && People.Num() == 4);
 
-		VERIFY_ECONOMY(P->EconomyRules() != GetDefault<URTSEconomyRules>() && P->EconomyRules()->Recipes.Num() == 6);
+		VERIFY_ECONOMY(P->EconomyRules() != GetDefault<URTSEconomyRules>() && P->EconomyRules()->Recipes.Num() == 12);
 		VERIFY_ECONOMY(!P->Exchange(FRTSBundle(1, 13), FRTSBundle(0, 0, 1)) && P->GetResources() == 120);
 		VERIFY_ECONOMY(!P->Exchange(FRTSBundle(1), FRTSBundle(0, 300)) && P->GetResources() == 120);
 		VERIFY_ECONOMY(Base->TryTrainUnit(P, ERTSUnitType::Soldier) == ERTSTrainResult::Success);

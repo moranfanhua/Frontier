@@ -1,6 +1,7 @@
 #include "RTSGameMode.h"
 #include "RTSPopulationGrowthComponent.h"
 #include "RTSRelic.h"
+#include "Buildings/ResourceNode.h"
 #include "Player/RTSPlayerController.h"
 #include "RTSPlayerState.h"
 #include "Units/RTSUnit.h"
@@ -112,6 +113,11 @@ void ARTSGameMode::StartPlay()
 	if (!World->GetMapName().EndsWith(TEXT("RTSTestMap")) || GetNetMode() != NM_Standalone)
 		return;
 	SetupRelic();
+	if (!TActorIterator<ARTSCrystalNode>(World))
+	{
+		for (const auto& Spot : {FVector(1800, -1300, 0), FVector(2740, -2360, 0)})
+			World->SpawnActor<ARTSCrystalNode>(Spot, FRotator::ZeroRotator);
+	}
 	auto* PC = World->GetFirstPlayerController<ARTSPlayerController>();
 	for (TActorIterator<ARTSFoundation> It(World); It; ++It)
 	{

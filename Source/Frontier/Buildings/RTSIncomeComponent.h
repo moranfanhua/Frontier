@@ -25,6 +25,16 @@ public:
 	// 启动资源生产
 	bool StartIncome(int32 Amount, float Interval, ERTSIncomeType Type = ERTSIncomeType::Resources);
 	int32 Yield() const;
+	FRTSBundle Outputs() const;
+	bool HasFuel() const
+	{
+		return BurnTime > 0 && IsIncomeActive();
+	}
+	bool CanSwitch() const;
+	bool IsTurbine() const;
+	bool IsPoweredMine() const;
+	bool IsCrystal() const;
+
 	float PerMinute() const;
 	void StartProcess();
 	const FRTSRecipe* Recipe() const;
@@ -50,6 +60,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	double BurnTime = 0;
 	int RecipeIndex = 0;
 	double Progress = 0;
 	float Cycles = 0;

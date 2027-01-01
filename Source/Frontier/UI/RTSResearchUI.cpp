@@ -85,8 +85,17 @@ static Vec Location(Id Key)
 	    {{184, -88}, {390, -130}, {110, -231}, {569, -54}, {276, -349}, {756, -188}, {476, -294}, {665, -375}},
 	    {{-198, 82}, {-364, 176}, {-113, 239}, {-579, 56}, {-290, 344}, {-764, 178}, {-497, 291}, {-693, 345}},
 	    {{144, 129}, {356, 66}, {114, 262}, {582, 129}, {307, 339}, {753, 236}, {494, 387}, {682, 365}}};
+	if (Key > Id::Artillery)
+	{
+		static const Vec Rim[4][6] = {
+		    {{-907, -301}, {-866, -94}, {-1060, -451}, {-520, -527}, {-762, -596}, {-1095, -164}},
+		    {{128, -422}, {385, -493}, {620, -557}, {849, -616}, {939, -368}, {1072, -133}},
+		    {{-131, 426}, {-378, 491}, {-606, 547}, {-322, 662}, {-891, 165}, {-919, 488}},
+		    {{163, 488}, {369, 549}, {937, 119}, {938, 303}, {648, 617}, {1050, 511}}};
+		return Rim[B][(int(Key) - 33) % 6] * .72f;
+	}
 	Vec P = Stars[B][(int(Key) - 1) % 8];
-	return P;
+	return P * .72f;
 }
 class SResearchMap final : public SLeafWidget
 {
@@ -197,7 +206,7 @@ public:
 	{
 		Vec P = Local(G, E);
 		float Old = Model->Zoom;
-		Model->Zoom = FMath::Clamp(Old + E.GetWheelDelta() * .15f, 1.f, 2.2f);
+		Model->Zoom = FMath::Clamp(Old + E.GetWheelDelta() * .15f, 1.f, 3.f);
 		Model->Offset = P - (P - Model->Offset) * (Model->Zoom / Old);
 		Model->Clamp();
 		return FReply::Handled();
@@ -261,7 +270,7 @@ public:
 			Box(0, P, Vec(12.f + 20.f * K), FLinearColor(.6f, .83f, 1.f, .18f + .6f * K), &Stars.Light);
 		}
 		const TCHAR* Names[] = {TEXT("农   业"), TEXT("工   业"), TEXT("科   研"), TEXT("军   事")};
-		const Vec Centers[] = {{-415, -220}, {427, -230}, {-410, 65}, {427, 213}};
+		const Vec Centers[] = {{-639, -382}, {705, -363}, {-775, 281}, {784, 230}};
 		if (!Model->Inspect && Hover == Id::None && Model->Zoom < 1.32f)
 			for (int i = 0; i < 4; ++i)
 				Label(Centers[i], Names[i], 23, Palette[i].CopyWithNewOpacity(.74f));
@@ -447,6 +456,8 @@ TSharedRef<SWidget> Panel(ARTSPlayerController* Controller)
 		const auto& Row = R->Row(Key);
 		if (Key == Id::Origin)
 			return Txt(TEXT("开局已掌握"));
+		if (R->Excluded(Key))
+			return Txt(TEXT("互斥路线已选择"));
 		FString S = R->Has(Key)             ? TEXT("已掌握")
 		            : R->Current() == Key   ? TEXT("研究中")
 		            : R->Position(Key) >= 0 ? TEXT("已排队")
@@ -463,6 +474,8 @@ TSharedRef<SWidget> Panel(ARTSPlayerController* Controller)
 			return Txt(TEXT("已完成"));
 		if (R->Position(Key) >= 0)
 			return Txt(TEXT("移出队列"));
+		if (R->Excluded(Key))
+			return Txt(TEXT("已互斥"));
 		int32 Count = R->Plan(Key).Num();
 		return Count == 1 ? Txt(TEXT("加入队列")) : Txt(FString::Printf(TEXT("规划路线  +%d"), Count));
 	};
@@ -575,7 +588,7 @@ TSharedRef<SWidget> Panel(ARTSPlayerController* Controller)
  +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Font(15)).ColorAndOpacity(FLinearColor::White).AutoWrapText(true).Text_Lambda(Links)]
  +SVerticalBox::Slot().FillHeight(1)[SNew(SBox)]
  +SVerticalBox::Slot().AutoHeight().Padding(0,12)[SNew(STextBlock).Font(Font(15)).ColorAndOpacity(Muted).AutoWrapText(true).Text_Lambda(RouteCost)]
- +SVerticalBox::Slot().AutoHeight()[Action(TAttribute<FText>::CreateLambda(PathLabel),FLinearColor(.02f,.38f,.33f),Select,TAttribute<bool>::CreateLambda([R,M](){return R.IsValid()&&!R->Has(M->Selected);}))]
+ +SVerticalBox::Slot().AutoHeight()[Action(TAttribute<FText>::CreateLambda(PathLabel),FLinearColor(.02f,.38f,.33f),Select,TAttribute<bool>::CreateLambda([R,M](){return R.IsValid()&&!R->Has(M->Selected)&&!R->Excluded(M->Selected);}))]
  +SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)[Action(Txt(TEXT("优先研究")),Slate,[R,M](){if(R.IsValid())R->Request(M->Selected,true);},TAttribute<bool>::CreateLambda([R,M](){return R.IsValid()&&R->Ready(M->Selected)&&R->Current()!=M->Selected;}))]
  ]
  ]

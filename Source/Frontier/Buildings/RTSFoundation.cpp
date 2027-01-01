@@ -116,6 +116,30 @@ void ARTSFoundation::BeginPlay()
 {
 	Super::BeginPlay();
 	Health->OnDeath.AddUObject(this, &ARTSFoundation::HandleDeath);
+	// 保留士兵蓝图的碰撞、动画、攻击和占领能力，独立配置两条训练订单。
+	if (auto* Soldier = FindTrainableUnit(ERTSUnitType::Soldier))
+	{
+		for (auto Type : {ERTSUnitType::Heavy, ERTSUnitType::Sniper})
+		{
+			if (TrainableUnits.Contains(Type))
+				continue;
+			bool Heavy = Type == ERTSUnitType::Heavy;
+			auto* Def = DuplicateObject<URTSUnitDefinition>(Soldier, this);
+			Def->UnitType = Type;
+			Def->DisplayName = FText::FromString(Heavy ? TEXT("重装兵") : TEXT("狙击手"));
+			Def->RoleDescription = FText::FromString(Heavy ? TEXT("前排重甲") : TEXT("远程点杀"));
+			Def->TrainingCost = Heavy ? 55 : 45;
+			Def->TrainingTime = Heavy ? 18 : 16;
+			Def->PopulationCost = 1;
+			Def->MaxHealth = Heavy ? 260 : 75;
+			Def->AttackDamage = Heavy ? 36 : 65;
+			Def->AttackRange = Heavy ? 220 : 920;
+			Def->AttackInterval = Heavy ? 1.6f : 3.f;
+			Def->AttackWindup = Heavy ? .65f : 1.f;
+			Def->MoveSpeed = Heavy ? 270 : 365;
+			TrainableUnits.Add(Type, Def);
+		}
+	}
 
 	UE_LOG(LogTemp, Display, TEXT("RTS Foundation initialized: %s"), *GetName());
 
@@ -162,6 +186,12 @@ void ARTSFoundation::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 URTSUnitDefinition* ARTSFoundation::FindTrainableUnit(ERTSUnitType Type) const
 {
+	if (Type == ERTSUnitType::Heavy || Type == ERTSUnitType::Sniper)
+	{
+		auto* R = URTSResearchComponent::For(this);
+		if (!R || !R->Has(Type == ERTSUnitType::Heavy ? ERTSTech::Armor : ERTSTech::Optics))
+			return nullptr;
+	}
 	// 根据兵种查找数据资产
 	URTSUnitDefinition* Def = TrainableUnits.FindRef(Type).Get();
 
@@ -1207,6 +1237,10 @@ FRTSBundle ARTSFoundation::TrainingBill(const URTSUnitDefinition* Def)
 {
 	if (!Def)
 		return {};
+	if (Def->UnitType == ERTSUnitType::Heavy)
+		return FRTSBundle(Def->TrainingCost, 0, 2, 0, 0, 4);
+	if (Def->UnitType == ERTSUnitType::Sniper)
+		return FRTSBundle(Def->TrainingCost, 0, 2, 0, 0, 0, 3);
 	return FRTSBundle(Def->TrainingCost, Def->UnitType == ERTSUnitType::Soldier ? 2
 	                                     : Def->UnitType == ERTSUnitType::Scout ? 1
 	                                                                            : 0);

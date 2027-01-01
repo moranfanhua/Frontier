@@ -1,4 +1,5 @@
 #include "RTSBuilderComponent.h"
+#include "Match/RTSResearchComponent.h"
 
 #include "Units/RTSUnit.h"
 #include "Match/RTSOwnershipComponent.h"
@@ -391,6 +392,11 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 		return true;
 	}
 
+	if (Node->IsA<ARTSCrystalNode>() && !RequestingPlayer->GetResearch()->Has(ERTSTech::Prospect))
+	{
+		RequestingPlayer->OnBuildFeedback.Broadcast(FText::FromString(TEXT("需要晶矿勘探")));
+		return false;
+	}
 	// 尝试预占新的矿点
 	if (!Node->TryReserve(this))
 	{

@@ -1,4 +1,5 @@
 #include "RTSPlayerController.h"
+#include "Buildings/Extractor.h"
 #include "UI/RTSBattleHUD.h"
 #include "UI/RTSResearchUI.h"
 #include "Buildings/RTSResearchLab.h"
@@ -557,6 +558,7 @@ void ARTSPlayerController::RefreshSelectionPanel()
 }
 void ARTSPlayerController::OpenFoundationWindow()
 {
+	bEconomyOpen = false;
 	if (!IsLocalController() || IsResearchOpen() || bBattlefieldLocked || Placement->IsActive())
 		return;
 	SelectionComponent->CleanupInvalidUnits();
@@ -639,6 +641,7 @@ void ARTSPlayerController::RetireSelected()
 
 void ARTSPlayerController::OpenBuildMenu()
 {
+	bEconomyOpen = false;
 	if (ResearchPanel.IsValid())
 		return;
 	if (bBattlefieldLocked || IsFoundationWindowOpen())
@@ -650,6 +653,7 @@ void ARTSPlayerController::OpenBuildMenu()
 }
 void ARTSPlayerController::CancelPlacement()
 {
+	bEconomyOpen = false;
 	if (IsResearchOpen())
 		ToggleResearch();
 	CloseFoundationWindow();
@@ -680,6 +684,7 @@ void ARTSPlayerController::CloseResearch()
 }
 void ARTSPlayerController::ToggleResearch()
 {
+	bEconomyOpen = false;
 	if (ResearchPanel.IsValid())
 	{
 		CloseResearch();
@@ -704,6 +709,12 @@ void ARTSPlayerController::UpgradeSelected()
 		return;
 	auto* Site = Cast<ARTSConstructionSite>(SelectionComponent->GetNonUnit());
 	auto* P = GetPlayerState<ARTSPlayerState>();
+	if (auto* Mine = Cast<AExtractor>(SelectionComponent->GetNonUnit()); P && Mine && CanControlActor(Mine))
+	{
+		P->OnBuildFeedback.Broadcast(
+		    FText::FromString(Mine->UpgradeDrive(P) ? TEXT("矿机已升级") : TEXT("需要电驱采掘及20矿石、3金属、2零件")));
+		return;
+	}
 	if (P && Site && CanControlActor(Site))
 	{
 		bool Ok = Site->Upgrade(P);

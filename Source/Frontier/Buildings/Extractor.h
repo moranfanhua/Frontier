@@ -17,6 +17,8 @@ class FRONTIER_API AExtractor : public AActor
 
 public:
 	AExtractor();
+	bool Electric = false;
+	bool UpgradeDrive(ARTSPlayerState* P);
 
 	// 初始化采集设施的归属和资源生产
 	bool InitializeExtractor(ARTSPlayerState* Player, int32 Amount, float Interval);

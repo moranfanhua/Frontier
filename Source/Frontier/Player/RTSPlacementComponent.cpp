@@ -16,10 +16,12 @@
 URTSPlacementComponent::URTSPlacementComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
-	Catalog = {ARTSPlanter::StaticClass(),    ARTSHouse::StaticClass(),    ARTSResearchLab::StaticClass(),
-	           ARTSGreenhouse::StaticClass(), ARTSGranary::StaticClass(),  ARTSTower::StaticClass(),
-	           ARTSFoundry::StaticClass(),    ARTSPump::StaticClass(),     ARTSWorkshop::StaticClass(),
-	           ARTSGenerator::StaticClass(),  ARTSWarehouse::StaticClass()};
+	Catalog = {ARTSPlanter::StaticClass(),    ARTSHouse::StaticClass(),     ARTSResearchLab::StaticClass(),
+	           ARTSGreenhouse::StaticClass(), ARTSGranary::StaticClass(),   ARTSTower::StaticClass(),
+	           ARTSFoundry::StaticClass(),    ARTSPump::StaticClass(),      ARTSWorkshop::StaticClass(),
+	           ARTSGenerator::StaticClass(),  ARTSWarehouse::StaticClass(), ARTSShaper::StaticClass(),
+	           ARTSPurifier::StaticClass(),   ARTSPackager::StaticClass(),  ARTSReactor::StaticClass(),
+	           ARTSTurbine::StaticClass(),    ARTSDepot::StaticClass()};
 }
 
 ARTSUnit* URTSPlacementComponent::BuilderFor(FVector Point) const

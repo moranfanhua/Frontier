@@ -8,6 +8,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "AIController.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "EngineUtils.h"
 
 ARTSResearchLab::ARTSResearchLab()
@@ -91,7 +92,30 @@ void ARTSWorkplace::Admit()
 		}
 		auto* Move = Person->GetCharacterMovement();
 		if (!InReach(Move->GetFeetLocation()))
+		{
+			// 出口拥堵时重复向同一站位移动可能一直被挡。派遣未被取消时，先交替尝试两侧短距离让行。
+			auto* AI = Cast<AAIController>(Person->GetController());
+			double TravelSeconds = GetWorld()->GetTimeSeconds() - (Arrivals.FindRef(Ref) - 45.);
+			if (AI && TravelSeconds > 1. && Move->Velocity.SizeSquared2D() < 25.)
+			{
+				const auto Step = FMath::RoundToInt(TravelSeconds * 5.);
+				if (Step % 15 == 10)
+				{
+					const FVector Feet = Move->GetFeetLocation();
+					const FVector Side = (GetActorLocation() - Feet)
+					                         .GetSafeNormal2D()
+					                         .RotateAngleAxis((Step / 15) % 2 ? 90. : -90., FVector::UpVector);
+					AI->MoveToLocation(Feet + Side * 160., 20.f, false, true, true, false, nullptr, false);
+				}
+				else if (Step % 15 == 0 || (Step % 5 == 0 && AI->GetMoveStatus() == EPathFollowingStatus::Idle))
+				{
+					FVector Stand;
+					if (FindStand(Person, GetActorLocation(), GetActorRotation(), HalfSize(), Stand))
+						AI->MoveToLocation(Stand, 20.f, false, true, true, false, nullptr, false);
+				}
+			}
 			continue;
+		}
 		Person->OnCommandInterrupted.RemoveAll(this);
 		Arrivals.Remove(Ref);
 		People.Add(Ref);
@@ -234,6 +258,7 @@ void ARTSTower::Fire()
 		Range = Dist;
 	}
 	if (Target)
-		Target->GetHealthComponent()->ApplyDamage((IsUpgraded() ? 20 : 12) + (R->Has(ERTSTech::Artillery) ? 12 : 0),
+		Target->GetHealthComponent()->ApplyDamage((IsUpgraded() ? 20 : 12) + (R->Has(ERTSTech::Artillery) ? 12 : 0) +
+		                                              (R->Has(ERTSTech::Shield) ? 6 : 0),
 		                                          this);
 }

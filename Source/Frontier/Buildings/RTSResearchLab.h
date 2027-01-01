@@ -11,7 +11,7 @@ class FRONTIER_API ARTSWorkplace : public ARTSConstructionSite
 public:
 	int Seats() const
 	{
-		return Process == ERTSProcess::Workshop ? 1 : (IsUpgraded() ? 4 : 3);
+		return Process == ERTSProcess::Workshop ? (Automated ? 0 : 1) : (IsUpgraded() ? 4 : 3);
 	}
 	bool Assign(ARTSUnit* Person, ARTSPlayerState* Account);
 	bool Contains(ARTSUnit* Person) const;

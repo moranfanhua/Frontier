@@ -80,6 +80,7 @@ public:
 	bool Exchange(const FRTSBundle& Input, const FRTSBundle& Output);
 	bool Spend(const FRTSBundle& Bill);
 	void Refund(const FRTSBundle& Bill);
+	TSet<TWeakObjectPtr<class AExtractor>> Drives;
 	void RegisterFacility(ARTSConstructionSite* Site);
 	bool Discovered(int i) const
 	{

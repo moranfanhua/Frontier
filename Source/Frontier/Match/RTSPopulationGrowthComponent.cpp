@@ -67,7 +67,8 @@ double URTSPopulationGrowthComponent::GetRate() const
 	const double Food = GetFood();
 	const double Factor = Food >= 150 ? 1.5 : Food >= 100 ? 1.25 : Food >= 50 ? 1.0 : 0.75;
 	return PopulationFactor(P->GetTotalPopulation(), P->GetPopulationCap()) * Factor / PeakSeconds *
-	       (P->GetResearch()->Has(ERTSTech::Medicine) ? 1.2 : 1.);
+	       (P->GetResearch()->Has(ERTSTech::Medicine) ? 1.2 : 1.) *
+	       (P->GetResearch()->Has(ERTSTech::Cloning) ? 1.35 : 1.);
 }
 
 void URTSPopulationGrowthComponent::AdvanceSecond()
@@ -115,6 +116,8 @@ void URTSPopulationGrowthComponent::AdvanceSecond()
 
 int32 URTSPopulationGrowthComponent::RequiredFood() const
 {
+	if (GetOwner<ARTSPlayerState>()->GetResearch()->Has(ERTSTech::Diet))
+		return FMath::Max(1, BirthCost - 10);
 	return GetOwner<ARTSPlayerState>()->GetResearch()->Has(ERTSTech::Nutrition) ? FMath::Max(1, BirthCost - 4)
 	                                                                            : BirthCost;
 }

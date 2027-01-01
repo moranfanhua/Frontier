@@ -1,4 +1,6 @@
 #include "Extractor.h"
+#include "Match/RTSResearchComponent.h"
+#include "ResourceNode.h"
 #include "RTSIncomeComponent.h"
 #include "Combat/RTSHealthComponent.h"
 #include "Match/RTSOwnershipComponent.h"
@@ -81,4 +83,18 @@ bool AExtractor::InitializeExtractor(ARTSPlayerState* Player, int32 Amount, floa
 	// 确认归属成功，并启动资源生产
 	return Ownership->IsOwnedByPlayer(Player) &&
 	       Income->StartIncome(Amount, Interval, bProducesFood ? ERTSIncomeType::Food : ERTSIncomeType::Resources);
+}
+
+bool AExtractor::UpgradeDrive(ARTSPlayerState* P)
+{
+	auto* Node = Cast<AResourceNode>(GetOwner());
+	if (!HasAuthority() || !IsValid(P) || !Node || Node->RemainingOre() == 0 || bProducesFood || Electric ||
+	    !Ownership->IsOwnedByPlayer(P) || !P->GetResearch()->Has(ERTSTech::Electric) || !P->Spend(FRTSBundle(20, 3, 2)))
+		return false;
+	Electric = true;
+	P->Drives.Add(this);
+	ExtractorMesh->SetRelativeScale3D(FVector(1.18, 1.18, 1.65));
+	ExtractorMesh->SetRelativeLocation(FVector(0, 0, 82.5));
+	Income->StartIncome(Node->GetIncomeAmount(), Node->GetIncomeInterval());
+	return true;
 }
