@@ -129,12 +129,14 @@ void ARTSGameMode::StartPlay()
 			World->SpawnActor<ARTSCrystalNode>(At, FRotator::ZeroRotator);
 		for (TActorIterator<AResourceNode> It(World); It; ++It)
 		{
-			if (It->IsA<ARTSCrystalNode>() || It->GetActorLocation().X < 0)
+			if (!It->ActorHasTag(TEXT("WorldOre")))
 				continue;
 			auto* OreClass = It->GetClass();
+			FActorSpawnParameters Params;
+			Params.Template = *It;
 			It->SetActorLocation(Plan.Ore[0]);
 			for (int32 I = 1; I < Plan.Ore.Num(); ++I)
-				World->SpawnActor<AResourceNode>(OreClass, Plan.Ore[I], FRotator::ZeroRotator);
+				World->SpawnActor<AResourceNode>(OreClass, Plan.Ore[I], FRotator::ZeroRotator, Params);
 			break;
 		}
 	}
