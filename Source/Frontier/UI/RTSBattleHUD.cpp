@@ -1099,11 +1099,24 @@ public:
 				                                                : Red;
 				Box(Dot.X - DotRadius, Dot.Y - DotRadius, 2 * DotRadius, 2 * DotRadius, Color, 4);
 			}
+			// 视口框在边界两侧分段绘制，避免越过地图边框。
 			const V At = Pin(PC->GetPawn()->GetActorLocation());
+			auto EdgeSegment = [&](float X, float Y, float DX, float DY)
+			{
+				for (int32 I = -1; I <= 1; ++I)
+					for (int32 J = -1; J <= 1; ++J)
+					{
+						const float A = X + Width * I, B = Y + Width * J;
+						const float X0 = FMath::Max(A, Left), Y0 = FMath::Max(B, Top);
+						const float X1 = FMath::Min(A + DX, Left + Width), Y1 = FMath::Min(B + DY, Top + Width);
+						if (X1 > X0 && Y1 > Y0)
+							Box(X0, Y0, X1 - X0, Y1 - Y0, White, 5);
+					}
+			};
 			for (float Sign : {-1.f, 1.f})
 			{
-				Box(At.X - 10, At.Y + Sign * 7, 21, 1, White, 5);
-				Box(At.X + Sign * 10, At.Y - 7, 1, 15, White, 5);
+				EdgeSegment(At.X - 10, At.Y + Sign * 7, 21, 1);
+				EdgeSegment(At.X + Sign * 10, At.Y - 7, 1, 15);
 			}
 			Label(Left, Top + Width + 19, FString::Printf(TEXT("种子  %d"), Surface->ActiveSeed), 14, Grey, false);
 			Label(Left + Width - 40, Top + Width + 19, TEXT("环形"), 14, Mint);

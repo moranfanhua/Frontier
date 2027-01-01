@@ -985,6 +985,24 @@ void ARTSFoundation::RefreshRallyVisual()
 
 	// ==================== 批量创建实例 ====================
 
+	if (RTSWorld::Map(GetWorld()))
+	{
+		const int32 OriginalCount = Instances.Num();
+		for (int32 I = 0; I < OriginalCount; ++I)
+		{
+			const FTransform Marker = Instances[I];
+			for (int32 X = -1; X <= 1; ++X)
+				for (int32 Y = -1; Y <= 1; ++Y)
+				{
+					if (!X && !Y)
+						continue;
+					FTransform Copy = Marker;
+					Copy.AddToTranslation({X * RTSWorld::Side, Y * RTSWorld::Side, 0});
+					if (Copy.GetLocation().GetAbsMax() <= RTSWorld::DrawLimit)
+						Instances.Add(Copy);
+				}
+		}
+	}
 	RallyVisual->AddInstances(Instances,
 	                          false,  // 不需要返回实例索引
 	                          true,   // 使用世界坐标

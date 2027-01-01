@@ -2,6 +2,7 @@
 
 #include "RTSCameraPawn.h"
 #include "World/RTSWorldGrid.h"
+#include "Buildings/RTSFoundation.h"
 #include "World/RTSWorldPreview.h"
 #include "EngineUtils.h"
 #include "RTSPlayerController.h"
@@ -57,9 +58,14 @@ void ARTSCameraPawn::BeginPlay()
 	// 防止蓝图中设置了不合理的缩放范围
 	MaxZoomLength = FMath::Max(MaxZoomLength, MinZoomLength);
 
-	// 预览关卡从远景开始，方便观察地貌和边界。
+	// 同时展示基地与前方的初始部队。
 	if (bWrapWorld)
+	{
 		SpringArm->TargetArmLength = MaxZoomLength;
+		TActorIterator<ARTSFoundation> Base(GetWorld());
+		if (Base)
+			SetActorLocation(Base->GetActorLocation() + FVector(520, 0, GetActorLocation().Z));
+	}
 
 	// 从实际弹簧臂长度初始化目标距离
 	DesiredArmLength = FMath::Clamp(SpringArm->TargetArmLength, MinZoomLength, MaxZoomLength);
