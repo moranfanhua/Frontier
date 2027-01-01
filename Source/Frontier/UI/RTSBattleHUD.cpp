@@ -1,5 +1,6 @@
 #include "RTSBattleHUD.h"
 #include "World/RTSSpace.h"
+#include "World/RTSWorldPreview.h"
 #include "Buildings/Extractor.h"
 #include "RTSMatchUI.h"
 #include "Match/RTSGameMode.h"
@@ -45,6 +46,7 @@ class SRTSBattleHUD final : public SLeafWidget
 	enum class Action : uint8
 	{
 		Block,
+		Minimap,
 		Stats,
 		LedgerTab,
 		LedgerPage,
@@ -175,7 +177,8 @@ class SRTSBattleHUD final : public SLeafWidget
 			}
 			if (auto* F = Cast<ARTSFoundation>(Actor); F && PC->CanControlActor(F))
 				Base = F;
-			if (auto* Node = Cast<AResourceNode>(Actor); Node && !Node->IsA<ARTSConstructionSite>())
+			if (auto* Node = Cast<AResourceNode>(Actor);
+			    Node && !Node->IsA<ARTSConstructionSite>() && RTSWorld::Pick(Node))
 				Mines.Add(Node);
 			auto* Income = Actor->FindComponentByClass<URTSIncomeComponent>();
 			if (!Income || URTSResearchComponent::For(Actor) != P->GetResearch())
@@ -292,6 +295,13 @@ class SRTSBattleHUD final : public SLeafWidget
 		if (right && PC->bEconomyOpen)
 		{
 			PC->bEconomyOpen = false;
+			return;
+		}
+		if (hit.Kind == Action::Minimap && !right && PC->GetPawn())
+		{
+			const V UV = (Cursor - hit.Pos) / hit.Size;
+			PC->GetPawn()->SetActorLocation(FVector((.5 - UV.Y) * RTSWorld::Side, (UV.X - .5) * RTSWorld::Side,
+			                                        PC->GetPawn()->GetActorLocation().Z));
 			return;
 		}
 		if (hit.Kind == Action::Stats && !right)
@@ -1049,6 +1059,54 @@ public:
 			Panel(W - 80, y - 28, 56, 56);
 			bool over = Hit(W - 80, y - 28, 56, 56, Action::Focus, i, dest[i]);
 			Icon(nav[i], W - 52, y, over ? Mint : White);
+		}
+		if (auto* Surface = RTSWorld::Map(PC->GetWorld());
+		    Surface && PC->GetPawn() && !Place->IsActive() && !Training && !Surface->Sight.IsEmpty())
+		{
+			constexpr float Left = 34, Top = 152, Step = 3, Width = Step * RTSWorld::Cells;
+			Panel(Left - 10, Top - 10, Width + 20, Width + 50);
+			Box(Left, Top, Width, Width, C(.009f, .026f, .039f), 2);
+			Hit(Left, Top, Width, Width, Action::Minimap);
+			const C Palette[] = {C(.04f, .23f, .37f), C(.44f, .34f, .17f), C(.18f, .34f, .19f), C(.12f, .25f, .13f),
+			                     C(.05f, .16f, .12f), C(.28f, .29f, .32f), C(.36f, .28f, .16f)};
+			for (int32 I = 0; I < Surface->Sight.Num(); ++I)
+			{
+				if (!Surface->Sight[I])
+					continue;
+				C Color = Palette[Surface->Layout.Tiles[I]];
+				if (Surface->Sight[I] == 1)
+					Color = C(Color.R * .48f, Color.G * .48f, Color.B * .48f);
+				Box(Left + I / RTSWorld::Cells * Step, Top + Width - (I % RTSWorld::Cells + 1) * Step, Step, Step,
+				    Color, 3);
+			}
+			auto Pin = [&](FVector Point)
+			{
+				Point = RTSWorld::Wrap(Point);
+				return V(Left + Width * (.5 + Point.Y / RTSWorld::Side), Top + Width * (.5 - Point.X / RTSWorld::Side));
+			};
+			for (auto Ref : Surface->Objects)
+			{
+				auto* Actor = Ref.Get();
+				if (!Actor || Actor->IsHidden() || Surface->Concealed(Actor))
+					continue;
+				const V Dot = Pin(Actor->GetActorLocation());
+				const bool Unit = Actor->IsA<ARTSUnit>();
+				const float DotRadius = Unit ? 2 : 3;
+				const C Color = PC->CanControlActor(Actor)      ? Mint
+				                : Actor == Goal                 ? Gold
+				                : Actor->IsA<ARTSCrystalNode>() ? Violet
+				                : Actor->IsA<AResourceNode>()   ? Blue
+				                                                : Red;
+				Box(Dot.X - DotRadius, Dot.Y - DotRadius, 2 * DotRadius, 2 * DotRadius, Color, 4);
+			}
+			const V At = Pin(PC->GetPawn()->GetActorLocation());
+			for (float Sign : {-1.f, 1.f})
+			{
+				Box(At.X - 10, At.Y + Sign * 7, 21, 1, White, 5);
+				Box(At.X + Sign * 10, At.Y - 7, 1, 15, White, 5);
+			}
+			Label(Left, Top + Width + 19, FString::Printf(TEXT("种子  %d"), Surface->ActiveSeed), 14, Grey, false);
+			Label(Left + Width - 40, Top + Width + 19, TEXT("环形"), 14, Mint);
 		}
 		const int tabs[] = {7, 11, 3};
 		const TCHAR* title[] = {TEXT("建造"), TEXT("训练"), TEXT("科技")};

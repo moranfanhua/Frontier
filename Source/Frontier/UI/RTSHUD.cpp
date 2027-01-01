@@ -1,5 +1,8 @@
 #include "RTSHUD.h"
 #include "World/RTSSpace.h"
+#include "World/RTSWorldPreview.h"
+#include "CanvasItem.h"
+#include "RenderUtils.h"
 #include "Match/RTSRelic.h"
 #include "Player/RTSPlayerController.h"
 #include "Math/Box2D.h"
@@ -10,6 +13,50 @@
 #include "Units/RTSUnit.h"
 #include "Engine/Canvas.h"
 #include "EngineUtils.h"
+
+// 把视野格投到地平面。格子跨越接缝时先选中心的最近周期，再展开四个角。
+static void DrawExploration(UCanvas* Canvas, ARTSPlayerController* PC, const ARTSWorldPreview* Map)
+{
+	if (!Canvas || !PC->GetPawn() || Map->Sight.IsEmpty())
+		return;
+	using namespace RTSWorld;
+	const FVector Eye = PC->GetPawn()->GetActorLocation();
+	const int32 Focus = Index(Eye);
+	TArray<FCanvasUVTri> Faces;
+	for (int32 X = -16; X <= 16; ++X)
+		for (int32 Y = -16; Y <= 16; ++Y)
+		{
+			const int32 Id = CellIndex(Focus % Cells + X, Focus / Cells + Y);
+			if (Map->Sight[Id] == 2)
+				continue;
+			const FVector P = Eye + ShortestDelta(Eye, Center(Id));
+			constexpr double R = CellSize * .5;
+			FVector2D A, B, C, D;
+			if (!PC->ProjectWorldLocationToScreen(P + FVector(-R, -R, 0), A, true) ||
+			    !PC->ProjectWorldLocationToScreen(P + FVector(R, -R, 0), B, true) ||
+			    !PC->ProjectWorldLocationToScreen(P + FVector(R, R, 0), C, true) ||
+			    !PC->ProjectWorldLocationToScreen(P + FVector(-R, R, 0), D, true))
+				continue;
+			if (A.Y < 0 || B.Y > Canvas->SizeY || FMath::Max(C.X, D.X) < 0 || FMath::Min(A.X, B.X) > Canvas->SizeX)
+				continue;
+			const FLinearColor Tint(.004f, .014f, .032f, Map->Sight[Id] == 0 ? .965f : .49f);
+			FCanvasUVTri Face{};
+			Face.V0_Color = Face.V1_Color = Face.V2_Color = Tint;
+			Face.V0_Pos = A;
+			Face.V1_Pos = B;
+			Face.V2_Pos = C;
+			Faces.Add(Face);
+			Face.V1_Pos = C;
+			Face.V2_Pos = D;
+			Faces.Add(Face);
+		}
+	if (!Faces.IsEmpty())
+	{
+		FCanvasTriangleItem Shade(Faces, GWhiteTexture);
+		Shade.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Shade);
+	}
+}
 
 void ARTSHUD::DrawHUD()
 {
@@ -24,6 +71,8 @@ void ARTSHUD::DrawHUD()
 	}
 
 	// 血条与框选相互独立，画在 HUD 上，不参与鼠标命中。
+	if (auto* Map = RTSWorld::Map(GetWorld()))
+		DrawExploration(Canvas, PC, Map);
 	DrawRelic(PC);
 	DrawHealthBars(PC);
 
@@ -129,7 +178,7 @@ void ARTSHUD::DrawHealthBars(ARTSPlayerController* PC)
 	{
 		AActor* Actor = *It;
 		const auto* HP = Actor->FindComponentByClass<URTSHealthComponent>();
-		if (!HP || HP->IsDead() || Actor->IsHidden())
+		if (!HP || HP->IsDead() || Actor->IsHidden() || PC->HiddenActors.Contains(Actor))
 			continue;
 		const bool bUnit = Actor->IsA<ARTSUnit>();
 		const auto* Attack = Actor->FindComponentByClass<URTSAttackComponent>();
