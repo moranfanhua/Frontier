@@ -1,4 +1,6 @@
 #include "RTSPlacementComponent.h"
+#include "World/RTSSpace.h"
+#include "World/RTSWorldPreview.h"
 #include "Buildings/RTSResearchLab.h"
 #include "RTSPlayerController.h"
 #include "RTSSelectionComponent.h"
@@ -35,8 +37,8 @@ ARTSUnit* URTSPlacementComponent::BuilderFor(FVector Point) const
 		auto* Unit = Ref.Get();
 		if (!PC->CanControlActor(Unit) || Unit->IsConstructing() || !Unit->FindComponentByClass<URTSBuilderComponent>())
 			continue;
-		if (!Best || FVector::DistSquared2D(Unit->GetActorLocation(), Point) <
-		                 FVector::DistSquared2D(Best->GetActorLocation(), Point))
+		if (!Best || RTSWorld::Squared(GetWorld(), Unit->GetActorLocation(), Point) <
+		                 RTSWorld::Squared(GetWorld(), Best->GetActorLocation(), Point))
 			Best = Unit;
 	}
 	return Best;
@@ -53,9 +55,11 @@ FString URTSPlacementComponent::Check(const ARTSConstructionSite* Type, ARTSUnit
 		return TEXT("需要前置科技");
 	auto* World = GetWorld();
 	const FVector Half = Type->HalfSize();
+	if (auto* Map = RTSWorld::Map(World); Map && !Map->Visible(Center))
+		return TEXT("需要己方视野");
 	FCollisionQueryParams Query;
 	for (TActorIterator<ARTSUnit> It(World); It; ++It)
-		Query.AddIgnoredActor(*It);
+		RTSWorld::Ignore(Query, *It);
 	// 中心、四角、四边都必须落在合法地面。
 	double Lowest = DBL_MAX, Highest = -DBL_MAX;
 	for (int32 i = -1; i <= 1; ++i)
@@ -82,7 +86,7 @@ FString URTSPlacementComponent::Check(const ARTSConstructionSite* Type, ARTSUnit
 	                                FCollisionShape::MakeBox(Half + FVector(4, 4, 0)));
 	for (const auto& Hit : Hits)
 	{
-		auto* Other = Hit.GetActor();
+		auto* Other = RTSWorld::Resolve(Hit.GetActor());
 		if (!Other || Other->ActorHasTag(TEXT("RTSGround")))
 			continue;
 		if (auto* Unit = Cast<ARTSUnit>(Other))
@@ -95,13 +99,15 @@ FString URTSPlacementComponent::Check(const ARTSConstructionSite* Type, ARTSUnit
 				return TEXT("正在施工的工人占用");
 			continue;
 		}
-		if (Other->IsA<AResourceNode>() || Other->IsA<ARTSFoundation>() || Other->IsA<ARTSRelic>() ||
+		if (Other->IsA<ARTSWorldPreview>() || Other->IsA<AResourceNode>() || Other->IsA<ARTSFoundation>() ||
+		    Other->IsA<ARTSRelic>() ||
 		    (Hit.Component.IsValid() && Hit.Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block))
 			return TEXT("与建筑或障碍重叠");
 	}
 	for (TActorIterator<ARTSFoundation> It(World); It; ++It)
 	{
-		const FVector Gap = Rotation.UnrotateVector(It->GetUnitSpawnLocation() - Center).GetAbs() - Half;
+		const FVector Gap =
+		    Rotation.UnrotateVector(RTSWorld::Delta(World, Center, It->GetUnitSpawnLocation())).GetAbs() - Half;
 		if (Gap.X < 160 && Gap.Y < 160)
 			return TEXT("请保留基地出口");
 	}
@@ -117,6 +123,7 @@ ARTSConstructionSite* URTSPlacementComponent::PlaceAt(int32 Index, FVector Point
 		return nullptr;
 	auto* PC = GetOwner<ARTSPlayerController>();
 	auto* P = PC->GetPlayerState<ARTSPlayerState>();
+	Point = RTSWorld::Canonical(GetWorld(), Point);
 	auto* Worker = BuilderFor(Point);
 	const FRotator Rot(0, (Turns % 4) * 90, 0);
 	auto* Type = Catalog[Index].GetDefaultObject();

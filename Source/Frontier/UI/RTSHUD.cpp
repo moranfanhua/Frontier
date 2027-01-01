@@ -1,4 +1,5 @@
 #include "RTSHUD.h"
+#include "World/RTSSpace.h"
 #include "Match/RTSRelic.h"
 #include "Player/RTSPlayerController.h"
 #include "Math/Box2D.h"
@@ -69,7 +70,7 @@ void ARTSHUD::DrawRelic(ARTSPlayerController* PC)
 	const auto* Relic = PC->GetRelic();
 	if (!Canvas || !Relic)
 		return;
-	const FVector Center = Relic->GetActorLocation() + FVector(0, 0, 5);
+	const FVector Center = RTSWorld::OnScreen(PC, Relic->GetActorLocation()) + FVector(0, 0, 5);
 	const FVector2D Half(Canvas->SizeX * 0.5, Canvas->SizeY * 0.5);
 	const FLinearColor Ink(0.006f, 0.055f, 0.095f, 0.92f);
 	const FLinearColor Cyan(0.02f, 0.93f, 0.84f);
@@ -142,6 +143,7 @@ void ARTSHUD::DrawHealthBars(ARTSPlayerController* PC)
 
 		FVector Center, Extent;
 		Actor->GetActorBounds(true, Center, Extent);
+		Center = RTSWorld::OnScreen(PC, Center);
 		FVector2D Screen;
 		if (!PC->ProjectWorldLocationToScreen(Center + FVector(0, 0, Extent.Z + 24.f), Screen, true))
 			continue;

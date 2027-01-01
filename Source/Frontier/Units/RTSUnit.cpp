@@ -1,4 +1,5 @@
 #include "RTSUnit.h"
+#include "World/RTSSpace.h"
 #include "RTSUnitDefinition.h"
 #include "Buildings/RTSBuilderComponent.h"
 #include "Combat/RTSHealthComponent.h"
@@ -195,15 +196,16 @@ void ARTSUnit::MoveToLocationCommand(const FVector& TargetLocation)
 	OnCommandInterrupted.Broadcast();
 
 	// 发起寻路请求
-	const EPathFollowingRequestResult::Type Result = AIController->MoveToLocation(TargetLocation,
-	                                                                              30.f,    // 接受半径
-	                                                                              false,   // 不额外计入单位碰撞半径
-	                                                                              true,    // 使用寻路
-	                                                                              true,    // 将目标投影到导航网格
-	                                                                              false,   // 不允许侧向移动
-	                                                                              nullptr, // 使用默认导航过滤器
-	                                                                              false    // 不接受不完整路径
-	);
+	const EPathFollowingRequestResult::Type Result =
+	    AIController->MoveToLocation(RTSWorld::Prepare(this, TargetLocation),
+	                                 30.f,    // 接受半径
+	                                 false,   // 不额外计入单位碰撞半径
+	                                 true,    // 使用寻路
+	                                 true,    // 将目标投影到导航网格
+	                                 false,   // 不允许侧向移动
+	                                 nullptr, // 使用默认导航过滤器
+	                                 false    // 不接受不完整路径
+	    );
 
 	// 检查移动请求结果
 	switch (Result)
@@ -282,7 +284,7 @@ void ARTSUnit::HandleMovementUpdated(float DeltaSeconds, FVector OldLocation, FV
 	constexpr float StopDelay = 0.12f;
 
 	// 计算本次移动更新产生的水平位移
-	const double Distance = FVector::Dist2D(GetActorLocation(), OldLocation);
+	const double Distance = RTSWorld::Distance(GetWorld(), GetActorLocation(), OldLocation);
 
 	// 实际水平移动速度超过阈值
 	if (Distance > MinSpeed * DeltaSeconds)

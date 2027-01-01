@@ -1,4 +1,5 @@
 #include "RTSFoundation.h"
+#include "World/RTSSpace.h"
 #include "Match/RTSResearchComponent.h"
 #include "Match/RTSOwnershipComponent.h"
 #include "Combat/RTSHealthComponent.h"
@@ -793,7 +794,7 @@ bool ARTSFoundation::TrySetRallyPoint(ARTSPlayerState* RequestingPlayer, const F
 	}
 
 	// 保存集结点信息
-	RallyPointLocation = ProjectedLocation.Location;
+	RallyPointLocation = RTSWorld::Canonical(GetWorld(), ProjectedLocation.Location);
 
 	RallyPointPlayer = RequestingPlayer;
 
@@ -906,7 +907,7 @@ void ARTSFoundation::RefreshRallyVisual()
 	FVector StartLocation = GetUnitSpawnLocation();
 
 	// 集结点作为虚线终点
-	FVector EndLocation = RallyPointLocation;
+	FVector EndLocation = RTSWorld::Near(GetWorld(), StartLocation, RallyPointLocation);
 
 	// 当前测试地图为平地
 	// 让标记略高于地面，避免闪烁
@@ -1209,7 +1210,7 @@ bool ARTSFoundation::AddCivilian(ARTSPlayerState* Player)
 bool ARTSFoundation::TryRetire(ARTSPlayerState* Player, ARTSUnit* Unit)
 {
 	if (!IsValid(Player) || !IsValid(Unit) || Unit->IsDead() || Unit->IsHidden() || Unit->IsConstructing() ||
-	    FVector::Dist2D(Unit->GetActorLocation(), GetUnitSpawnLocation()) > 450.f)
+	    RTSWorld::Distance(GetWorld(), Unit->GetActorLocation(), GetUnitSpawnLocation()) > 450.f)
 		return false;
 	auto* Info = Unit->FindComponentByClass<URTSOwnershipComponent>();
 	if (!Info || !Info->IsOwnedByPlayer(Player))

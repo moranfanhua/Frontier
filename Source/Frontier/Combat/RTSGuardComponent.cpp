@@ -1,4 +1,5 @@
 #include "RTSGuardComponent.h"
+#include "World/RTSSpace.h"
 #include "RTSAttackComponent.h"
 #include "RTSHealthComponent.h"
 #include "Units/RTSUnit.h"
@@ -56,8 +57,9 @@ ERTSGuardState URTSGuardComponent::GetGuardState() const
 
 bool URTSGuardComponent::AllowsTarget(const AActor* Target) const
 {
-	return !bReturning && IsValid(Target) && FVector::Dist2D(Home, Target->GetActorLocation()) <= LeashRadius &&
-	       FVector::Dist2D(Home, GetOwner()->GetActorLocation()) <= LeashRadius;
+	return !bReturning && IsValid(Target) &&
+	       RTSWorld::Distance(GetWorld(), Home, Target->GetActorLocation()) <= LeashRadius &&
+	       RTSWorld::Distance(GetWorld(), Home, GetOwner()->GetActorLocation()) <= LeashRadius;
 }
 
 void URTSGuardComponent::HandleHit(int32 Health, int32 Maximum, AActor* Source)
@@ -89,7 +91,7 @@ void URTSGuardComponent::Think()
 	}
 
 	// 丢失目标后先回到守卫点，途中不被路过的单位再次引走。
-	if (FVector::Dist2D(Home, Unit->GetActorLocation()) > 65.f)
+	if (RTSWorld::Distance(GetWorld(), Home, Unit->GetActorLocation()) > 65.f)
 	{
 		if (!bReturning || AI->GetMoveStatus() == EPathFollowingStatus::Idle)
 		{
@@ -108,7 +110,7 @@ void URTSGuardComponent::Think()
 	double Best = FMath::Square(double(SightRadius));
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
-		const double D = FVector::DistSquared2D(Unit->GetActorLocation(), It->GetActorLocation());
+		const double D = RTSWorld::Squared(GetWorld(), Unit->GetActorLocation(), It->GetActorLocation());
 		if (D <= Best && It->FindComponentByClass<URTSHealthComponent>() && Attack->CanTarget(*It))
 		{
 			Nearest = *It;

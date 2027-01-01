@@ -15,6 +15,8 @@ const FVector Colors[RTSWorld::Count] = {{.012, .097, .17}, {.51, .35, .155},   
 
 ARTSWorldPreview::ARTSWorldPreview()
 {
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Origin")));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cone(TEXT("/Engine/BasicShapes/Cone.Cone"));
@@ -42,6 +44,7 @@ ARTSWorldPreview::ARTSWorldPreview()
 void ARTSWorldPreview::BeginPlay()
 {
 	Super::BeginPlay();
+	Sight.Init(0, Cells * Cells);
 	ActiveSeed = Seed ? Seed : FMath::RandRange(1, 999999999);
 	FParse::Value(FCommandLine::Get(), TEXT("WorldSeed="), ActiveSeed);
 	Layout.Generate(ActiveSeed);

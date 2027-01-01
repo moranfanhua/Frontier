@@ -1,4 +1,5 @@
 #include "RTSRaiderComponent.h"
+#include "World/RTSSpace.h"
 #include "RTSAttackComponent.h"
 #include "RTSHealthComponent.h"
 #include "Match/RTSOwnershipComponent.h"
@@ -74,7 +75,8 @@ void URTSRaiderComponent::Died()
 		TArray<TWeakObjectPtr<URTSHealthComponent>> Blast;
 		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 			if (!It->IsHidden() &&
-			    FVector::DistSquared2D(It->GetActorLocation(), GetOwner()->GetActorLocation()) <= FMath::Square(320.) &&
+			    RTSWorld::Squared(GetWorld(), It->GetActorLocation(), GetOwner()->GetActorLocation()) <=
+			        FMath::Square(320.) &&
 			    URTSOwnershipComponent::AreHostile(GetOwner(), *It))
 				if (auto* HP = It->FindComponentByClass<URTSHealthComponent>())
 					Blast.Add(HP);
@@ -92,7 +94,7 @@ bool URTSRaiderComponent::Supported() const
 	for (TActorIterator<ARTSUnit> It(GetWorld()); It; ++It)
 	{
 		if (*It == GetOwner() || It->IsDead() ||
-		    FVector::DistSquared2D(It->GetActorLocation(), GetOwner()->GetActorLocation()) > FMath::Square(850.))
+		    RTSWorld::Squared(GetWorld(), It->GetActorLocation(), GetOwner()->GetActorLocation()) > FMath::Square(850.))
 			continue;
 		auto* Ally = It->FindComponentByClass<URTSRaiderComponent>();
 		auto* Info = It->FindComponentByClass<URTSOwnershipComponent>();
@@ -135,7 +137,7 @@ void URTSRaiderComponent::Decide(const TArray<TWeakObjectPtr<AActor>>& Visible, 
 	const FVector Here = U->GetActorLocation();
 	if (Kind == K::Lancer)
 	{
-		float Step = FVector::Dist2D(Here, Last);
+		float Step = RTSWorld::Distance(GetWorld(), Here, Last);
 		if (Step > 10 && Step < 450)
 			Distance = FMath::Min(1100.f, Distance + Step);
 		else if (!Attack->GetTarget())
@@ -169,11 +171,11 @@ void URTSRaiderComponent::Decide(const TArray<TWeakObjectPtr<AActor>>& Visible, 
 		auto* A = Ref.Get();
 		if (!A || !Attack->CanTarget(A))
 			continue;
-		float D = FVector::Dist2D(Here, A->GetActorLocation());
+		float D = RTSWorld::Distance(GetWorld(), Here, A->GetActorLocation());
 		auto* Person = Cast<ARTSUnit>(A);
 		if (D > Radius && A != Objective)
 			continue;
-		if (!Objective && FVector::Dist2D(Order, A->GetActorLocation()) > 1300)
+		if (!Objective && RTSWorld::Distance(GetWorld(), Order, A->GetActorLocation()) > 1300)
 			continue;
 		float Value = A == Objective ? 55.f : 20.f;
 		if (Person)
@@ -188,7 +190,7 @@ void URTSRaiderComponent::Decide(const TArray<TWeakObjectPtr<AActor>>& Visible, 
 				    {
 					    auto* Ally = Cast<ARTSUnit>(W.Get());
 					    return Ally && Ally->HasAbility(ERTSUnitAbility::Attack) &&
-					           FVector::Dist2D(Ally->GetActorLocation(), A->GetActorLocation()) < 500;
+					           RTSWorld::Distance(GetWorld(), Ally->GetActorLocation(), A->GetActorLocation()) < 500;
 				    });
 				Value = Covered ? 25.f : 118.f;
 			}
@@ -206,11 +208,11 @@ void URTSRaiderComponent::Decide(const TArray<TWeakObjectPtr<AActor>>& Visible, 
 	}
 	if (Best)
 	{
-		if (Kind == K::Marksman && Best->IsA<ARTSUnit>() && FVector::Dist2D(Here, Best->GetActorLocation()) < 260 &&
-		    Now >= StepBack)
+		if (Kind == K::Marksman && Best->IsA<ARTSUnit>() &&
+		    RTSWorld::Distance(GetWorld(), Here, Best->GetActorLocation()) < 260 && Now >= StepBack)
 		{
 			StepBack = Now + 4;
-			Go(Here + (Here - Best->GetActorLocation()).GetSafeNormal2D() * 320);
+			Go(Here + RTSWorld::Delta(GetWorld(), Best->GetActorLocation(), Here).GetSafeNormal2D() * 320);
 			return;
 		}
 		if (Now < StepBack - 3.4f)
@@ -222,7 +224,7 @@ void URTSRaiderComponent::Decide(const TArray<TWeakObjectPtr<AActor>>& Visible, 
 	{
 		if (Current)
 			Attack->StopAttack();
-		if (FVector::Dist2D(Here, Order) > 100 && AI->GetMoveStatus() == EPathFollowingStatus::Idle)
+		if (RTSWorld::Distance(GetWorld(), Here, Order) > 100 && AI->GetMoveStatus() == EPathFollowingStatus::Idle)
 			Go(Order);
 	}
 }

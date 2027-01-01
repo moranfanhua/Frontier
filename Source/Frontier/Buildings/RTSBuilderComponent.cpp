@@ -1,4 +1,5 @@
 #include "RTSBuilderComponent.h"
+#include "World/RTSSpace.h"
 #include "Match/RTSResearchComponent.h"
 
 #include "Units/RTSUnit.h"
@@ -63,7 +64,7 @@ bool URTSBuilderComponent::IsInBuildRange(const FVector& Feet, const AResourceNo
 	if (auto* Site = Cast<ARTSConstructionSite>(Node))
 		return Site->InReach(Feet);
 	// 获取矿点中心位置
-	const FVector Center = Node->GetActorLocation();
+	const FVector Center = RTSWorld::Near(GetWorld(), Feet, Node->GetActorLocation());
 
 	// 检查水平距离和高度差
 	if (FVector::Dist2D(Feet, Center) > 230.f || FMath::Abs(Feet.Z - Center.Z) > 80.f)
@@ -78,7 +79,7 @@ bool URTSBuilderComponent::IsInBuildRange(const FVector& Feet, const AResourceNo
 	Params.AddIgnoredActor(GetOwner());
 
 	// 忽略目标矿点
-	Params.AddIgnoredActor(Node);
+	RTSWorld::Ignore(Params, Node);
 
 	// 抬高射线，避免检测地面
 	const FVector Up(0.f, 0.f, 45.f);
@@ -258,7 +259,7 @@ bool URTSBuilderComponent::FinishBuildApproach(bool bMoveSucceeded)
 
 	// 输出抵达日志
 	UE_LOG(LogTemp, Display, TEXT("RTS Build: Arrived %s -> %s Dist=%.1f"), *Unit->GetName(), *Node->GetName(),
-	       FVector::Dist2D(Unit->GetActorLocation(), Node->GetActorLocation()));
+	       RTSWorld::Distance(GetWorld(), Unit->GetActorLocation(), Node->GetActorLocation()));
 
 	if (auto* Site = Cast<ARTSConstructionSite>(Node))
 	{
@@ -430,7 +431,7 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 	const FVector Center = Node->GetActorLocation();
 
 	// 计算从矿点指向工人的水平单位方向
-	FVector Direction = (Feet - Center).GetSafeNormal2D();
+	FVector Direction = RTSWorld::Delta(GetWorld(), Center, Feet).GetSafeNormal2D();
 
 	// 防止方向向量长度为零
 	if (Direction.IsNearlyZero())
@@ -463,7 +464,7 @@ bool URTSBuilderComponent::TryBuildExtractorCommand(ARTSPlayerState* RequestingP
 		}
 
 		// 创建移动请求
-		FAIMoveRequest Request(Goal.Location);
+		FAIMoveRequest Request(RTSWorld::Prepare(Unit, Goal.Location));
 
 		// 启用导航寻路
 		Request.SetUsePathfinding(true);

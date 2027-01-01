@@ -6,6 +6,7 @@
 #include "RTSWorldPreview.generated.h"
 
 class UInstancedStaticMeshComponent;
+struct FCollisionQueryParams;
 
 // 保留原关卡的序列化类名。逻辑地貌、显示和阻挡分别管理。
 UCLASS()
@@ -23,10 +24,28 @@ public:
 	UPROPERTY()
 	TObjectPtr<UInstancedStaticMeshComponent> Barriers;
 
+	void Tick(float DeltaSeconds) override;
+	bool Visible(FVector P) const
+	{
+		return Sight.IsValidIndex(RTSWorld::Index(P)) && Sight[RTSWorld::Index(P)] == 2;
+	}
+	bool Known(FVector P) const
+	{
+		return Sight.IsValidIndex(RTSWorld::Index(P)) && Sight[RTSWorld::Index(P)] > 0;
+	}
+	TArray<uint8> Sight;
+	TArray<TWeakObjectPtr<AActor>> Objects;
+	bool Concealed(const AActor* Actor) const;
+	void IgnoreImages(FCollisionQueryParams& Query, const AActor* Actor) const;
+
 protected:
 	virtual void BeginPlay() override;
 
 private:
+	void Survey(APlayerController* PC);
+	void UpdateImages(APlayerController* PC);
+	float NextSurvey = 0;
+	TMap<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<class ARTSWorldImage>>> Images;
 	UPROPERTY()
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> TerrainLayers;
 };

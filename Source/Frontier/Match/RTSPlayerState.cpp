@@ -1,4 +1,5 @@
 #include "RTSPlayerState.h"
+#include "World/RTSSpace.h"
 #include "Buildings/Extractor.h"
 #include "RTSResearchComponent.h"
 #include "Buildings/RTSIncomeComponent.h"
@@ -342,10 +343,10 @@ bool ARTSPlayerState::TryReservePopulation(ARTSFoundation* Foundation, const FGu
 	if (Candidates.Num() < Cost)
 		return false;
 	Candidates.StableSort(
-	    [Exit](const auto& A, const auto& B)
+	    [this, Exit](const auto& A, const auto& B)
 	    {
-		    return FVector::DistSquared2D(A->GetActorLocation(), Exit) <
-		           FVector::DistSquared2D(B->GetActorLocation(), Exit);
+		    return RTSWorld::Squared(GetWorld(), A->GetActorLocation(), Exit) <
+		           RTSWorld::Squared(GetWorld(), B->GetActorLocation(), Exit);
 	    });
 	Candidates.SetNum(Cost);
 	PopulationReservations.Add(OrderId, FRTSPopulationReservation{FObjectKey(Foundation), Candidates});

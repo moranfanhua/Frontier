@@ -1,4 +1,5 @@
 #include "RTSConstructionSite.h"
+#include "World/RTSSpace.h"
 #include "RTSResearchLab.h"
 #include "Match/RTSPopulationGrowthComponent.h"
 #include "Components/BoxComponent.h"
@@ -142,13 +143,14 @@ void ARTSConstructionSite::EndPlay(const EEndPlayReason::Type Reason)
 // 在局部坐标中测量到建筑外轮廓的距离，长方形旋转后仍适用。
 bool ARTSConstructionSite::InReach(FVector Feet) const
 {
+	Feet = RTSWorld::Near(GetWorld(), GetActorLocation(), Feet);
 	const FVector Local = GetActorTransform().InverseTransformPosition(Feet);
 	const FVector Gap = Local.GetAbs() - HalfSize();
 	const double Edge = FMath::Max(Gap.X, Gap.Y);
 	if (Edge < 42 || Edge > 150 || FMath::Abs(Local.Z) > 80)
 		return false;
 	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(this);
+	RTSWorld::Ignore(Params, this);
 	const FVector Up(0, 0, 55);
 	return !GetWorld()->LineTraceTestByObjectType(Feet + Up, GetActorLocation() + Up,
 	                                              FCollisionObjectQueryParams(ECC_WorldStatic), Params);
@@ -159,7 +161,7 @@ bool ARTSConstructionSite::FindStand(ARTSUnit* Unit, FVector Center, FRotator Ro
 	auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Unit->GetWorld());
 	if (!Nav)
 		return false;
-	const FVector Feet = Unit->GetCharacterMovement()->GetFeetLocation();
+	const FVector Feet = RTSWorld::Near(Unit->GetWorld(), Center, Unit->GetCharacterMovement()->GetFeetLocation());
 	TArray<FVector> Options;
 	for (int32 i = -1; i <= 1; ++i)
 		for (double Sign : {-1., 1.})
@@ -194,7 +196,11 @@ bool ARTSConstructionSite::ClearFootprint()
 	{
 		if (It->IsDead() || It->IsHidden())
 			continue;
-		const FVector Gap = GetActorTransform().InverseTransformPosition(It->GetActorLocation()).GetAbs() - HalfSize();
+		const FVector Gap =
+		    GetActorTransform()
+		        .InverseTransformPosition(RTSWorld::Near(GetWorld(), GetActorLocation(), It->GetActorLocation()))
+		        .GetAbs() -
+		    HalfSize();
 		if (Gap.X > 40 || Gap.Y > 40 || Gap.Z > 170)
 			continue;
 		Clear = false;

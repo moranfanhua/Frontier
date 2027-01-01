@@ -1,4 +1,5 @@
 #include "RTSBattleHUD.h"
+#include "World/RTSSpace.h"
 #include "Buildings/Extractor.h"
 #include "RTSMatchUI.h"
 #include "Match/RTSGameMode.h"
@@ -277,7 +278,7 @@ class SRTSBattleHUD final : public SLeafWidget
 		}
 		auto Location = Target->GetActorLocation();
 		Location.Z = Pawn->GetActorLocation().Z;
-		Pawn->SetActorLocation(Location);
+		Pawn->SetActorLocation(RTSWorld::Canonical(PC->GetWorld(), Location));
 		if (dest == Worker || dest == Home)
 			PC->SelectionComponent->SelectActor(Target, false);
 	}
@@ -324,7 +325,7 @@ class SRTSBattleHUD final : public SLeafWidget
 				{
 					auto Loc = Actor->GetActorLocation();
 					Loc.Z = Camera->GetActorLocation().Z;
-					Camera->SetActorLocation(Loc);
+					Camera->SetActorLocation(RTSWorld::Canonical(PC->GetWorld(), Loc));
 				}
 			}
 			if (auto* Prod = Actor->FindComponentByClass<URTSIncomeComponent>())
@@ -358,7 +359,7 @@ class SRTSBattleHUD final : public SLeafWidget
 					auto Loc = Mode->Director->Contact();
 					Loc.Z = Pawn->GetActorLocation().Z;
 					PC->CancelPlacement();
-					Pawn->SetActorLocation(Loc);
+					Pawn->SetActorLocation(RTSWorld::Canonical(PC->GetWorld(), Loc));
 				}
 				return;
 			}
@@ -375,7 +376,7 @@ class SRTSBattleHUD final : public SLeafWidget
 					{
 						auto loc = Site->GetActorLocation();
 						loc.Z = Pawn->GetActorLocation().Z;
-						Pawn->SetActorLocation(loc);
+						Pawn->SetActorLocation(RTSWorld::Canonical(PC->GetWorld(), loc));
 					}
 				}
 				return;

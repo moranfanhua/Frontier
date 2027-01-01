@@ -1,4 +1,5 @@
 #include "RTSSelectionComponent.h"
+#include "World/RTSSpace.h"
 #include "RTSPlayerController.h"
 #include "RTSSelectable.h"
 #include "Units/RTSUnit.h"
@@ -173,7 +174,8 @@ void URTSSelectionComponent::BoxSelectUnits(const FBox2D& Box, bool bShift)
 		const TWeakObjectPtr<ARTSUnit> Key(Unit);
 		FVector2D Screen;
 		if (!AlreadySelected.Contains(Key) && PC->CanControlActor(Unit) &&
-		    PC->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Screen, false) && Box.IsInsideOrOn(Screen))
+		    PC->ProjectWorldLocationToScreen(RTSWorld::OnScreen(PC, Unit->GetActorLocation()), Screen, false) &&
+		    Box.IsInsideOrOn(Screen))
 		{
 			Next.Add(Key);
 		}
