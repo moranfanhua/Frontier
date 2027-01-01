@@ -1,0 +1,32 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+// UE 单位为厘米。原点位于中心，两个水平轴均采用左闭右开区间。
+namespace RTSWorld
+{
+inline constexpr int32 Cells = 64;
+inline constexpr double CellSize = 500.;
+inline constexpr double Side = Cells * CellSize;
+
+inline double WrapAxis(double Value)
+{
+	return Value - Side * FMath::FloorToDouble(Value / Side + .5);
+}
+
+inline FVector Wrap(FVector Point)
+{
+	return FVector(WrapAxis(Point.X), WrapAxis(Point.Y), Point.Z);
+}
+
+inline FVector ShortestDelta(FVector From, FVector To)
+{
+	return Wrap(To - From);
+}
+
+inline int32 CellIndex(int32 X, int32 Y)
+{
+	auto Axis = [](int32 I) { return (I % Cells + Cells) % Cells; };
+	return Axis(Y) * Cells + Axis(X);
+}
+} // namespace RTSWorld
