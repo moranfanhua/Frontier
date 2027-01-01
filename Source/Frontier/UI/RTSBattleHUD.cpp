@@ -2,6 +2,7 @@
 #include "Buildings/Extractor.h"
 #include "RTSMatchUI.h"
 #include "Match/RTSGameMode.h"
+#include "Match/RTSThreatDirector.h"
 #include "Player/RTSPlacementComponent.h"
 #include "Buildings/RTSResearchLab.h"
 #include "Buildings/RTSPlanter.h"
@@ -69,6 +70,7 @@ class SRTSBattleHUD final : public SLeafWidget
 	enum Alert
 	{
 		Assault,
+		Incoming,
 		Hunger,
 		Deficit,
 		Full,
@@ -111,6 +113,7 @@ class SRTSBattleHUD final : public SLeafWidget
 	TArray<TWeakObjectPtr<AActor>> Lines;
 	TWeakObjectPtr<ARTSConstructionSite> Stalled;
 	TWeakObjectPtr<AExtractor> Exhausted;
+	int ThreatRevision = -1;
 	int NextWorker = 0, NextMine = 0;
 	int Counts[5] = {};
 	double BaseRate = 0, MineRate = 0, FarmRate = 0, NextSample = -1;
@@ -221,6 +224,8 @@ class SRTSBattleHUD final : public SLeafWidget
 		TArray<int> A;
 		auto* Mode = PC->GetWorld()->GetAuthGameMode<ARTSGameMode>();
 		auto* G = P->GetGrowth();
+		if (Mode && Mode->Director && Mode->Director->Warning())
+			A.Add(Incoming);
 		if (Mode && Mode->IsBaseUnderAttack())
 			A.Add(Assault);
 		if (G->GetHungerSeconds() > 0)
@@ -344,6 +349,19 @@ class SRTSBattleHUD final : public SLeafWidget
 		{
 			switch (hit.Index)
 			{
+			case Incoming:
+			{
+				auto* Mode = PC->GetWorld()->GetAuthGameMode<ARTSGameMode>();
+				APawn* Pawn = PC->GetPawn();
+				if (Mode && Mode->Director && Pawn)
+				{
+					auto Loc = Mode->Director->Contact();
+					Loc.Z = Pawn->GetActorLocation().Z;
+					PC->CancelPlacement();
+					Pawn->SetActorLocation(Loc);
+				}
+				return;
+			}
 			case Idle:
 				hit.Kind = Action::Research;
 				break;
@@ -473,6 +491,12 @@ public:
 		if (!P)
 			return;
 		Sample(PC, P);
+		if (auto* Mode = PC->GetWorld()->GetAuthGameMode<ARTSGameMode>();
+		    Mode && Mode->Director && ThreatRevision != Mode->Director->Revision)
+		{
+			ThreatRevision = Mode->Director->Revision;
+			Muted.Remove(Incoming);
+		}
 		if (LastMessage != PC->FeedbackRevision)
 		{
 			Muted.Remove(Message);
@@ -539,6 +563,8 @@ public:
 		auto* Growth = P->GetGrowth();
 		auto* Place = PC->Placement.Get();
 		auto* Selected = PC->SelectionComponent.Get();
+		auto* Mode = PC->GetWorld()->GetAuthGameMode<ARTSGameMode>();
+		auto* Threat = Mode ? Mode->Director.Get() : nullptr;
 		auto* Goal = PC->GetRelic();
 		auto* F = Cast<ARTSFoundation>(Selected->GetNonUnit());
 		bool Training = PC->IsFoundationWindowOpen() && F;
@@ -697,7 +723,7 @@ public:
 		int Visible = 4 + int(grid.Demand != 0 || grid.Supply != P->EconomyRules()->BaseSupply);
 		for (int m = 1; m < FRTSBundle::Count; ++m)
 			Visible += int(P->Discovered(m));
-		const float SlotWidth = FMath::Min(152.f, (W - 222.f) / Visible);
+		const float SlotWidth = FMath::Min(152.f, (W - 308.f) / Visible);
 		auto Stat = [&](int i, float left, float y)
 		{
 			const C colors[] = {Gold, Mint, Blue, Violet, Grey, Violet, Blue, Gold, Violet, Blue, Mint, Gold};
@@ -900,6 +926,20 @@ public:
 			}
 			return L + 10;
 		}
+		if (Threat)
+		{
+			const float left = W - 302;
+			const int Level = Threat->Tier();
+			const C tint = Level <= 1 ? Grey : Level <= 3 ? Gold : Red;
+			for (int i = 0; i < 5; ++i)
+			{
+				float height = 8 + i * 4;
+				Box(left + 10 + i * 12, 42 - height, 8, height, i < Level ? tint : Edge, 3);
+			}
+			if (Hit(left, 0, 84, 58, Action::Notice, Incoming, Threat->Status()))
+				Box(left, 56, 84, 2, tint, 3);
+			Box(W - 218, 17, 1, 24, Edge, 2);
+		}
 		if (Goal)
 		{
 			const C col = Goal->GetCaptureState() == ERTSRelicState::Contested ? Red : Gold;
@@ -947,6 +987,11 @@ public:
 				icon = 13;
 				tip = Stalled.IsValid() ? Stalled->Label() + TEXT(" · ") + Stalled->GetProduction()->Blocked()
 				                        : FString();
+				break;
+			case Incoming:
+				icon = 4;
+				color = Red;
+				tip = Threat ? Threat->Intel() : FString();
 				break;
 			case Assault:
 				icon = 10;

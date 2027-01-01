@@ -89,5 +89,5 @@ private:
 
 	// 摄像机移动范围，表示地图半径（X、Y方向）
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Bounds")
-	FVector2D CameraBounds = FVector2D(4500.f, 4500.f);
+	FVector2D CameraBounds = FVector2D(7800.f, 7800.f);
 };

@@ -40,7 +40,7 @@ URTSTechnologyTree::URTSTechnologyTree()
 	Add(TEXT("田野调查"), TEXT("农业研究速度提高35%"), 45, {Tech::Instruments});
 	Add(TEXT("并行计算"), TEXT("全部研究速度提高15%"), 80, {Tech::Network, Tech::Mining});
 	Add(TEXT("技能培训"), TEXT("工业研究速度提高35%"), 65, {Tech::Field});
-	Add(TEXT("量子通信"), TEXT("多所效率递减系数降至0.1"), 105, {Tech::Compute});
+	Add(TEXT("量子通信"), TEXT("多所递减系数降至0.1，配合雷达识别敌军和目标"), 105, {Tech::Compute});
 	Add(TEXT("战术模拟"), TEXT("军事研究速度提高35%"), 85, {Tech::Training, Tech::Drill});
 	Add(TEXT("科研学院"), TEXT("每座有人工作的研究所额外贡献1点/秒"), 115, {Tech::Relay, Tech::Simulation});
 	Add(TEXT("军事组织"), TEXT("新训练订单用时缩短25%"), 40, {Tech::Origin});
@@ -48,7 +48,8 @@ URTSTechnologyTree::URTSTechnologyTree()
 	Add(TEXT("武器改良"), TEXT("士兵每次攻击伤害提高25%"), 60, {Tech::Drill});
 	Add(TEXT("火控系统"), TEXT("防御塔可升级，伤害从12增至20"), 75, {Tech::Defense, Tech::Instruments});
 	Add(TEXT("精密膛线"), TEXT("士兵攻击射程提高15%"), 75, {Tech::Weapons});
-	Add(TEXT("阵地雷达"), TEXT("防御塔射程从700提高至950"), 100, {Tech::Targeting, Tech::Compute});
+	Add(TEXT("阵地雷达"), TEXT("防御塔射程从700提高至950，提前预警并估算抵达时间"), 100,
+	    {Tech::Targeting, Tech::Compute});
 	Add(TEXT("快速装填"), TEXT("士兵攻击冷却缩短20%"), 95, {Tech::Rifling, Tech::Smelting});
 	Add(TEXT("联合火力"), TEXT("防御塔每次攻击额外造成12伤害"), 135, {Tech::Radar, Tech::Loader});
 	Add(TEXT("灌溉管网"), TEXT("温室每轮用水降为1"), 85, {Tech::Hydro, Tech::Smelting});

@@ -24,11 +24,6 @@ public:
 	URTSGuardComponent();
 	ERTSGuardState GetGuardState() const;
 	bool AllowsTarget(const AActor* Target) const;
-	void ScheduleAssault(AActor* Building, float Delay);
-	bool IsAssaulting() const
-	{
-		return bAssaulting && AssaultTarget.IsValid();
-	}
 	FVector GetHome() const
 	{
 		return Home;
@@ -49,9 +44,6 @@ private:
 	bool bReturning = false;
 	int32 LastHealth = 0;
 	FTimerHandle ThinkTimer;
-	TWeakObjectPtr<AActor> AssaultTarget;
-	float AssaultTime = 0.f;
-	bool bAssaulting = false;
 	void Think();
 	void StopThinking();
 	void HandleHit(int32 Health, int32 Maximum, AActor* Source);

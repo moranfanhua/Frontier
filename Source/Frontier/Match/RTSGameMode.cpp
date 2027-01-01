@@ -1,4 +1,5 @@
 #include "RTSGameMode.h"
+#include "RTSThreatDirector.h"
 #include "RTSPopulationGrowthComponent.h"
 #include "RTSRelic.h"
 #include "Buildings/ResourceNode.h"
@@ -18,16 +19,17 @@
 ARTSGameMode::ARTSGameMode()
 {
 	// 默认使用自定义玩家状态类
+	Director = CreateDefaultSubobject<URTSThreatDirector>(TEXT("ThreatDirector"));
 	PlayerStateClass = ARTSPlayerState::StaticClass();
 	RelicClass = ARTSRelic::StaticClass();
 	GuardPosts.AddDefaulted();
 	auto& Elite = GuardPosts.AddDefaulted_GetRef();
-	Elite.Location = FVector(3100.f, -2400.f, 0.f);
+	Elite.Location = FVector(4280.f, -3240.f, 0.f);
 	Elite.MaxHealth = 180;
 	Elite.Damage = 24;
 	FRTSGuardPost Flank = Elite;
-	Flank.Location = FVector(3540.f, -2720.f, 0.f);
-	Flank.AssaultDelay = 180.f;
+	Flank.Location = FVector(4720.f, -3560.f, 0.f);
+
 	GuardPosts.Add(Flank);
 }
 
@@ -43,6 +45,7 @@ void ARTSGameMode::FinishBattle(ERTSBattleResult Result)
 		return;
 	// 在通知界面和暂停之前锁定结果，同帧的另一个终局事件不能覆盖它。
 	BattleResult = Result;
+	Director->Stop();
 	if (Relic.IsValid())
 		Relic->StopCapture();
 	if (auto* PC = GetWorld()->GetFirstPlayerController<ARTSPlayerController>())
@@ -98,14 +101,8 @@ void ARTSGameMode::OnBaseDestroyed(AActor* Destroyed)
 
 bool ARTSGameMode::IsBaseUnderAttack() const
 {
-	for (const auto& Guard : Raiders)
-	{
-		if (Guard.IsValid() && Guard->IsAssaulting())
-			return true;
-	}
-	return false;
+	return Director && Director->UnderAttack();
 }
-
 void ARTSGameMode::StartPlay()
 {
 	Super::StartPlay();
@@ -115,7 +112,7 @@ void ARTSGameMode::StartPlay()
 	SetupRelic();
 	if (!TActorIterator<ARTSCrystalNode>(World))
 	{
-		for (const auto& Spot : {FVector(1800, -1300, 0), FVector(2740, -2360, 0)})
+		for (const auto& Spot : {FVector(1800, -1300, 0), FVector(3650, -2970, 0)})
 			World->SpawnActor<ARTSCrystalNode>(Spot, FRotator::ZeroRotator);
 	}
 	auto* PC = World->GetFirstPlayerController<ARTSPlayerController>();
@@ -139,9 +136,6 @@ void ARTSGameMode::StartPlay()
 			break;
 		}
 	}
-	if (GuardPosts.IsEmpty())
-		return;
-
 	const URTSUnitDefinition* Soldier = nullptr;
 	for (TActorIterator<ARTSFoundation> It(World); It; ++It)
 	{
@@ -189,15 +183,11 @@ void ARTSGameMode::StartPlay()
 		Guard->SightRadius = Post.SightRadius;
 		Guard->LeashRadius = FMath::Max(Post.SightRadius, Post.LeashRadius);
 		Guard->RegisterComponent();
-		if (Post.AssaultDelay > 0.f && HomeBase.IsValid())
-		{
-			Guard->ScheduleAssault(HomeBase.Get(), Post.AssaultDelay);
-			Raiders.Add(Guard);
-		}
 		Unit->RefreshAppearance();
 		UE_LOG(LogTemp, Display, TEXT("RTS Guard spawn: %s HP=%d Damage=%d %s"), *Unit->GetName(), Stats->MaxHealth,
 		       Stats->AttackDamage, *Unit->GetActorLocation().ToString());
 	}
+	Director->Start(Enemy, HomeBase.Get(), Soldier);
 }
 
 void ARTSGameMode::PostLogin(APlayerController* NewPlayer)

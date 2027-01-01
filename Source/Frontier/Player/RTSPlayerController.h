@@ -64,6 +64,7 @@ private:
 	friend class SRTSBattleHUD;
 	friend struct FRTSIndustryCheck;
 	friend struct FRTSHUDCheck;
+	friend struct FRTSThreatCheck;
 	friend struct FRTSMatchCheck;
 	friend struct FRTSResearchCheck;
 	bool bBattlefieldLocked = false;

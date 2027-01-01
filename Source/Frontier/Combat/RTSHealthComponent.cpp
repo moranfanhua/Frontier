@@ -1,4 +1,5 @@
 #include "RTSHealthComponent.h"
+#include "RTSRaiderComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/DamageType.h"
 
@@ -56,6 +57,8 @@ int32 URTSHealthComponent::ApplyDamage(int32 Amount, AActor* Source)
 		return 0;
 	}
 
+	if (auto* Brain = GetOwner()->FindComponentByClass<URTSRaiderComponent>())
+		Amount = Brain->Absorb(Amount);
 	const int32 Applied = FMath::Min(Amount, Health);
 	Health -= Applied;
 	// 广播期间监听者可能再次造成伤害，先记录本次是否致死。

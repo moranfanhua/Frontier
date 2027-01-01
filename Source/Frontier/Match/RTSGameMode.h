@@ -34,10 +34,6 @@ struct FRTSGuardPost
 
 	UPROPERTY(EditAnywhere, Category = "RTS|Guard", meta = (ClampMin = "100"))
 	float LeashRadius = 1050.f;
-
-	// 非零时该守卫在约定时间离开哨位，向玩家基地发动一次进攻。
-	UPROPERTY(EditAnywhere, Category = "RTS|Guard", meta = (ClampMin = "0", Units = "s"))
-	float AssaultDelay = 0.f;
 };
 
 UCLASS()
@@ -47,6 +43,8 @@ class FRONTIER_API ARTSGameMode : public AGameModeBase
 
 public:
 	ARTSGameMode();
+	UPROPERTY(VisibleAnywhere, Category = "Threat")
+	TObjectPtr<class URTSThreatDirector> Director;
 	virtual void StartPlay() override;
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Population", meta = (ClampMin = "0"))
 	int32 InitialCivilians = 4;
@@ -56,7 +54,7 @@ public:
 	TArray<FRTSGuardPost> GuardPosts;
 
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Relic")
-	FVector RelicLocation = FVector(3320.f, -2560.f, 0.f);
+	FVector RelicLocation = FVector(4500.f, -3400.f, 0.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Relic")
 	TSubclassOf<ARTSRelic> RelicClass;
@@ -78,7 +76,6 @@ private:
 	UFUNCTION()
 	void OnBaseDestroyed(AActor* Destroyed);
 	TWeakObjectPtr<class ARTSFoundation> HomeBase;
-	TArray<TWeakObjectPtr<class URTSGuardComponent>> Raiders;
 
 	TWeakObjectPtr<ARTSRelic> Relic;
 	void SetupRelic();

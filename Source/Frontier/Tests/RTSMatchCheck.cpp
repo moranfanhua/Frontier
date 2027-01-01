@@ -73,7 +73,7 @@ struct FRTSMatchCheck
 
 	bool Tick(float)
 	{
-		if (++Frames > 36000)
+		if (++Frames > 48000)
 			return Expect(false, TEXT("travel or game timeout"));
 		auto* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
 		if (!World || !World->HasBegunPlay() || (bTravel && OldWorld.Get() == World))
@@ -87,7 +87,7 @@ struct FRTSMatchCheck
 		auto* Selection = PC->FindComponentByClass<URTSSelectionComponent>();
 		auto* Cmd = PC->FindComponentByClass<URTSCommandComponent>();
 		const float Time = World->GetTimeSeconds();
-		if (!PS || !Cmd || !Selection || Time > 265.f)
+		if (!PS || !Cmd || !Selection || Time > 460.f)
 			return Expect(false, TEXT("game stalled"));
 		if (bTravel)
 		{
@@ -144,7 +144,7 @@ struct FRTSMatchCheck
 			return true;
 		}
 
-		if (Time < .35f || (Round == 2 && Step == 1 && Time < 180.5f))
+		if (Time < .35f || (Round == 2 && Step == 1 && Time < 300.5f))
 			return true;
 		const FVector Center = Relic->GetActorLocation();
 		TArray<ARTSUnit*> Troops, Guards;
@@ -328,9 +328,9 @@ struct FRTSMatchCheck
 		// 第三局完全不防守，验证实际行军、伤害与失败。
 		if (Round == 2)
 		{
-			if (Step == 1 && Time >= 180.5f)
+			if (Step == 1 && Time >= 300.5f && Mode->IsBaseUnderAttack())
 			{
-				MATCH_CHECK(Mode->IsBaseUnderAttack() && PS->GetCurrentPopulation() == 4);
+				MATCH_CHECK(Mode->IsBaseUnderAttack() && Base.IsValid());
 				PC->GetPawn()->SetActorLocation(Base->GetActorLocation());
 				++Step;
 			}

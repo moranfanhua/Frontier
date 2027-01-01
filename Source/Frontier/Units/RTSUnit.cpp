@@ -4,6 +4,7 @@
 #include "Combat/RTSHealthComponent.h"
 #include "Combat/RTSAttackComponent.h"
 #include "Combat/RTSGuardComponent.h"
+#include "Combat/RTSRaiderComponent.h"
 
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
@@ -317,7 +318,8 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 	}
 
 	// 默认使用待机状态颜色
-	const bool bGuard = FindComponentByClass<URTSGuardComponent>() != nullptr;
+	auto* Raider = FindComponentByClass<URTSRaiderComponent>();
+	const bool bGuard = Raider || FindComponentByClass<URTSGuardComponent>() != nullptr;
 	FVector Color = bGuard ? FVector(0.85f, 0.018f, 0.025f) : FVector(0.06, 0.38, 1.0);
 
 	if (GetUnitType() == ERTSUnitType::Civilian)
@@ -341,6 +343,9 @@ void ARTSUnit::RefreshStateColor(ERTSUnitState NewState)
 	{
 		Color = bGuard ? FVector(1.f, 0.012f, 0.005f) : FVector(1.f, 0.62f, 0.03f);
 	}
+	if (Raider)
+		Color = FVector(Raider->Color.R, Raider->Color.G, Raider->Color.B) *
+		        (NewState == ERTSUnitState::Attacking ? 1.5 : 1.);
 	if (NewState == ERTSUnitState::Dead)
 	{
 		Color = FVector(0.03, 0.03, 0.035);

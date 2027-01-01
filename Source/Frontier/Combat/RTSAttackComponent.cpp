@@ -1,4 +1,5 @@
 #include "RTSAttackComponent.h"
+#include "RTSRaiderComponent.h"
 #include "Match/RTSResearchComponent.h"
 #include "RTSHealthComponent.h"
 #include "RTSGuardComponent.h"
@@ -214,6 +215,8 @@ void URTSAttackComponent::Strike()
 			Damage = FMath::RoundToInt(Damage * 1.5f);
 		if (Research && Unit->GetUnitType() == ERTSUnitType::Sniper && Research->Has(ERTSTech::Ambush))
 			Damage = FMath::RoundToInt(Damage * 1.4f);
+		if (auto* Brain = Unit->FindComponentByClass<URTSRaiderComponent>())
+			Damage = Brain->Strike(Damage);
 		const bool Boost = Unit->GetUnitType() == ERTSUnitType::Soldier && Research && Research->Has(ERTSTech::Weapons);
 		Enemy->FindComponentByClass<URTSHealthComponent>()->ApplyDamage(
 		    Boost ? FMath::RoundToInt(Damage * 1.25f) : Damage, Unit);
