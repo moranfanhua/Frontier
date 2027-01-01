@@ -7,6 +7,8 @@
 #include "NavAreas/NavArea_Null.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "World/RTSGroundColor.h"
 #include "UObject/ConstructorHelpers.h"
 
 using namespace RTSWorld;
@@ -69,6 +71,9 @@ ARTSWorldPreview::ARTSWorldPreview()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Blades(TEXT("/Game/RTS/World/SM_Grass.SM_Grass"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Mat(
 	    TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Surface(
+	    TEXT("/Game/RTS/Materials/M_WorldSurface.M_WorldSurface"));
+	SurfaceMaterial = Surface.Object;
 	Barriers = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Barriers"));
 	Barriers->SetupAttachment(GetRootComponent());
 	Barriers->SetStaticMesh(Cube.Object);
@@ -124,7 +129,7 @@ void ARTSWorldPreview::BeginPlay()
 			const int32 Id = CellIndex(X, Y);
 			const FVector P = Center(Id);
 			const auto Ground = static_cast<ETile>(Layout.Tiles[Id]);
-			const double Top = Ground == Water ? -45. : 0.;
+			const double Top = 0.;
 			Add(Ground == Rock ? Grass : Ground, P + FVector(0, 0, Top - 60), FVector(CellSize, CellSize, 120));
 			// 独立随机流让装饰密度变化不影响布局或树木位置。
 			const double DX0 = Detail.FRandRange(-195, 195);
@@ -191,9 +196,19 @@ void ARTSWorldPreview::BeginPlay()
 			}
 		}
 
+	// 地面共享世界坐标采样的贴图，岩石、植被等独立模型沿用纯色材质。
+	auto* Surface = SurfaceMaterial ? UMaterialInstanceDynamic::Create(SurfaceMaterial, this) : nullptr;
+	if (Surface)
+	{
+		Surface->SetScalarParameterValue(TEXT("WorldSide"), Side);
+		Surface->SetTextureParameterValue(TEXT("GroundColor"), MakeGroundColor(Layout, ActiveSeed));
+	}
 	for (int32 I = 0; I < Count; ++I)
 	{
-		TerrainLayers[I]->SetVectorParameterValueOnMaterials(TEXT("Color"), Colors[I]);
+		if (Surface && I <= Road && I != Rock)
+			TerrainLayers[I]->SetMaterial(0, Surface);
+		else
+			TerrainLayers[I]->SetVectorParameterValueOnMaterials(TEXT("Color"), Colors[I]);
 		TerrainLayers[I]->AddInstances(Instances[I], false, false, false);
 	}
 	Barriers->SetCanEverAffectNavigation(false);

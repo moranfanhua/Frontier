@@ -43,6 +43,8 @@ protected:
 
 private:
 	friend struct FRTSWorldCheck;
+	UPROPERTY()
+	TObjectPtr<class UMaterialInterface> SurfaceMaterial;
 	void Survey(APlayerController* PC);
 	void UpdateImages(APlayerController* PC);
 	float NextSurvey = 0;
