@@ -2,7 +2,7 @@
 #include "World/RTSSpace.h"
 #include "World/RTSWorldPreview.h"
 #include "CanvasItem.h"
-#include "RenderUtils.h"
+#include "Engine/Texture2D.h"
 #include "Match/RTSRelic.h"
 #include "Player/RTSPlayerController.h"
 #include "Math/Box2D.h"
@@ -14,48 +14,56 @@
 #include "Engine/Canvas.h"
 #include "EngineUtils.h"
 
-// 把视野格投到地平面。格子跨越接缝时先选中心的最近周期，再展开四个角。
+// 沿屏幕横向分条，按每条边缘的地面交点计算连续 UV。跨地图边界交给纹理环绕采样。
 static void DrawExploration(UCanvas* Canvas, ARTSPlayerController* PC, const ARTSWorldPreview* Map)
 {
-	if (!Canvas || !PC->GetPawn() || Map->Sight.IsEmpty())
+	if (!Canvas || !Map->FogTexture || !Map->FogTexture->GetResource())
 		return;
-	using namespace RTSWorld;
-	const FVector Eye = PC->GetPawn()->GetActorLocation();
-	const int32 Focus = Index(Eye);
+	constexpr int Rows = 20, Columns = 4;
 	TArray<FCanvasUVTri> Faces;
-	for (int32 X = -16; X <= 16; ++X)
-		for (int32 Y = -16; Y <= 16; ++Y)
-		{
-			const int32 Id = CellIndex(Focus % Cells + X, Focus / Cells + Y);
-			if (Map->Sight[Id] == 2)
-				continue;
-			const FVector P = Eye + ShortestDelta(Eye, Center(Id));
-			constexpr double R = CellSize * .5;
-			FVector2D A, B, C, D;
-			if (!PC->ProjectWorldLocationToScreen(P + FVector(-R, -R, 0), A, true) ||
-			    !PC->ProjectWorldLocationToScreen(P + FVector(R, -R, 0), B, true) ||
-			    !PC->ProjectWorldLocationToScreen(P + FVector(R, R, 0), C, true) ||
-			    !PC->ProjectWorldLocationToScreen(P + FVector(-R, R, 0), D, true))
-				continue;
-			if (A.Y < 0 || B.Y > Canvas->SizeY || FMath::Max(C.X, D.X) < 0 || FMath::Min(A.X, B.X) > Canvas->SizeX)
-				continue;
-			const FLinearColor Tint(.004f, .014f, .032f, Map->Sight[Id] == 0 ? .965f : .49f);
-			FCanvasUVTri Face{};
-			Face.V0_Color = Face.V1_Color = Face.V2_Color = Tint;
-			Face.V0_Pos = A;
-			Face.V1_Pos = B;
-			Face.V2_Pos = C;
-			Faces.Add(Face);
-			Face.V1_Pos = C;
-			Face.V2_Pos = D;
-			Faces.Add(Face);
-		}
-	if (!Faces.IsEmpty())
+	Faces.Reserve(Rows * Columns * 2);
+	const FLinearColor Tint(.004f, .014f, .032f, 1.f);
+	FCanvasUVTri Face{};
+	Face.V0_Color = Face.V1_Color = Face.V2_Color = Tint;
+	FVector2D Last[2];
+	double LastY = 0;
+	for (int Row = 0; Row <= Rows; ++Row)
 	{
-		FCanvasTriangleItem Shade(Faces, GWhiteTexture);
-		Shade.BlendMode = SE_BLEND_Translucent;
-		Canvas->DrawItem(Shade);
+		const double Y = double(Canvas->SizeY) * Row / Rows;
+		FVector2D UV[2];
+		for (int Edge = 0; Edge < 2; ++Edge)
+		{
+			FVector Origin, Ray;
+			if (!PC->DeprojectScreenPositionToWorld(Edge * Canvas->SizeX, Y, Origin, Ray) ||
+			    Ray.Z >= -KINDA_SMALL_NUMBER)
+				return;
+			const FVector P = Origin - Ray * (Origin.Z / Ray.Z);
+			UV[Edge] = FVector2D(P.X, P.Y) / RTSWorld::Side + FVector2D(.5, .5);
+		}
+		if (Row > 0)
+			for (int Col = 0; Col < Columns; ++Col)
+			{
+				const double A = double(Col) / Columns, B = double(Col + 1) / Columns;
+				Face.V0_Pos = {A * Canvas->SizeX, LastY};
+				Face.V1_Pos = {B * Canvas->SizeX, LastY};
+				Face.V2_Pos = {B * Canvas->SizeX, Y};
+				Face.V0_UV = FMath::Lerp(Last[0], Last[1], A);
+				Face.V1_UV = FMath::Lerp(Last[0], Last[1], B);
+				Face.V2_UV = FMath::Lerp(UV[0], UV[1], B);
+				Faces.Add(Face);
+				Face.V1_Pos = Face.V2_Pos;
+				Face.V1_UV = Face.V2_UV;
+				Face.V2_Pos = {A * Canvas->SizeX, Y};
+				Face.V2_UV = FMath::Lerp(UV[0], UV[1], A);
+				Faces.Add(Face);
+			}
+		Last[0] = UV[0];
+		Last[1] = UV[1];
+		LastY = Y;
 	}
+	FCanvasTriangleItem Shade(Faces, Map->FogTexture->GetResource());
+	Shade.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Shade);
 }
 
 void ARTSHUD::DrawHUD()

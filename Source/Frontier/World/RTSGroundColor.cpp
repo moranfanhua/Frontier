@@ -69,9 +69,9 @@ float WaterWeight(const FLayout& Layout, int32 Seed, FVector Point)
 	return SampleGround(Layout, Seed, Point.X / CellSize + Cells * .5, Point.Y / CellSize + Cells * .5).A;
 }
 
-UTexture2D* MakeGroundColor(const FLayout& Layout, int32 Seed)
+TArray<FColor> BakeGroundPixels(const FLayout& Layout, int32 Seed)
 {
-	constexpr int32 Density = 32, Width = Cells * Density;
+	constexpr int32 Density = GroundDensity, Width = GroundWidth;
 	TArray<FColor> Pixels;
 	Pixels.SetNumUninitialized(Width * Width);
 	ParallelFor(Width,
@@ -84,6 +84,14 @@ UTexture2D* MakeGroundColor(const FLayout& Layout, int32 Seed)
 			            Pixels[Y * Width + X] = Color.ToFColorSRGB();
 		            }
 	            });
+	return Pixels;
+}
+
+UTexture2D* UploadGroundColor(const TArray<FColor>& Pixels)
+{
+	check(IsInGameThread());
+	constexpr int32 Width = GroundWidth;
+	check(Pixels.Num() == Width * Width);
 	auto* Texture = UTexture2D::CreateTransient(
 	    Width, Width, PF_B8G8R8A8, NAME_None,
 	    TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Pixels.GetData()), Pixels.Num() * sizeof(FColor)));

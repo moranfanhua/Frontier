@@ -72,56 +72,91 @@ struct FRTSWorldCheck
 			return false;
 		UE_LOG(LogTemp, Display, TEXT("WorldCheck ground=%d display=%d instances=%d layoutHash=%u"), Cells * Cells,
 		       Span * Span, Total, Hash);
-		int32 Roads = 0, Blocked = 0;
-		for (int32 Seed = 0; Seed <= 1000; ++Seed)
+		FLayout Replay;
+		Replay.Generate(Preview->ActiveSeed, Preview->Layout.Type);
+		if (Replay.Tiles != Preview->Layout.Tiles || Replay.Regions != Preview->Layout.Regions ||
+		    Replay.Camps != Preview->Layout.Camps)
+			return false;
+		for (auto Type : {ERTSMapType::Plains, ERTSMapType::Canyon, ERTSMapType::Lakes, ERTSMapType::Forest,
+		                  ERTSMapType::Basin, ERTSMapType::Mountains})
 		{
-			FLayout Plan;
-			Plan.Generate(Seed);
-			if (!Plan.Connected() || Plan.Ore.Num() != 3 || Plan.Crystals.Num() != 3 || Plan.Camps.Num() != 2)
+			int32 Roads = 0, Lakes = 0, Rocks = 0, Woods = 0;
+			UE_LOG(LogTemp, Display, TEXT("WorldCheck testing %s"), *UEnum::GetValueAsString(Type));
+			for (int32 Seed = 0; Seed <= 1000; ++Seed)
 			{
-				UE_LOG(LogTemp, Error, TEXT("WorldCheck layout seed=%d"), Seed);
-				return false;
-			}
-			// 草地和森林本身也可通行。只保留道路和预留草甸，防止支路漏铺仍通过普通连通检查。
-			FLayout Network = Plan;
-			for (auto& Tile : Network.Tiles)
-				if (Tile != Road && Tile != Meadow)
-					Tile = Rock;
-			if (!Network.Connected())
-			{
-				UE_LOG(LogTemp, Error, TEXT("WorldCheck road network seed=%d"), Seed);
-				return false;
-			}
-			for (auto P : Plan.Camps)
-			{
-				if (ShortestDelta(HomeCenter, P).Size2D() < 10000)
+				FLayout Plan;
+				Plan.Generate(Seed, Type);
+				if (!Plan.Connected() || Plan.Ore.Num() != 3 || Plan.Crystals.Num() != 3 || Plan.Camps.Num() != 2)
+				{
+					UE_LOG(LogTemp, Error, TEXT("WorldCheck layout seed=%d"), Seed);
 					return false;
-				// 最大集结偏移约 976 cm。营地周围 5×5 格应对任意进攻方向保持开阔。
-				for (int32 Y = -2; Y <= 2; ++Y)
-					for (int32 X = -2; X <= 2; ++X)
-						if (!Plan.Passable(Index(P + FVector(X * CellSize, Y * CellSize, 0))))
+				}
+				// 草地和森林本身也可通行。只保留道路和预留草甸，防止支路漏铺仍通过普通连通检查。
+				FLayout Network = Plan;
+				for (auto& Tile : Network.Tiles)
+					if (Tile != Road && Tile != Meadow)
+						Tile = Rock;
+				auto Zone = [&](FVector Point) { return Plan.Regions[Index(Point)]; };
+				if (Plan.Type != Type || Zone(HomeCenter) != ERegion::Home || Zone(Plan.Relic) != ERegion::Contested ||
+				    Zone(Plan.Pass.CenterPoint) != ERegion::Contested || Zone(Plan.Ore[1]) != ERegion::Expansion ||
+				    Zone(Plan.Crystals[1]) != ERegion::Expansion || Zone(Plan.Ore[2]) != ERegion::Contested ||
+				    Zone(Plan.Crystals[2]) != ERegion::Contested || Zone(Plan.Camps[0]) != ERegion::Stronghold ||
+				    Zone(Plan.Camps[1]) != ERegion::Stronghold)
+				{
+					UE_LOG(LogTemp, Error, TEXT("WorldCheck regions seed=%d"), Seed);
+					return false;
+				}
+				for (int X = -1; X <= 1; ++X)
+					for (int Y = -2; Y <= 2; ++Y)
+					{
+						const int Id = Index(Plan.Pass.At(X, Y));
+						if (FMath::Abs(Y) == 2 ? Plan.Passable(Id) : Plan.Tiles[Id] != Road)
 						{
-							UE_LOG(LogTemp, Error, TEXT("WorldCheck camp clearance seed=%d"), Seed);
+							UE_LOG(LogTemp, Error, TEXT("WorldCheck pass seed=%d"), Seed);
 							return false;
 						}
-			}
-			for (auto P : {Plan.Ore[0], Plan.Crystals[0]})
-			{
-				const double Distance = ShortestDelta(HomeCenter, P).Size2D();
-				if (Distance < 3500 || Distance > 4500)
+						Network.Tiles[Id] = Rock;
+					}
+				// 封住隘口再验证支路可绕行。
+				if (!Network.Connected())
 				{
-					UE_LOG(LogTemp, Error, TEXT("WorldCheck near resource seed=%d distance=%.1f"), Seed, Distance);
+					UE_LOG(LogTemp, Error, TEXT("WorldCheck road network seed=%d"), Seed);
 					return false;
 				}
-			}
-			if (Seed > 0)
-				for (int32 I = 0; I < Plan.Tiles.Num(); ++I)
+				for (auto P : Plan.Camps)
 				{
-					Roads += Plan.Tiles[I] == Road;
-					Blocked += !Plan.Passable(I);
+					if (ShortestDelta(HomeCenter, P).Size2D() < 10000)
+						return false;
+					// 最大集结偏移约 976 cm。营地周围 5×5 格应对任意进攻方向保持开阔。
+					for (int32 Y = -2; Y <= 2; ++Y)
+						for (int32 X = -2; X <= 2; ++X)
+							if (!Plan.Passable(Index(P + FVector(X * CellSize, Y * CellSize, 0))))
+							{
+								UE_LOG(LogTemp, Error, TEXT("WorldCheck camp clearance seed=%d"), Seed);
+								return false;
+							}
 				}
+				for (auto P : {Plan.Ore[0], Plan.Crystals[0]})
+				{
+					const double Distance = ShortestDelta(HomeCenter, P).Size2D();
+					if (Distance < 3500 || Distance > 4500)
+					{
+						UE_LOG(LogTemp, Error, TEXT("WorldCheck near resource seed=%d distance=%.1f"), Seed, Distance);
+						return false;
+					}
+				}
+				if (Seed > 0)
+					for (int32 I = 0; I < Plan.Tiles.Num(); ++I)
+					{
+						Roads += Plan.Tiles[I] == Road;
+						Lakes += Plan.Tiles[I] == Water;
+						Rocks += Plan.Tiles[I] == Rock;
+						Woods += Plan.Tiles[I] == Forest;
+					}
+			}
+			UE_LOG(LogTemp, Display, TEXT("WorldCheck seeds=1..1000 roads=%d water=%d rock=%d forest=%d"), Roads, Lakes,
+			       Rocks, Woods);
 		}
-		UE_LOG(LogTemp, Display, TEXT("WorldCheck seeds=1..1000 roads=%d blocked=%d"), Roads, Blocked);
 		return true;
 	}
 

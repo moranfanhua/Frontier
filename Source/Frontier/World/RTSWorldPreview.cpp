@@ -9,6 +9,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "World/RTSGroundColor.h"
+#include "Async/Async.h"
 #include "UObject/ConstructorHelpers.h"
 
 using namespace RTSWorld;
@@ -104,9 +105,25 @@ void ARTSWorldPreview::BeginPlay()
 	Sight.Init(0, Cells * Cells);
 	ActiveSeed = Seed ? Seed : FMath::RandRange(1, 999999999);
 	FParse::Value(FCommandLine::Get(), TEXT("WorldSeed="), ActiveSeed);
-	Layout.Generate(ActiveSeed);
+	ERTSMapType Requested = MapType;
+	FString Override;
+	if (FParse::Value(FCommandLine::Get(), TEXT("WorldType="), Override))
+	{
+		const int64 Value = StaticEnum<ERTSMapType>()->GetValueByNameString(Override);
+		if (Value >= 0 && Value <= static_cast<int64>(ERTSMapType::Mountains))
+			Requested = static_cast<ERTSMapType>(Value);
+		else
+			UE_LOG(LogTemp, Warning, TEXT("Unknown WorldType=%s, using level setting"), *Override);
+	}
+	Layout.Generate(ActiveSeed, Requested);
+	UE_LOG(LogTemp, Display, TEXT("RTS layout type=%s pass=%s relic=%s"), *UEnum::GetValueAsString(Layout.Type),
+	       *Layout.Pass.CenterPoint.ToString(), *Layout.Relic.ToString());
 	if (!ensure(Layout.Connected()))
 		return;
+	// 后台任务独占布局快照，不持有 Actor。关卡提前卸载时任务结果随共享状态释放。
+	if (SurfaceMaterial)
+		GroundJob = Async(EAsyncExecution::ThreadPool,
+		                  [Plan = Layout, WorldSeed = ActiveSeed]() { return BakeGroundPixels(Plan, WorldSeed); });
 	FRandomStream Random(ActiveSeed);
 	FRandomStream Detail(ActiveSeed ^ 0x4bd1);
 	TArray<FTransform> Blocks;
@@ -208,19 +225,10 @@ void ARTSWorldPreview::BeginPlay()
 			}
 		}
 
-	// 地面共享世界坐标采样的贴图，岩石、植被等独立模型沿用纯色材质。
-	auto* Surface = SurfaceMaterial ? UMaterialInstanceDynamic::Create(SurfaceMaterial, this) : nullptr;
-	if (Surface)
-	{
-		Surface->SetScalarParameterValue(TEXT("WorldSide"), Side);
-		Surface->SetTextureParameterValue(TEXT("GroundColor"), MakeGroundColor(Layout, ActiveSeed));
-	}
+	// 烘焙期间先用地貌底色显示，碰撞和导航不必等待贴图。
 	for (int32 I = 0; I < Count; ++I)
 	{
-		if (Surface && I <= Road && I != Rock)
-			TerrainLayers[I]->SetMaterial(0, Surface);
-		else
-			TerrainLayers[I]->SetVectorParameterValueOnMaterials(TEXT("Color"), Colors[I]);
+		TerrainLayers[I]->SetVectorParameterValueOnMaterials(TEXT("Color"), Colors[I]);
 		TerrainLayers[I]->AddInstances(Instances[I], false, false, false);
 	}
 	Barriers->SetCanEverAffectNavigation(false);
@@ -239,4 +247,21 @@ void ARTSWorldPreview::BeginPlay()
 		Obstacle->RegisterComponent();
 	}
 	UE_LOG(LogTemp, Display, TEXT("RTS world seed=%d cells=%d"), ActiveSeed, Cells * Cells);
+}
+
+void ARTSWorldPreview::FinishGround()
+{
+	if (!GroundJob.IsValid() || !GroundJob.IsReady())
+		return;
+	auto Pixels = GroundJob.Consume();
+	auto* Surface = UMaterialInstanceDynamic::Create(SurfaceMaterial, this);
+	if (!ensure(Surface))
+		return;
+	Surface->SetScalarParameterValue(TEXT("WorldSide"), Side);
+	Surface->SetTextureParameterValue(TEXT("GroundColor"), UploadGroundColor(Pixels));
+	for (int32 I = 0; I <= Road; ++I)
+		if (I != Rock)
+			TerrainLayers[I]->SetMaterial(0, Surface);
+	bGroundReady = true;
+	UE_LOG(LogTemp, Display, TEXT("RTS ground ready seed=%d width=%d"), ActiveSeed, GroundWidth);
 }

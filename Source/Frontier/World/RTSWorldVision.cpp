@@ -11,6 +11,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Engine/Texture2D.h"
+#include "Misc/App.h"
 
 void ARTSWorldPreview::Survey(APlayerController* PC)
 {
@@ -43,6 +45,39 @@ void ARTSWorldPreview::Survey(APlayerController* PC)
 	}
 }
 
+void ARTSWorldPreview::UploadFog()
+{
+	using namespace RTSWorld;
+	if (Sight == UploadedSight)
+		return;
+	// 渲染线程异步消费像素，上传完成前由清理回调持有快照。
+	auto Pixels = MakeShared<TArray<FColor>, ESPMode::ThreadSafe>();
+	Pixels->Reserve(Sight.Num());
+	for (uint8 State : Sight)
+		Pixels->Emplace(255, 255, 255, State == 0 ? 246 : State == 1 ? 125 : 0);
+	auto* Data = reinterpret_cast<uint8*>(Pixels->GetData());
+	if (!FogTexture)
+	{
+		FogTexture = UTexture2D::CreateTransient(Cells, Cells, PF_B8G8R8A8, NAME_None,
+		                                         TConstArrayView64<uint8>(Data, Pixels->Num() * sizeof(FColor)));
+		FogTexture->SRGB = false;
+		FogTexture->NeverStream = true;
+		FogTexture->AddressX = TA_Wrap;
+		FogTexture->AddressY = TA_Wrap;
+		FogTexture->Filter = TF_Bilinear;
+		FogTexture->UpdateResource();
+	}
+	else if (FApp::CanEverRender())
+	{
+		if (!FogTexture->GetResource())
+			return;
+		static const FUpdateTextureRegion2D Region(0, 0, 0, 0, Cells, Cells);
+		FogTexture->UpdateTextureRegions(0, 1, &Region, Cells * sizeof(FColor), sizeof(FColor), Data,
+		                                 [Pixels](uint8*, const FUpdateTextureRegion2D*) {});
+	}
+	UploadedSight = Sight;
+}
+
 bool ARTSWorldPreview::Concealed(const AActor* Actor) const
 {
 	if (!Actor || Actor->IsA<ARTSRelic>())
@@ -61,7 +96,7 @@ void ARTSWorldPreview::IgnoreImages(FCollisionQueryParams& Query, const AActor* 
 				Query.AddIgnoredActor(Ref.Get());
 }
 
-void ARTSWorldPreview::UpdateImages(APlayerController* PC)
+void ARTSWorldPreview::UpdateImages(APlayerController* PC, bool bRefreshStatic)
 {
 	using namespace RTSWorld;
 	auto Hide = [PC](AActor* Item, bool Hidden)
@@ -75,7 +110,7 @@ void ARTSWorldPreview::UpdateImages(APlayerController* PC)
 	for (auto Ref : Objects)
 	{
 		AActor* Source = Ref.Get();
-		if (!Source)
+		if (!Source || (!bRefreshStatic && !Source->IsA<ARTSUnit>()))
 			continue;
 		const bool Hidden = Concealed(Source);
 		Hide(Source, Hidden);
@@ -138,13 +173,16 @@ void ARTSWorldPreview::UpdateImages(APlayerController* PC)
 void ARTSWorldPreview::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	FinishGround();
 	auto* PC = GetWorld()->GetFirstPlayerController();
 	if (!PC || !PC->GetPawn() || Sight.IsEmpty())
 		return;
-	if (GetWorld()->GetTimeSeconds() >= NextSurvey)
+	const bool bRefreshStatic = GetWorld()->GetTimeSeconds() >= NextSurvey;
+	if (bRefreshStatic)
 	{
 		Survey(PC);
+		UploadFog();
 		NextSurvey = GetWorld()->GetTimeSeconds() + .15f;
 	}
-	UpdateImages(PC);
+	UpdateImages(PC, bRefreshStatic);
 }

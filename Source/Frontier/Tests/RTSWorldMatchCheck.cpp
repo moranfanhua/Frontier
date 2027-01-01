@@ -20,6 +20,7 @@
 #include "NavigationPath.h"
 #include "HAL/IConsoleManager.h"
 #include "UnrealClient.h"
+#include "Engine/Texture2D.h"
 
 namespace WorldMatchTest
 {
@@ -92,6 +93,13 @@ void Run(UWorld* World)
 			      auto* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World, From, To);
 			      return Path && Path->IsValid() && !Path->IsPartial();
 		      };
+		      VERIFY_WORLD(Map->GroundReady() && Map->FogTexture && Map->FogTexture->GetSizeX() == RTSWorld::Cells);
+		      const auto& Pass = Map->Layout.Pass;
+		      VERIFY_WORLD(Reachable(Exit, Pass.At(-4, 0)) && Reachable(Pass.At(4, 0), Map->Layout.Relic));
+		      auto* Crossing =
+		          UNavigationSystemV1::FindPathToLocationSynchronously(World, Pass.At(-4, 0), Pass.At(4, 0));
+		      VERIFY_WORLD(Crossing && Crossing->IsValid() && !Crossing->IsPartial() &&
+		                   Crossing->GetPathLength() < 4500);
 		      for (const auto& Camp : Map->Layout.Camps)
 		      {
 			      VERIFY_WORLD(Reachable(Camp + FVector(435, 215, 0), Exit));
@@ -176,6 +184,11 @@ void Run(UWorld* World)
 			                  [=]()
 			                  {
 				                  VERIFY_WORLD(IsValid(Site) && Site->IsPaid() && Site->Fraction() > 0);
+				                  bool SiteImage = false;
+				                  for (TActorIterator<ARTSWorldImage> It(World); It; ++It)
+					                  if (It->GetOwner() == Site)
+						                  SiteImage = true;
+				                  VERIFY_WORLD(SiteImage);
 				                  VERIFY_WORLD(!IsValid(Rival) || Rival->GetHealthComponent()->GetHealth() < Before);
 				                  for (TActorIterator<ARTSUnit> It(World); It; ++It)
 					                  if (!PC->CanControlActor(*It) && !It->IsDead())
