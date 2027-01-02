@@ -234,10 +234,16 @@ void URTSPlacementComponent::UpdateCursor(bool bConfirm)
 			Cancel();
 		return;
 	}
+	UpdatePreviewAt(Point);
+}
+void URTSPlacementComponent::UpdatePreviewAt(FVector Point)
+{
+	auto* PC = GetOwner<ARTSPlayerController>();
 	const FRotator Rot(0, 90 * QuarterTurns, 0);
 	Preview->SetActorHiddenInGame(false);
 	Preview->SetActorLocationAndRotation(Point, Rot);
-	const double Now = GetWorld()->GetTimeSeconds();
+	// 预览跟随真实时间，战术暂停期间也要重新检查落点。
+	const double Now = GetWorld()->GetRealTimeSeconds();
 	if (Now < NextCheck)
 		return;
 	NextCheck = Now + .075;

@@ -10,11 +10,18 @@
 #include "Buildings/RTSConstructionSite.h"
 #include "Combat/RTSHealthComponent.h"
 #include "Player/RTSPlayerController.h"
+#include "Player/RTSCameraPawn.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "InputActionValue.h"
+#include "World/RTSWorldImage.h"
+#include "Components/CapsuleComponent.h"
 #include "Player/RTSPlacementComponent.h"
 #include "Player/RTSSelectionComponent.h"
 #include "Units/RTSUnit.h"
 #include "World/RTSWorldMap.h"
 #include "EngineUtils.h"
+#include "InputKeyEventArgs.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Misc/FileHelper.h"
 #include "UnrealClient.h"
 #include "HAL/IConsoleManager.h"
@@ -35,6 +42,24 @@ struct FRun
 	int Phase = 0, Ore = 0, Reserved = 0;
 	float Timer = 0, Left = 0;
 	double Food = 0;
+	FVector PausedView;
+	double PausedTime = -1;
+	double MessageStart = -1;
+	TWeakObjectPtr<ARTSUnit> Scout;
+	FVector ScoutStart, CameraStart;
+	TArray<uint8> FrozenSight;
+	TWeakObjectPtr<URTSPlacementComponent> Probe;
+	bool CheckedMirror = false;
+	bool HasMirror(UWorld* W) const
+	{
+		for (TActorIterator<ARTSWorldImage> It(W); It; ++It)
+			if (It->GetOwner() == Scout.Get())
+				if (auto* Capsule = It->FindComponentByClass<UCapsuleComponent>();
+				    Capsule && Capsule->GetComponentLocation().Equals(
+				                   Scout->GetActorLocation() + FVector(RTSWorld::Side, 0, 0), 1.))
+					return true;
+		return false;
+	}
 	bool Peace = FParse::Param(FCommandLine::Get(), TEXT("Peace19"));
 	bool Army = FParse::Param(FCommandLine::Get(), TEXT("Army20"));
 	bool Reload = FParse::Param(FCommandLine::Get(), TEXT("Reload19"));
@@ -118,19 +143,101 @@ struct FRun
 			if (Peace)
 				CHECK_SAVE(!S->Rules.Enabled(0) && !S->Rules.Enabled(2) &&
 				           Mode->WorldMap->Visible(Mode->WorldMap->Layout.Relic));
-			S->Rate(2);
-			S->Rate(0);
-			CHECK_SAVE(S->Tactical && W->IsPaused());
-			CHECK_SAVE(Base->TryTrainUnit(P, ERTSUnitType::Worker) == ERTSTrainResult::Success);
+			auto SendKey = [PC](FKey Key, EInputEvent Event)
+			{ PC->InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, Key, Event, FPlatformTime::Cycles64())); };
+			const FKey BuildKey = S->Settings()->Key(EKeys::B);
+			auto* Camera = Cast<ARTSCameraPawn>(PC->GetPawn());
+			CHECK_SAVE(Camera);
+			if (PausedTime < 0)
+			{
+				S->Rate(2);
+				S->Rate(0);
+				CHECK_SAVE(S->Tactical && W->IsPaused());
+				for (TActorIterator<ARTSUnit> It(W); It; ++It)
+					if (PC->CanControlActor(*It) && It->GetUnitType() == ERTSUnitType::Worker)
+					{
+						PC->FindComponentByClass<URTSSelectionComponent>()->SelectActor(*It, false);
+						break;
+					}
+				CHECK_SAVE(FMath::IsNearlyEqual(Camera->SpringArm->TargetArmLength, 3000.f));
+				FrozenSight = Mode->WorldMap->Sight;
+				PausedView = PC->PlayerCameraManager->GetCameraLocation();
+				PausedTime = S->Time();
+				SendKey(EKeys::W, IE_Pressed);
+				SendKey(BuildKey, IE_Pressed);
+				Timer = 0;
+				return true;
+			}
+			CHECK_SAVE(W->IsPaused() && S->Time() == PausedTime && FrozenSight == Mode->WorldMap->Sight);
 			auto* Placement = PC->FindComponentByClass<URTSPlacementComponent>();
-			for (TActorIterator<ARTSUnit> It(W); It; ++It)
-				if (PC->CanControlActor(*It) && It->GetUnitType() == ERTSUnitType::Worker)
-				{
-					PC->FindComponentByClass<URTSSelectionComponent>()->SelectActor(*It, false);
-					break;
-				}
-			auto* Site = Placement->PlaceAt(1, FVector(110, -675, 0) + S->Rules.Offset(), 0);
+			CHECK_SAVE(Placement && Placement->IsActive());
+			const FVector ValidSpot = FVector(110, -675, 0) + S->Rules.Offset();
+			if (MessageStart < 0)
+			{
+				SendKey(EKeys::W, IE_Released);
+				SendKey(BuildKey, IE_Released);
+				CHECK_SAVE(!PC->PlayerCameraManager->GetCameraLocation().Equals(PausedView, 1.0));
+				Camera->ZoomCamera(FInputActionValue(-100.f));
+				CHECK_SAVE(Camera->DesiredArmLength == 6000.f);
+				CameraStart = Camera->GetActorLocation();
+				for (TActorIterator<ARTSUnit> It(W); It; ++It)
+					if (PC->CanControlActor(*It) && It->GetUnitType() == ERTSUnitType::Scout)
+					{
+						Scout = *It;
+						break;
+					}
+				CHECK_SAVE(Scout.IsValid());
+				ScoutStart = Scout->GetActorLocation();
+				Scout->SetActorLocation(FVector(200 - RTSWorld::Side * .5, 0, 100));
+				Camera->SetActorLocation(FVector(RTSWorld::Side * .5 - 200, 0, CameraStart.Z));
+				CHECK_SAVE(!HasMirror(W));
+				// 用独立的预览组件注入固定落点，避免真实鼠标和 NullRHI 的视口差异。
+				Probe = NewObject<URTSPlacementComponent>(PC);
+				Probe->RegisterComponent();
+				Probe->Open();
+				Probe->Choose(1);
+				CHECK_SAVE(Probe->Preview.IsValid());
+				Probe->NextCheck = 0;
+				Probe->UpdatePreviewAt(Base->GetActorLocation());
+				CHECK_SAVE(!Probe->GetStatus().IsEmpty());
+				Probe->UpdatePreviewAt(ValidSpot);
+				CHECK_SAVE(!Probe->GetStatus().IsEmpty());
+				PC->ShowFeedback(FText::FromString(TEXT("暂停计时测试")));
+				MessageStart = W->GetRealTimeSeconds();
+				CHECK_SAVE(PC->HasActiveFeedback());
+				Timer = 0;
+				return true;
+			}
+			const double Elapsed = W->GetRealTimeSeconds() - MessageStart;
+			if (!CheckedMirror)
+			{
+				CHECK_SAVE(HasMirror(W) && PC->HasActiveFeedback());
+				CHECK_SAVE(Camera->SpringArm->TargetArmLength > 5900.f);
+				Camera->SetActorLocation(CameraStart);
+				Scout->SetActorLocation(ScoutStart);
+				Camera->ZoomCamera(FInputActionValue(15.f));
+				CHECK_SAVE(Probe.IsValid() && Probe->Preview.IsValid());
+				Probe->UpdatePreviewAt(ValidSpot);
+				CHECK_SAVE(Probe->GetStatus().IsEmpty() && Probe->Preview->GetActorLocation().Equals(ValidSpot, 1.));
+				Probe->Cancel();
+				Probe->DestroyComponent();
+				CheckedMirror = true;
+				return true;
+			}
+			if (Elapsed < 3.4)
+			{
+				CHECK_SAVE(PC->HasActiveFeedback());
+				return true;
+			}
+			if (Elapsed < 3.6)
+				return true;
+			CHECK_SAVE(!PC->HasActiveFeedback() && !HasMirror(W));
+			UE_LOG(LogTemp, Display, TEXT("Planning PASS zoom, frozen fog, mirror, preview, feedback (%.2fs)"),
+			       Elapsed);
+			CHECK_SAVE(Base->TryTrainUnit(P, ERTSUnitType::Worker) == ERTSTrainResult::Success);
+			auto* Site = Placement->PlaceAt(1, ValidSpot, 0);
 			CHECK_SAVE(Site);
+			Placement->Cancel();
 			if (Army)
 			{
 				auto* Factory = FRTSArmyCheck::Build(P, FVector(110, 950, 0) + S->Rules.Offset(), true);
@@ -188,6 +295,7 @@ struct FRun
 		}
 		if (Phase == 6)
 		{
+			CHECK_SAVE(Mode->WorldMap->FogTexture);
 			CHECK_SAVE(S->Tactical && S->Speed == 2 && W->IsPaused() && Base->GetTrainingCount() == 1 &&
 			           P->GetTotalPopulation() == 8);
 			float Fraction = 0, Remaining = 0;
