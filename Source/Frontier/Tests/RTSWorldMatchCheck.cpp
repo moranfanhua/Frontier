@@ -18,6 +18,8 @@
 #include "Units/RTSUnitVisual.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "SpineSkeletonAnimationComponent.h"
+#include "SpineAtlasAsset.h"
+#include "SpineSkeletonDataAsset.h"
 #include "Units/RTSUnitDefinition.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
@@ -210,15 +212,24 @@ void Run(UWorld* World)
 		      {
 			      auto* Subject = SoldierShot ? Soldier : Scout;
 			      const FString Prefix = SoldierShot ? TEXT("Soldier") : TEXT("Scout");
-			      auto Shot = [Prefix](const TCHAR* Name)
-			      { FScreenshotRequest::RequestScreenshot(Prefix + Name + TEXT(".png"), false, false); };
+			      const bool Sequence = SoldierShot && FParse::Param(FCommandLine::Get(), TEXT("SoldierSequence"));
+			      auto Shot = [Prefix, Sequence](const TCHAR* Name)
+			      {
+				      if (!Sequence)
+					      FScreenshotRequest::RequestScreenshot(Prefix + Name + TEXT(".png"), false, false);
+			      };
 			      auto* View = Subject->FindComponentByClass<URTSUnitRenderer>();
 			      auto* Anim = Subject->FindComponentByClass<USpineSkeletonAnimationComponent>();
 			      APawn* Camera = PC->GetPawn();
 			      auto* Arm = Camera->FindComponentByClass<USpringArmComponent>();
 			      VERIFY_WORLD(View && Anim && Arm && View->GetNumSections() > 0);
-			      auto Playing = [Anim, Prefix](const TCHAR* Expected)
+			      const auto* InitialAtlas = Anim->Atlas;
+			      const auto* InitialData = Anim->SkeletonData;
+			      auto Playing = [Anim, Prefix, SoldierShot, InitialAtlas, InitialData](const TCHAR* Expected)
 			      {
+				      // A matching clip name alone does not catch a mid-stride change of outfit.
+				      if (SoldierShot && (Anim->Atlas != InitialAtlas || Anim->SkeletonData != InitialData))
+					      return false;
 				      auto* Entry = Anim->GetTrack(0);
 				      if (!Entry)
 					      return false;
@@ -229,6 +240,16 @@ void Run(UWorld* World)
 				      UE_LOG(LogTemp, Display, TEXT("%sShot %s %.2fs"), *Prefix, *Clip, Seconds);
 				      return Clip == Expected && Seconds > .1f;
 			      };
+			      if (Sequence)
+			      {
+				      for (int32 Frame = 0; Frame < 190; ++Frame)
+					      Later(.2f + (Frame + .5f) / 30.f,
+					            [Frame]()
+					            {
+						            FScreenshotRequest::RequestScreenshot(
+						                FString::Printf(TEXT("SkadiTake%03d.png"), Frame), false, false);
+					            });
+			      }
 			      Camera->SetActorTickEnabled(false);
 			      Arm->TargetArmLength = 800;
 			      Camera->SetActorLocation(FVector(15500, 0, 90));
