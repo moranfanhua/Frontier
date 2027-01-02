@@ -211,6 +211,14 @@ void Run(UWorld* World)
 		      if (SoldierShot || FParse::Param(FCommandLine::Get(), TEXT("ScoutShot")))
 		      {
 			      auto* Subject = SoldierShot ? Soldier : Scout;
+			      if (SoldierShot)
+			      {
+				      // The legacy shot uses a transient fixture. No live unit type owns this rig.
+				      auto* Fixture = DuplicateObject<URTSUnitDefinition>(Soldier->GetDefinition(), Soldier);
+				      Fixture->VisualConfig = TSoftObjectPtr<URTSUnitVisual>(
+				          FSoftObjectPath(TEXT("/Game/RTS/Units/Soldier/DA_Soldier_Skadi.DA_Soldier_Skadi")));
+				      VERIFY_WORLD(Subject->ApplyUnitDefinition(Fixture));
+			      }
 			      const FString Prefix = SoldierShot ? TEXT("Soldier") : TEXT("Scout");
 			      const bool Sequence = SoldierShot && FParse::Param(FCommandLine::Get(), TEXT("SoldierSequence"));
 			      auto Shot = [Prefix, Sequence](const TCHAR* Name)
@@ -222,7 +230,7 @@ void Run(UWorld* World)
 			      auto* Anim = Subject->FindComponentByClass<USpineSkeletonAnimationComponent>();
 			      APawn* Camera = PC->GetPawn();
 			      auto* Arm = Camera->FindComponentByClass<USpringArmComponent>();
-			      VERIFY_WORLD(View && Anim && Arm && View->GetNumSections() > 0);
+			      VERIFY_WORLD(View && Anim && Arm);
 			      const auto* InitialAtlas = Anim->Atlas;
 			      const auto* InitialData = Anim->SkeletonData;
 			      auto Playing = [Anim, Prefix, SoldierShot, InitialAtlas, InitialData](const TCHAR* Expected)
@@ -258,7 +266,8 @@ void Run(UWorld* World)
 			      Later(.6f,
 			            [=]()
 			            {
-				            VERIFY_WORLD(Playing(SoldierShot ? TEXT("Idle") : TEXT("Relax")));
+				            VERIFY_WORLD(View->GetNumSections() > 0 &&
+				                         Playing(SoldierShot ? TEXT("Idle") : TEXT("Relax")));
 				            Shot(TEXT("Idle"));
 			            });
 			      Later(1, [=]() { Subject->MoveToLocationCommand(FVector(15500, 240, 0)); });

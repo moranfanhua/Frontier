@@ -1,10 +1,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "RTSArmyFixture.h"
+#if WITH_EDITOR
+#include "AssetCompilingManager.h"
+#endif
 #include "Buildings/Extractor.h"
 #include "Buildings/RTSIndustry.h"
 #include "Buildings/RTSPlanter.h"
 #include "Buildings/RTSBuildingModel.h"
-#include "Combat/RTSAttackComponent.h"
 #include "Combat/RTSHealthComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
@@ -63,17 +65,20 @@ void FRTSArmyCheck::CheckArt(UWorld* W)
 	}
 	TArray<ARTSUnit*> CastList;
 	using T = ERTSUnitType;
-	for (auto Type : {T::Civilian, T::Scout, T::Soldier, T::Soldier})
+	for (auto Type : {T::Civilian, T::Scout, T::Soldier, T::Worker})
 	{
 		auto* Def = URTSUnitCatalog::Find(Type);
 		VERIFY_ART(Def);
 		auto* U = W->SpawnActor<ARTSUnit>(Def->UnitClass, FVector(-150, 2610 + 260. * CastList.Num(), 90),
 		                                  FRotator(0, 90, 0));
 		VERIFY_ART(U);
-		if (CastList.Num() == 3)
+		if (CastList.Num() == 2)
 		{
+			auto* Assault = URTSUnitCatalog::Find(T::Assault);
+			VERIFY_ART(Assault && Assault->VisualConfig.IsNull() && Def->VisualConfig.IsNull());
 			Def = DuplicateObject<URTSUnitDefinition>(Def, U);
-			Def->VisualConfig = Mode->Director->Rules->Enemies[int(ERTSHostile::Infantry)].VisualConfig;
+			Def->VisualConfig = TSoftObjectPtr<URTSUnitVisual>(
+			    FSoftObjectPath(TEXT("/Game/RTS/Units/Soldier/DA_Soldier_Skadi.DA_Soldier_Skadi")));
 		}
 		VERIFY_ART(U->ApplyUnitDefinition(Def));
 		VERIFY_ART(U->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("FieldKit")).IsEmpty());
@@ -81,6 +86,10 @@ void FRTSArmyCheck::CheckArt(UWorld* W)
 		VERIFY_ART(Anim && (Type == T::Scout || (Anim->HasAnimation(TEXT("Move")) && Anim->HasAnimation(TEXT("Die")))));
 		CastList.Add(U);
 	}
+#if WITH_EDITOR
+	if (FApp::CanEverRender())
+		FAssetCompilingManager::Get().FinishAllCompilation();
+#endif
 	auto Later = [W](float Seconds, TFunction<void()> Job)
 	{
 		FTimerHandle Handle;
@@ -107,8 +116,7 @@ void FRTSArmyCheck::CheckArt(UWorld* W)
 		      auto* Miner = CastList.Last();
 		      auto* Anim = Miner->FindComponentByClass<USpineSkeletonAnimationComponent>();
 		      VERIFY_ART(Anim->HasAnimation(TEXT("Attack")));
-		      Miner->SetAttacking(true);
-		      Miner->FindComponentByClass<URTSAttackComponent>()->OnAttackStarted.Broadcast();
+		      Miner->SetConstructing(true);
 		      CastList[0]->GetHealthComponent()->ApplyDamage(10000);
 	      });
 	Later(2.6f,

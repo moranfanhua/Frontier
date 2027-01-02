@@ -664,7 +664,11 @@ struct FRTSSnapshotCodec
 			Camera->SetActorTransform(Pose);
 			Camera->SpringArm->TargetArmLength = Camera->DesiredArmLength;
 			P->RefreshPopulation();
-			Map->Survey(W->GetFirstPlayerController());
+			// 暂停存档可能在恢复后一直不触发下一次调查，立即同步新世界的显示层。
+			auto* PC = W->GetFirstPlayerController();
+			Map->Survey(PC);
+			Map->UploadFog();
+			Map->UpdateImages(PC, true);
 			for (auto& Order : Orders)
 				Order();
 		}

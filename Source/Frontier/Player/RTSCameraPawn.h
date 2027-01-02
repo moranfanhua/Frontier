@@ -13,10 +13,16 @@ class UInputMappingContext;
 class UInputAction;
 struct FInputActionValue;
 
+namespace SaveTest
+{
+struct FRun;
+}
+
 UCLASS()
 class FRONTIER_API ARTSCameraPawn : public APawn
 {
 	GENERATED_BODY()
+	friend struct SaveTest::FRun;
 	friend struct FRTSSnapshotCodec;
 
 public:
@@ -76,7 +82,7 @@ private:
 
 	// 最大缩放距离
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Zoom", meta = (ClampMin = "1.0"))
-	float MaxZoomLength = 3000.f;
+	float MaxZoomLength = 6000.f;
 
 	// 每次滚轮缩放距离
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Zoom", meta = (ClampMin = "1.0"))

@@ -26,7 +26,6 @@ void FRTSArmyCheck::Run(UWorld* W)
 	    !FParse::Param(FCommandLine::Get(), TEXT("FrontierArmyTest")) || W->GetMapName() != TEXT("RTSTestMap"))
 		return;
 	using T = ERTSUnitType;
-	using K = ERTSTech;
 	auto* PC = W->GetFirstPlayerController<ARTSPlayerController>();
 	auto* P = PC->GetPlayerState<ARTSPlayerState>();
 	auto* R = P->GetResearch();
@@ -44,7 +43,7 @@ void FRTSArmyCheck::Run(UWorld* W)
 	auto* F = Build(P, {1200, -1200, 0}, true);
 	ARMY(B && F && !B->FindTrainableUnit(T::Heavy) && !F->FindTrainableUnit(T::Tank));
 	for (auto& D : C->Units)
-		for (K Key : D->RequiresTech)
+		for (ERTSTech Key : D->RequiresTech)
 			Unlock(P, Key);
 	ARMY(B->GetTrainableDefinitions().Num() == 7 && F->GetTrainableDefinitions().Num() == 3 &&
 	     HQ->GetTrainableDefinitions().Num() == 4);
@@ -59,10 +58,10 @@ void FRTSArmyCheck::Run(UWorld* W)
 	ARMY(!B->TryCancelTraining(P, ID) && F->TryCancelTraining(P, ID) && P->GetReservedPopulation() == 0);
 	ARMY(Order(F, T::Tank) && Order(B, T::Medic) && Order(HQ->Production, T::Engineer));
 	ARMY(P->GetTotalPopulation() == 8 && P->GetReservedPopulation() == 4);
-	Unlock(P, K::Robotics);
+	Unlock(P, ERTSTech::Robotics);
 	ARMY(F->FindTrainableUnit(T::Tank)->Crew(R) == 1);
-	Unlock(P, K::Automation);
-	Unlock(P, K::Quantum);
+	Unlock(P, ERTSTech::Automation);
+	Unlock(P, ERTSTech::Quantum);
 	Supply(P);
 	ARMY(Order(F, T::ArmoredCar) && P->GetReservedPopulation() == 4);
 	PC->FindComponentByClass<URTSSelectionComponent>()->SelectActor(B->GetOwner(), false);

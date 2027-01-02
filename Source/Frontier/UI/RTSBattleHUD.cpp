@@ -248,7 +248,7 @@ class SRTSBattleHUD final : public SLeafWidget
 			}
 		if (PC->GetRelic() && PC->GetRelic()->GetCaptureState() == ERTSRelicState::Contested)
 			A.Add(Contest);
-		if (!PC->Feedback.IsEmpty() && PC->GetWorld()->GetTimeSeconds() < PC->FeedbackUntil)
+		if (PC->HasActiveFeedback())
 			A.Add(Message);
 		return A;
 	}
@@ -923,7 +923,7 @@ public:
 				       : Done == Tasks.Num() ? Accent
 				                             : Grey);
 			Box(X + 32, Y + 618, 1016, 1, Edge, 2);
-			if (PC->GetWorld()->GetTimeSeconds() < PC->FeedbackUntil)
+			if (PC->HasActiveFeedback())
 				Label(X + 40, Y + 658, PC->Feedback.ToString(), 14, Gold);
 			else if (!Victory->Record.IsEmpty())
 				Label(X + 40, Y + 658, Victory->Record, 14, Mint);
@@ -1650,7 +1650,7 @@ public:
 			Box(x, y, width, 44, Ink, 7);
 			Label(x + 16, y + 22, Hot->Tip, 13, White, false, 8);
 		}
-		if (!PC->Feedback.IsEmpty() && PC->GetWorld()->GetTimeSeconds() < PC->FeedbackUntil && !Muted.Contains(Message))
+		if (PC->HasActiveFeedback() && !Muted.Contains(Message))
 		{
 			auto s = PC->Feedback.ToString();
 			float width = Measure->Measure(FStringView(s), Font(13, false)).X / Z + 36;

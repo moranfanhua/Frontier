@@ -189,6 +189,14 @@ void ARTSWorldMap::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	FinishGround();
 	auto* PC = GetWorld()->GetFirstPlayerController();
+	if (GetWorld()->IsPaused())
+	{
+		// 战术暂停只同步镜头附近的周期镜像，不重新调查视野或推进迷雾。
+		const auto* Session = URTSGameInstance::Get(GetWorld());
+		if (Session && Session->Tactical && !Session->Open && PC && PC->GetPawn() && !Sight.IsEmpty())
+			UpdateImages(PC, false);
+		return;
+	}
 	if (!PC || !PC->GetPawn() || Sight.IsEmpty())
 		return;
 	const bool bRefreshStatic = GetWorld()->GetTimeSeconds() >= NextSurvey;

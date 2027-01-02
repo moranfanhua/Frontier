@@ -15,10 +15,16 @@ class URTSSelectionWidget;
 class URTSCommandComponent;
 enum class ERTSBattleResult : uint8;
 
+namespace SaveTest
+{
+struct FRun;
+}
+
 UCLASS()
 class FRONTIER_API ARTSPlayerController : public APlayerController
 {
 	GENERATED_BODY()
+	friend struct SaveTest::FRun;
 	friend class URTSGameInstance;
 
 public:
@@ -84,7 +90,8 @@ private:
 	bool bTrainingOpen = false;
 	uint32 FeedbackRevision = 0;
 	FText Feedback;
-	double FeedbackUntil = 0;
+	double FeedbackUntilRealTime = 0;
+	bool HasActiveFeedback() const;
 	TWeakObjectPtr<class ARTSPlayerState> FeedbackSource;
 	void BindFeedback();
 	void ShowFeedback(const FText& Message);

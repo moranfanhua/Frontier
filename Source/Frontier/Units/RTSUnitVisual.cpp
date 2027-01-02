@@ -152,7 +152,11 @@ void URTSUnitRenderer::PlayOnce(const FString& Clip)
 	const auto State = GetOwner<ARTSUnit>()->GetUnitState();
 	if (State != ERTSUnitState::Dead && Animation->HasAnimation(Clip))
 	{
-		Animation->SetAnimation(0, Clip, false);
+		auto* Entry = Animation->SetAnimation(0, Clip, false);
+		// A faster unit must finish the swing before the next attack restarts the track.
+		const auto* Def = GetOwner<ARTSUnit>()->GetDefinition();
+		if (Entry && Clip == Visual->Attack && Def && Def->AttackInterval > 0.f)
+			Entry->SetTimeScale(FMath::Max(1.f, Animation->GetAnimationDuration(Clip) / Def->AttackInterval));
 		Animation->AddAnimation(0, Loop(State), true, 0.f);
 	}
 }
