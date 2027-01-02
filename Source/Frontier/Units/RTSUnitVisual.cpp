@@ -70,7 +70,7 @@ void URTSUnitRenderer::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	if (!Visual || !Animation)
 		return;
 	const double Side = GetOwner()->GetActorForwardVector().Y;
-	if (FMath::Abs(Side) > .05)
+	if (!GetOwner<ARTSUnit>()->IsDead() && FMath::Abs(Side) > .05)
 		SetRelativeScale3D(FVector(Side < 0 ? -Visual->Scale : Visual->Scale, Visual->Scale, Visual->Scale));
 	const bool Enemy = GetOwner()->FindComponentByClass<URTSRaiderComponent>() ||
 	                   GetOwner()->FindComponentByClass<URTSGuardComponent>();
@@ -91,6 +91,20 @@ void URTSUnitRenderer::StateChanged(ERTSUnitState State)
 {
 	if (State == ERTSUnitState::Dead)
 	{
+		if (Visual->DeathAtlas && Visual->DeathSkeletonData && !Visual->DeathAtlas->atlasPages.IsEmpty() &&
+		    !Visual->DeathAtlas->atlasPages.Contains(nullptr))
+		{
+			Animation->Atlas = Visual->DeathAtlas;
+			Animation->SkeletonData = Visual->DeathSkeletonData;
+			// HasAnimation refreshes the native skeleton after an asset change.
+			if (Animation->HasAnimation(Visual->Death))
+				SetRelativeScale3D(GetRelativeScale3D() * Visual->DeathScaleMultiplier);
+			else
+			{
+				Animation->Atlas = Visual->Atlas;
+				Animation->SkeletonData = Visual->SkeletonData;
+			}
+		}
 		Animation->SetAnimation(0, Animation->HasAnimation(Visual->Death) ? Visual->Death : Visual->Idle, false);
 		return;
 	}

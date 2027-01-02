@@ -32,6 +32,14 @@ public:
 	FString Hit = TEXT("hit");
 	UPROPERTY(EditAnywhere, Category = "Animations")
 	FString Death = TEXT("death");
+
+	// Optional separate rig for units whose locomotion skeleton lacks a death animation.
+	UPROPERTY(EditAnywhere, Category = "Spine|Death")
+	TObjectPtr<USpineAtlasAsset> DeathAtlas;
+	UPROPERTY(EditAnywhere, Category = "Spine|Death")
+	TObjectPtr<USpineSkeletonDataAsset> DeathSkeletonData;
+	UPROPERTY(EditAnywhere, Category = "Spine|Death", meta = (ClampMin = "0.001"))
+	float DeathScaleMultiplier = 1.f;
 };
 
 UCLASS()

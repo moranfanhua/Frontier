@@ -15,6 +15,9 @@
 #include "Player/RTSSelectionComponent.h"
 #include "Player/RTSPlacementComponent.h"
 #include "Units/RTSUnit.h"
+#include "Units/RTSUnitVisual.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "SpineSkeletonAnimationComponent.h"
 #include "Units/RTSUnitDefinition.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
@@ -202,6 +205,59 @@ void Run(UWorld* World)
 		      VERIFY_WORLD(Map->Generation && !Map->Generation->HasAnyFlags(RF_ClassDefaultObject));
 		      VERIFY_WORLD(Map->Vision && !Map->Vision->HasAnyFlags(RF_ClassDefaultObject));
 		      VERIFY_WORLD(Map->Concealed(Rival));
+		      if (FParse::Param(FCommandLine::Get(), TEXT("ScoutShot")))
+		      {
+			      auto* View = Scout->FindComponentByClass<URTSUnitRenderer>();
+			      auto* Anim = Scout->FindComponentByClass<USpineSkeletonAnimationComponent>();
+			      APawn* Camera = PC->GetPawn();
+			      auto* Arm = Camera->FindComponentByClass<USpringArmComponent>();
+			      VERIFY_WORLD(View && Anim && Arm && View->GetNumSections() > 0);
+			      auto Playing = [Anim](const TCHAR* Expected)
+			      {
+				      auto* Entry = Anim->GetTrack(0);
+				      if (!Entry)
+					      return false;
+				      FString Clip;
+				      float Seconds = 0;
+				      Entry->ProcessEvent(Entry->FindFunctionChecked(TEXT("getAnimationName")), &Clip);
+				      Entry->ProcessEvent(Entry->FindFunctionChecked(TEXT("GetTrackTime")), &Seconds);
+				      UE_LOG(LogTemp, Display, TEXT("ScoutShot %s %.2fs"), *Clip, Seconds);
+				      return Clip == Expected && Seconds > .1f;
+			      };
+			      Camera->SetActorTickEnabled(false);
+			      Arm->TargetArmLength = 800;
+			      Camera->SetActorLocation(FVector(15500, 0, 90));
+			      Scout->SetActorLocation(FVector(15500, -180, 90));
+			      Scout->SetActorRotation(FRotator(0, 90, 0));
+			      Later(.6f,
+			            [=]()
+			            {
+				            VERIFY_WORLD(Playing(TEXT("Relax")));
+				            FScreenshotRequest::RequestScreenshot(TEXT("ScoutIdle.png"), false, false);
+			            });
+			      Later(1, [=]() { Scout->MoveToLocationCommand(FVector(15500, 240, 0)); });
+			      Later(1.65f,
+			            [=]()
+			            {
+				            VERIFY_WORLD(Scout->GetUnitState() == ERTSUnitState::Moving && Playing(TEXT("Move")) &&
+				                         View->GetNumSections() > 0);
+				            FScreenshotRequest::RequestScreenshot(TEXT("ScoutMove.png"), false, false);
+			            });
+			      Later(3, [=]() { Scout->GetHealthComponent()->ApplyDamage(10000); });
+			      Later(3.4f,
+			            [=]()
+			            {
+				            VERIFY_WORLD(Scout->IsDead() && Playing(TEXT("Die")) && View->GetNumSections() > 0);
+				            FScreenshotRequest::RequestScreenshot(TEXT("ScoutDie.png"), false, false);
+			            });
+			      Later(5,
+			            []()
+			            {
+				            UE_LOG(LogTemp, Display, TEXT("ScoutShot PASS"));
+				            FPlatformMisc::RequestExit(false);
+			            });
+			      return;
+		      }
 		      Scout->SetActorLocation(FVector(15500, 0, 90));
 		      Worker->SetActorLocation(FVector(0, 15400, 90));
 		      PC->GetPawn()->SetActorLocation(FVector(15900, 0, 100));
