@@ -64,6 +64,7 @@ public:
 	{
 		return UnitDefinition;
 	}
+	void RefreshVisual();
 	void RefreshAppearance()
 	{
 		RefreshStateColor(UnitState);

@@ -36,6 +36,7 @@ struct FRTSArmyCheck
 		S->Completed(P);
 		return Q;
 	}
+	static void CheckArt(UWorld* W);
 	static void Run(UWorld* W);
 };
 #endif

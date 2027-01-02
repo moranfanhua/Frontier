@@ -1,4 +1,5 @@
 #include "RTSConstructionSite.h"
+#include "RTSBuildingModel.h"
 #include "World/RTSSpace.h"
 #include "RTSResearchLab.h"
 #include "Match/RTSPopulationGrowthComponent.h"
@@ -88,6 +89,13 @@ void ARTSConstructionSite::SetPreview(bool Allowed, bool Affordable)
 }
 void ARTSConstructionSite::Paint()
 {
+	if (bComplete && !FinishedModel)
+		FinishedModel = FRTSBuildingModel::Attach(this, NodeMesh);
+	if (FinishedModel)
+	{
+		FinishedModel->SetHiddenInGame(!bComplete);
+		NodeMesh->SetHiddenInGame(bComplete);
+	}
 	const double Height = bComplete ? 10 : bPaid ? 45 : 12;
 	NodeMesh->SetRelativeTransform(
 	    FTransform(FRotator::ZeroRotator, {0, 0, Height / 2}, {Size.X / 100, Size.Y / 100, Height / 100}));
@@ -96,7 +104,7 @@ void ARTSConstructionSite::Paint()
 	                                              : FLinearColor(.055f, .47f, .89f));
 	for (int32 i = 0; i < Parts.Num(); ++i)
 	{
-		Parts[i]->SetHiddenInGame(!bComplete);
+		Parts[i]->SetHiddenInGame(!bComplete || FinishedModel != nullptr);
 		if (bComplete)
 		{
 			SiteVisual::Tint(Parts[i], Palette[i]);

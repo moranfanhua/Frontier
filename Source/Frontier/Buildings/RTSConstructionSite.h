@@ -137,6 +137,8 @@ private:
 	bool bUpgraded = false;
 	void Work();
 	void Paint();
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> FinishedModel;
 	void Killed();
 	bool ClearFootprint();
 };

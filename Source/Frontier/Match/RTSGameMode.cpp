@@ -333,6 +333,7 @@ void ARTSGameMode::StartColony()
 		auto* OwnerInfo = Unit->FindComponentByClass<URTSOwnershipComponent>();
 		// 复制运行时配置，避免改写共享的士兵数据资产。
 		auto* Stats = DuplicateObject<URTSUnitDefinition>(Soldier, Unit);
+		Stats->VisualConfig.Reset();
 		Stats->MaxHealth = Post.MaxHealth;
 		Stats->AttackRange = 180.f;
 		Stats->AttackDamage = Post.Damage;

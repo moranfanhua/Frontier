@@ -291,6 +291,8 @@ struct FRTSSnapshotCodec
 			if (!Source)
 				return false;
 			Def = DuplicateObject<URTSUnitDefinition>(Source, U);
+			if (G || R)
+				Def->VisualConfig.Reset();
 		}
 		A << Def->MaxHealth << Def->AttackDamage << Def->AttackRange << Def->AttackInterval << Def->AttackWindup
 		  << Def->MoveSpeed << Def->PopulationCost;
@@ -341,6 +343,11 @@ struct FRTSSnapshotCodec
 				Def->DisplayName = FText::FromString((Raider->Elite ? FString(TEXT("精英·")) : FString()) + Spec.Title);
 				Raider->RegisterComponent();
 				Raider->Setup(Spec);
+				if (!Spec.VisualConfig.IsNull())
+				{
+					Def->VisualConfig = Spec.VisualConfig;
+					U->RefreshVisual();
+				}
 			}
 			A << Raider->Distance << Raider->Last << Raider->LastHP << Raider->Detonated;
 			Deadline(Raider->NextOrder);

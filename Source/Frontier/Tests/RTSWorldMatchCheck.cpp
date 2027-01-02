@@ -15,6 +15,11 @@
 #include "Player/RTSSelectionComponent.h"
 #include "Player/RTSPlacementComponent.h"
 #include "Units/RTSUnit.h"
+#include "Units/RTSUnitVisual.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "SpineSkeletonAnimationComponent.h"
+#include "SpineAtlasAsset.h"
+#include "SpineSkeletonDataAsset.h"
 #include "Units/RTSUnitDefinition.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
@@ -202,6 +207,127 @@ void Run(UWorld* World)
 		      VERIFY_WORLD(Map->Generation && !Map->Generation->HasAnyFlags(RF_ClassDefaultObject));
 		      VERIFY_WORLD(Map->Vision && !Map->Vision->HasAnyFlags(RF_ClassDefaultObject));
 		      VERIFY_WORLD(Map->Concealed(Rival));
+		      const bool SoldierShot = FParse::Param(FCommandLine::Get(), TEXT("SoldierShot"));
+		      if (SoldierShot || FParse::Param(FCommandLine::Get(), TEXT("ScoutShot")))
+		      {
+			      auto* Subject = SoldierShot ? Soldier : Scout;
+			      if (SoldierShot)
+			      {
+				      // The legacy shot uses a transient fixture. No live unit type owns this rig.
+				      auto* Fixture = DuplicateObject<URTSUnitDefinition>(Soldier->GetDefinition(), Soldier);
+				      Fixture->VisualConfig = TSoftObjectPtr<URTSUnitVisual>(
+				          FSoftObjectPath(TEXT("/Game/RTS/Units/Soldier/DA_Soldier_Skadi.DA_Soldier_Skadi")));
+				      VERIFY_WORLD(Subject->ApplyUnitDefinition(Fixture));
+			      }
+			      const FString Prefix = SoldierShot ? TEXT("Soldier") : TEXT("Scout");
+			      const bool Sequence = SoldierShot && FParse::Param(FCommandLine::Get(), TEXT("SoldierSequence"));
+			      auto Shot = [Prefix, Sequence](const TCHAR* Name)
+			      {
+				      if (!Sequence)
+					      FScreenshotRequest::RequestScreenshot(Prefix + Name + TEXT(".png"), false, false);
+			      };
+			      auto* View = Subject->FindComponentByClass<URTSUnitRenderer>();
+			      auto* Anim = Subject->FindComponentByClass<USpineSkeletonAnimationComponent>();
+			      APawn* Camera = PC->GetPawn();
+			      auto* Arm = Camera->FindComponentByClass<USpringArmComponent>();
+			      VERIFY_WORLD(View && Anim && Arm);
+			      const auto* InitialAtlas = Anim->Atlas;
+			      const auto* InitialData = Anim->SkeletonData;
+			      auto Playing = [Anim, Prefix, SoldierShot, InitialAtlas, InitialData](const TCHAR* Expected)
+			      {
+				      // A matching clip name alone does not catch a mid-stride change of outfit.
+				      if (SoldierShot && (Anim->Atlas != InitialAtlas || Anim->SkeletonData != InitialData))
+					      return false;
+				      auto* Entry = Anim->GetTrack(0);
+				      if (!Entry)
+					      return false;
+				      FString Clip;
+				      float Seconds = 0;
+				      Entry->ProcessEvent(Entry->FindFunctionChecked(TEXT("getAnimationName")), &Clip);
+				      Entry->ProcessEvent(Entry->FindFunctionChecked(TEXT("GetTrackTime")), &Seconds);
+				      UE_LOG(LogTemp, Display, TEXT("%sShot %s %.2fs"), *Prefix, *Clip, Seconds);
+				      return Clip == Expected && Seconds > .1f;
+			      };
+			      if (Sequence)
+			      {
+				      for (int32 Frame = 0; Frame < 190; ++Frame)
+					      Later(.2f + (Frame + .5f) / 30.f,
+					            [Frame]()
+					            {
+						            FScreenshotRequest::RequestScreenshot(
+						                FString::Printf(TEXT("SkadiTake%03d.png"), Frame), false, false);
+					            });
+			      }
+			      Camera->SetActorTickEnabled(false);
+			      Arm->TargetArmLength = 800;
+			      Camera->SetActorLocation(FVector(15500, 0, 90));
+			      Subject->SetActorLocation(FVector(15500, -180, 90));
+			      Subject->SetActorRotation(FRotator(0, 90, 0));
+			      Later(.6f,
+			            [=]()
+			            {
+				            VERIFY_WORLD(View->GetNumSections() > 0 &&
+				                         Playing(SoldierShot ? TEXT("Idle") : TEXT("Relax")));
+				            Shot(TEXT("Idle"));
+			            });
+			      Later(1, [=]() { Subject->MoveToLocationCommand(FVector(15500, 240, 0)); });
+			      Later(1.65f,
+			            [=]()
+			            {
+				            VERIFY_WORLD(Subject->GetUnitState() == ERTSUnitState::Moving && Playing(TEXT("Move")) &&
+				                         View->GetNumSections() > 0);
+				            Shot(TEXT("Move"));
+			            });
+			      if (SoldierShot)
+			      {
+				      VERIFY_WORLD(!Rival->FindComponentByClass<URTSUnitRenderer>());
+				      Rival->FindComponentByClass<URTSGuardComponent>()->DestroyComponent();
+				      const int32 HP = Rival->GetHealthComponent()->GetHealth();
+				      Later(2.6f,
+				            [=]()
+				            {
+					            VERIFY_WORLD(Playing(TEXT("Idle")));
+					            Subject->SetActorLocation(FVector(15500, -75, 90));
+					            Rival->SetActorLocation(FVector(15500, 75, 90));
+					            VERIFY_WORLD(Subject->FindComponentByClass<URTSAttackComponent>()->TryAttack(Rival));
+				            });
+				      Later(
+				          3.4f, [=]()
+				          { VERIFY_WORLD(Playing(TEXT("Attack")) && Rival->GetHealthComponent()->GetHealth() == HP); });
+				      Later(3.53f,
+				            [=]()
+				            {
+					            VERIFY_WORLD(Playing(TEXT("Attack")) &&
+					                         Rival->GetHealthComponent()->GetHealth() ==
+					                             HP - Subject->GetDefinition()->AttackDamage);
+					            Shot(TEXT("Attack"));
+				            });
+				      Later(
+				          4.6f, [=]()
+				          { VERIFY_WORLD(Playing(TEXT("Attack")) && Rival->GetHealthComponent()->GetHealth() < HP); });
+				      Later(5.2f,
+				            [=]()
+				            {
+					            VERIFY_WORLD(Rival->GetHealthComponent()->GetHealth() ==
+					                         HP - 2 * Subject->GetDefinition()->AttackDamage);
+				            });
+			      }
+			      const float DeathTime = SoldierShot ? 5.4f : 3.f;
+			      Later(DeathTime, [=]() { Subject->GetHealthComponent()->ApplyDamage(10000); });
+			      Later(DeathTime + .4f,
+			            [=]()
+			            {
+				            VERIFY_WORLD(Subject->IsDead() && Playing(TEXT("Die")) && View->GetNumSections() > 0);
+				            Shot(TEXT("Die"));
+			            });
+			      Later(DeathTime + 2,
+			            [Prefix]()
+			            {
+				            UE_LOG(LogTemp, Display, TEXT("%sShot PASS"), *Prefix);
+				            FPlatformMisc::RequestExit(false);
+			            });
+			      return;
+		      }
 		      Scout->SetActorLocation(FVector(15500, 0, 90));
 		      Worker->SetActorLocation(FVector(0, 15400, 90));
 		      PC->GetPawn()->SetActorLocation(FVector(15900, 0, 100));

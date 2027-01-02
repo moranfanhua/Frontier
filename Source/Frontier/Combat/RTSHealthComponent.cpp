@@ -64,6 +64,8 @@ int32 URTSHealthComponent::ApplyDamage(int32 Amount, AActor* Source)
 	// 广播期间监听者可能再次造成伤害，先记录本次是否致死。
 	const bool bLethal = IsDead();
 	OnHealthChanged.Broadcast(Health, MaxHealth, Source);
+	if (Applied > 0 && !bLethal && !IsDead())
+		OnSurvivedHit.Broadcast();
 	if (bLethal)
 	{
 		OnDeath.Broadcast();

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "Buildings/RTSBuildingModel.h"
 #include "RTSGameMode.generated.h"
 
 class ARTSPlayerState;
@@ -44,6 +45,10 @@ class FRONTIER_API ARTSGameMode : public AGameModeBase
 
 public:
 	ARTSGameMode();
+
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Visual")
+	TMap<TSubclassOf<AActor>, FRTSBuildingModel> BuildingModels;
+
 	UPROPERTY(VisibleAnywhere, Category = "Threat")
 	TObjectPtr<class URTSThreatDirector> Director;
 	virtual void StartPlay() override;

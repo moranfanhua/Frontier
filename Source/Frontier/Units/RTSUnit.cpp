@@ -1,4 +1,5 @@
 #include "RTSUnit.h"
+#include "RTSUnitVisual.h"
 #include "World/RTSSpace.h"
 #include "RTSUnitDefinition.h"
 #include "Buildings/RTSBuilderComponent.h"
@@ -106,7 +107,7 @@ bool ARTSUnit::ApplyUnitDefinition(URTSUnitDefinition* InDefinition)
 
 	// 根据兵种能力动态装配组件
 	RefreshAbilityComponents();
-	RebuildKit();
+	RefreshVisual();
 
 	// 输出调试信息
 	UE_LOG(LogTemp, Display, TEXT("RTS Definition: Unit=%s Asset=%s Speed=%.0f"), *GetName(),
@@ -165,7 +166,7 @@ void ARTSUnit::HandleDeath()
 	GetCharacterMovement()->DisableMovement();
 	SetActorEnableCollision(false);
 	SetRTSSelected(false);
-	// 灰盒死亡表现，真实动画以后可提前结束。
+	// 灰盒与 Spine 共用死亡清理时间。
 	SetLifeSpan(1.2f);
 }
 
@@ -426,4 +427,10 @@ void ARTSUnit::RefreshAbilityComponents()
 
 		UE_LOG(LogTemp, Display, TEXT("RTS Builder attached: %s"), *GetName());
 	}
+}
+
+void ARTSUnit::RefreshVisual()
+{
+	URTSUnitRenderer::Configure(this, UnitDefinition ? UnitDefinition->VisualConfig.LoadSynchronous() : nullptr);
+	RebuildKit();
 }

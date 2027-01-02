@@ -3,6 +3,8 @@
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Units/RTSUnit.h"
+#include "Units/RTSUnitVisual.h"
+#include "SpineSkeletonAnimationComponent.h"
 
 ARTSWorldImage::ARTSWorldImage()
 {
@@ -20,14 +22,17 @@ void ARTSWorldImage::Sync(AActor* Source, FVector Offset)
 		auto* Mesh = Cast<UStaticMeshComponent>(Original);
 		auto* Box = Cast<UBoxComponent>(Original);
 		auto* Capsule = Cast<UCapsuleComponent>(Original);
-		if ((!Mesh && !Box && !Capsule) || Original->IsA<UInstancedStaticMeshComponent>())
+		auto* Spine = Cast<URTSUnitRenderer>(Original);
+		if ((!Mesh && !Box && !Capsule && !Spine) || Original->IsA<UInstancedStaticMeshComponent>())
 			continue;
 		auto& Ref = Parts.FindOrAdd(Original);
 		auto* Copy = Ref.Get();
 		const bool Fresh = !Copy;
 		if (Fresh)
 		{
-			if (Mesh)
+			if (Spine)
+				Copy = NewObject<USpineSkeletonRendererComponent>(this);
+			else if (Mesh)
 				Copy = NewObject<UStaticMeshComponent>(this);
 			else if (Box)
 				Copy = NewObject<UBoxComponent>(this);
@@ -53,7 +58,7 @@ void ARTSWorldImage::Sync(AActor* Source, FVector Offset)
 			if (Shape->GetUnscaledBoxExtent() != Box->GetUnscaledBoxExtent())
 				Shape->SetBoxExtent(Box->GetUnscaledBoxExtent());
 		}
-		else if (Fresh)
+		else if (Fresh && Capsule)
 			CastChecked<UCapsuleComponent>(Copy)->SetCapsuleSize(Capsule->GetUnscaledCapsuleRadius(),
 			                                                     Capsule->GetUnscaledCapsuleHalfHeight());
 		FTransform At = Original->GetComponentTransform();
@@ -63,6 +68,8 @@ void ARTSWorldImage::Sync(AActor* Source, FVector Offset)
 		Copy->SetVisibility(Original->IsVisible());
 		Copy->SetHiddenInGame(Original->bHiddenInGame);
 		Copy->SetCastShadow(Original->CastShadow);
+		if (Fresh)
+			Copy->SetTranslucentSortPriority(Original->TranslucencySortPriority);
 		if (Unit)
 		{
 			if (Fresh)
@@ -84,6 +91,15 @@ void ARTSWorldImage::Sync(AActor* Source, FVector Offset)
 		}
 		if (Fresh)
 			Copy->RegisterComponent();
+		if (Spine)
+		{
+			// Share the current pose without a second animation clock or gameplay events.
+			auto* Mirror = CastChecked<USpineSkeletonRendererComponent>(Copy);
+			Mirror->SetComponentTickEnabled(false);
+			Mirror->bCreateCollision = false;
+			Mirror->Color = Spine->Color;
+			Mirror->UpdateRenderer(Source->FindComponentByClass<USpineSkeletonAnimationComponent>());
+		}
 	}
 	for (auto It = Parts.CreateIterator(); It; ++It)
 		if (!It.Key().IsValid())

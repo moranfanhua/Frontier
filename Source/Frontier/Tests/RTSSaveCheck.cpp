@@ -18,6 +18,8 @@
 #include "Player/RTSPlacementComponent.h"
 #include "Player/RTSSelectionComponent.h"
 #include "Units/RTSUnit.h"
+#include "Combat/RTSRaiderComponent.h"
+#include "Units/RTSUnitVisual.h"
 #include "World/RTSWorldMap.h"
 #include "EngineUtils.h"
 #include "InputKeyEventArgs.h"
@@ -322,6 +324,23 @@ struct FRun
 			else
 			{
 				CHECK_SAVE(Mode->Director->WaveCount() == 1);
+				bool FoundInfantry = false, FoundWorker = false;
+				for (TActorIterator<ARTSUnit> It(W); It; ++It)
+				{
+					if (PC->CanControlActor(*It) && It->GetUnitType() == ERTSUnitType::Worker)
+					{
+						CHECK_SAVE(It->FindComponentByClass<URTSUnitRenderer>());
+						FoundWorker = true;
+					}
+					auto* Raider = It->FindComponentByClass<URTSRaiderComponent>();
+					if (!Raider || Raider->Kind != ERTSHostile::Infantry)
+						continue;
+					auto& Expected = Mode->Director->Rules->Enemies[int(Raider->Kind)].VisualConfig;
+					CHECK_SAVE(Expected.IsNull() && It->GetDefinition()->VisualConfig == Expected);
+					CHECK_SAVE(!It->FindComponentByClass<URTSUnitRenderer>());
+					FoundInfantry = true;
+				}
+				CHECK_SAVE(FoundInfantry && FoundWorker);
 			}
 			auto* HP = Base->FindComponentByClass<URTSHealthComponent>();
 			CHECK_SAVE(HP->GetHealth() == HP->GetMaxHealth() - 17);

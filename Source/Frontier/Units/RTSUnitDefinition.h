@@ -190,7 +190,7 @@ public:
 
 	// 预留外观配置，允许为空
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS|Visual")
-	TSoftObjectPtr<UDataAsset> VisualConfig;
+	TSoftObjectPtr<class URTSUnitVisual> VisualConfig;
 
 	// 检查兵种配置是否合法
 	bool IsConfigured() const;

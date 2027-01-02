@@ -1,4 +1,5 @@
 #include "RTSUnit.h"
+#include "RTSUnitVisual.h"
 #include "AIController.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "EngineUtils.h"
@@ -172,6 +173,9 @@ void ARTSUnit::RebuildKit()
 		return;
 	for (auto* C : GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("FieldKit")))
 		C->DestroyComponent();
+	// Only build placeholder geometry when a usable rig was not loaded.
+	if (!UnitDefinition || FindComponentByClass<URTSUnitRenderer>())
+		return;
 	Body->SetVisibility(!UnitDefinition->Mechanical());
 	auto Part = [&](FVector At, FVector Size, FVector Color, float Slope = 0.f)
 	{

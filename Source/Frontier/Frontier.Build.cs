@@ -22,6 +22,8 @@ public class Frontier : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
+			"SpinePlugin",
+			"ProceduralMeshComponent",
 			"PhysicsCore",
 			"RenderCore"
 		});

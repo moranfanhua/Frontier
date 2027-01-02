@@ -1,4 +1,5 @@
 #include "RTSFoundation.h"
+#include "RTSBuildingModel.h"
 #include "World/RTSSpace.h"
 #include "Match/RTSResearchComponent.h"
 #include "Match/RTSOwnershipComponent.h"
@@ -119,6 +120,7 @@ ARTSFoundation::ARTSFoundation()
 void ARTSFoundation::BeginPlay()
 {
 	Super::BeginPlay();
+	FRTSBuildingModel::Attach(this, FoundationMesh);
 	Health->OnDeath.AddUObject(this, &ARTSFoundation::HandleDeath);
 	UE_LOG(LogTemp, Display, TEXT("RTS Foundation initialized: %s"), *GetName());
 

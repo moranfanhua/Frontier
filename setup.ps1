@@ -18,6 +18,8 @@ $uprojectJson = [System.IO.File]::ReadAllText($uprojectPath, [System.Text.Encodi
 $engineAssoc  = [string]$uprojectJson.EngineAssociation
 Write-Host "[Project] $($uprojectFile.Name) (EngineAssociation: $engineAssoc)" -ForegroundColor Cyan
 
+& (Join-Path $ProjectRoot "setup-spine.ps1")
+
 # 2. Auto-locate matching Unreal Engine installation
 function Resolve-UnrealEngineDir([string]$Association) {
     # 2.1 Epic Launcher Manifests (supports custom install drives)
