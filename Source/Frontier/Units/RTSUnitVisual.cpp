@@ -6,6 +6,8 @@
 #include "Combat/RTSGuardComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "SpineSkeletonAnimationComponent.h"
 #include "SpineAtlasAsset.h"
 #include "SpineSkeletonDataAsset.h"
@@ -20,6 +22,8 @@ void URTSUnitRenderer::Configure(ARTSUnit* Unit, URTSUnitVisual* Config)
 		Unit->GetHealthComponent()->OnSurvivedHit.RemoveAll(Old);
 		if (Attack)
 			Attack->OnAttackStarted.RemoveAll(Old);
+		if (Old->FootShadow)
+			Old->FootShadow->DestroyComponent();
 		Old->Animation->DestroyComponent();
 		Old->DestroyComponent();
 		if (Body)
@@ -47,15 +51,34 @@ void URTSUnitRenderer::Configure(ARTSUnit* Unit, URTSUnitVisual* Config)
 	View->SetAbsolute(false, true, false);
 	View->SetRelativeLocation(
 	    FVector(0, 0, Config->HeightOffset - Unit->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
-	// Local X points screen-right, local Z points up the fixed RTS camera plane.
-	View->SetRelativeRotation(FRotator(0, 90, -60));
-	View->SetRelativeScale3D(FVector(Config->Scale));
+	// Keep the foot pivot fixed while tilting the Spine XZ plane.
+	View->SetRelativeRotation(FRotator(0, 90, -Config->Tilt));
+	View->SetRelativeScale3D(FVector(Config->Scale, Config->Scale, Config->Scale * Config->VerticalScale));
 	View->bCreateCollision = false;
 	View->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	View->SetCanEverAffectNavigation(false);
 	View->SetCastShadow(false);
 	View->RegisterComponent();
 	View->AddTickPrerequisiteComponent(Anim);
+
+	if (Config->ShadowPlane && Config->ShadowMaterial && Config->ShadowSize.X > 0 && Config->ShadowSize.Y > 0)
+	{
+		// A sibling of the sprite so tilt and facing never rotate the ground shadow.
+		auto* Shadow = NewObject<UStaticMeshComponent>(Unit);
+		View->FootShadow = Shadow;
+		Shadow->SetupAttachment(Unit->GetCapsuleComponent());
+		Shadow->SetAbsolute(false, true, false);
+		Shadow->SetRelativeLocation(FVector(0, 0, 1.5f - Unit->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
+		Shadow->SetRelativeScale3D(FVector(Config->ShadowSize / 100., 1.));
+		Shadow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Shadow->SetCanEverAffectNavigation(false);
+		Shadow->SetCastShadow(false);
+		Shadow->SetTranslucentSortPriority(-1);
+		Shadow->SetStaticMesh(Config->ShadowPlane);
+		Shadow->SetMaterial(0, Config->ShadowMaterial);
+		Shadow->RegisterComponent();
+	}
+
 	Unit->OnUnitStateChanged.AddUObject(View, &URTSUnitRenderer::StateChanged);
 	Unit->GetHealthComponent()->OnSurvivedHit.AddUObject(View, &URTSUnitRenderer::Hit);
 	if (Attack)
@@ -70,8 +93,12 @@ void URTSUnitRenderer::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	if (!Visual || !Animation)
 		return;
 	const double Side = GetOwner()->GetActorForwardVector().Y;
-	if (!GetOwner<ARTSUnit>()->IsDead() && FMath::Abs(Side) > .05)
-		SetRelativeScale3D(FVector(Side < 0 ? -Visual->Scale : Visual->Scale, Visual->Scale, Visual->Scale));
+	FVector Size = GetRelativeScale3D();
+	if (!GetOwner<ARTSUnit>()->IsDead() && FMath::Abs(Side) > .05 && (Side < 0) != (Size.X < 0))
+	{
+		Size.X = -Size.X;
+		SetRelativeScale3D(Size);
+	}
 	const bool Enemy = GetOwner()->FindComponentByClass<URTSRaiderComponent>() ||
 	                   GetOwner()->FindComponentByClass<URTSGuardComponent>();
 	Color = Enemy ? FLinearColor(1.f, .45f, .45f) : FLinearColor::White;
@@ -91,6 +118,8 @@ void URTSUnitRenderer::StateChanged(ERTSUnitState State)
 {
 	if (State == ERTSUnitState::Dead)
 	{
+		if (FootShadow)
+			FootShadow->SetHiddenInGame(true);
 		if (Visual->DeathAtlas && Visual->DeathSkeletonData && !Visual->DeathAtlas->atlasPages.IsEmpty() &&
 		    !Visual->DeathAtlas->atlasPages.Contains(nullptr))
 		{

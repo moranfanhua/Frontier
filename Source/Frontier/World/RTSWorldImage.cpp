@@ -68,6 +68,8 @@ void ARTSWorldImage::Sync(AActor* Source, FVector Offset)
 		Copy->SetVisibility(Original->IsVisible());
 		Copy->SetHiddenInGame(Original->bHiddenInGame);
 		Copy->SetCastShadow(Original->CastShadow);
+		if (Fresh)
+			Copy->SetTranslucentSortPriority(Original->TranslucencySortPriority);
 		if (Unit)
 		{
 			if (Fresh)

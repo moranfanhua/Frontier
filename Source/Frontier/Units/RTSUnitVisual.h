@@ -20,6 +20,20 @@ public:
 	float Scale = 1.f;
 	UPROPERTY(EditAnywhere, Category = "Spine")
 	float HeightOffset = 0.f;
+	// Degrees away from vertical toward the ground, independent of unit yaw.
+	UPROPERTY(EditAnywhere, Category = "Spine", meta = (ClampMin = "0", ClampMax = "90", Units = "deg"))
+	float Tilt = 60.f;
+	UPROPERTY(EditAnywhere, Category = "Spine", meta = (ClampMin = "0.01"))
+	float VerticalScale = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Spine|Shadow")
+	TObjectPtr<UStaticMesh> ShadowPlane;
+	UPROPERTY(EditAnywhere, Category = "Spine|Shadow")
+	TObjectPtr<UMaterialInterface> ShadowMaterial;
+	// World X and Y diameters in cm for a 100 cm plane.
+	UPROPERTY(EditAnywhere, Category = "Spine|Shadow")
+	FVector2D ShadowSize = FVector2D(72, 128);
+
 	UPROPERTY(EditAnywhere, Category = "Animations")
 	FString Idle = TEXT("idle");
 	UPROPERTY(EditAnywhere, Category = "Animations")
@@ -54,6 +68,8 @@ public:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<URTSUnitVisual> Visual;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> FootShadow;
 	UPROPERTY(Transient)
 	TObjectPtr<class USpineSkeletonAnimationComponent> Animation;
 
