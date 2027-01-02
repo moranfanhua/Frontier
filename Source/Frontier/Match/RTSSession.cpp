@@ -168,6 +168,11 @@ void URTSGameInstance::ApplyPause()
 {
 	UGameplayStatics::SetGlobalTimeDilation(this, Speed);
 	const bool Stop = Open || Tactical;
+	// 战术暂停仍需更新视角和建造光标。菜单打开时只处理 UI。
+	const bool Planning = Tactical && !Open;
+	if (auto* PC = GetWorld()->GetFirstPlayerController<ARTSPlayerController>())
+		PC->bShouldPerformFullTickWhenPaused = Planning;
+	GetWorld()->bIsCameraMoveableWhenPaused = Planning;
 	if (UGameplayStatics::IsGamePaused(this) != Stop)
 		UGameplayStatics::SetGamePaused(this, Stop);
 }

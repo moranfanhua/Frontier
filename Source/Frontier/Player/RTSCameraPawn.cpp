@@ -35,6 +35,7 @@ ARTSCameraPawn::ARTSCameraPawn()
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
 
 	SpringArm->SetupAttachment(SceneRoot);
+	SpringArm->PrimaryComponentTick.bTickEvenWhenPaused = true;
 
 	SpringArm->TargetArmLength = 1800.f;
 

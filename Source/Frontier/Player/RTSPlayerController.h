@@ -84,7 +84,8 @@ private:
 	bool bTrainingOpen = false;
 	uint32 FeedbackRevision = 0;
 	FText Feedback;
-	double FeedbackUntil = 0;
+	double FeedbackUntilRealTime = 0;
+	bool HasActiveFeedback() const;
 	TWeakObjectPtr<class ARTSPlayerState> FeedbackSource;
 	void BindFeedback();
 	void ShowFeedback(const FText& Message);

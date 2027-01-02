@@ -76,7 +76,7 @@ private:
 
 	// 最大缩放距离
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Zoom", meta = (ClampMin = "1.0"))
-	float MaxZoomLength = 3000.f;
+	float MaxZoomLength = 6000.f;
 
 	// 每次滚轮缩放距离
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Zoom", meta = (ClampMin = "1.0"))

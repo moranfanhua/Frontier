@@ -15,6 +15,8 @@
 #include "Units/RTSUnit.h"
 #include "World/RTSWorldMap.h"
 #include "EngineUtils.h"
+#include "InputKeyEventArgs.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Misc/FileHelper.h"
 #include "UnrealClient.h"
 #include "HAL/IConsoleManager.h"
@@ -35,6 +37,8 @@ struct FRun
 	int Phase = 0, Ore = 0, Reserved = 0;
 	float Timer = 0, Left = 0;
 	double Food = 0;
+	FVector PausedView;
+	double PausedTime = -1;
 	bool Peace = FParse::Param(FCommandLine::Get(), TEXT("Peace19"));
 	bool Army = FParse::Param(FCommandLine::Get(), TEXT("Army20"));
 	bool Reload = FParse::Param(FCommandLine::Get(), TEXT("Reload19"));
@@ -118,19 +122,37 @@ struct FRun
 			if (Peace)
 				CHECK_SAVE(!S->Rules.Enabled(0) && !S->Rules.Enabled(2) &&
 				           Mode->WorldMap->Visible(Mode->WorldMap->Layout.Relic));
-			S->Rate(2);
-			S->Rate(0);
-			CHECK_SAVE(S->Tactical && W->IsPaused());
+			auto SendKey = [PC](FKey Key, EInputEvent Event)
+			{ PC->InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, Key, Event, FPlatformTime::Cycles64())); };
+			const FKey BuildKey = S->Settings()->Key(EKeys::B);
+			if (PausedTime < 0)
+			{
+				S->Rate(2);
+				S->Rate(0);
+				CHECK_SAVE(S->Tactical && W->IsPaused());
+				for (TActorIterator<ARTSUnit> It(W); It; ++It)
+					if (PC->CanControlActor(*It) && It->GetUnitType() == ERTSUnitType::Worker)
+					{
+						PC->FindComponentByClass<URTSSelectionComponent>()->SelectActor(*It, false);
+						break;
+					}
+				PausedView = PC->PlayerCameraManager->GetCameraLocation();
+				PausedTime = S->Time();
+				SendKey(EKeys::W, IE_Pressed);
+				SendKey(BuildKey, IE_Pressed);
+				Timer = 0;
+				return true;
+			}
+			SendKey(EKeys::W, IE_Released);
+			SendKey(BuildKey, IE_Released);
+			CHECK_SAVE(W->IsPaused() && S->Time() == PausedTime);
+			CHECK_SAVE(!PC->PlayerCameraManager->GetCameraLocation().Equals(PausedView, 1.0));
 			CHECK_SAVE(Base->TryTrainUnit(P, ERTSUnitType::Worker) == ERTSTrainResult::Success);
 			auto* Placement = PC->FindComponentByClass<URTSPlacementComponent>();
-			for (TActorIterator<ARTSUnit> It(W); It; ++It)
-				if (PC->CanControlActor(*It) && It->GetUnitType() == ERTSUnitType::Worker)
-				{
-					PC->FindComponentByClass<URTSSelectionComponent>()->SelectActor(*It, false);
-					break;
-				}
+			CHECK_SAVE(Placement && Placement->IsActive());
 			auto* Site = Placement->PlaceAt(1, FVector(110, -675, 0) + S->Rules.Offset(), 0);
 			CHECK_SAVE(Site);
+			Placement->Cancel();
 			if (Army)
 			{
 				auto* Factory = FRTSArmyCheck::Build(P, FVector(110, 950, 0) + S->Rules.Offset(), true);

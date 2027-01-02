@@ -81,7 +81,11 @@ void ARTSPlayerController::ShowFeedback(const FText& Message)
 {
 	++FeedbackRevision;
 	Feedback = Message;
-	FeedbackUntil = GetWorld()->GetTimeSeconds() + 3.5;
+	FeedbackUntilRealTime = GetWorld()->GetRealTimeSeconds() + 3.5;
+}
+bool ARTSPlayerController::HasActiveFeedback() const
+{
+	return !Feedback.IsEmpty() && GetWorld()->GetRealTimeSeconds() < FeedbackUntilRealTime;
 }
 void ARTSPlayerController::LockBattlefield(ERTSBattleResult Result)
 {
