@@ -1,4 +1,5 @@
 #include "Extractor.h"
+#include "RTSBuildingModel.h"
 #include "Match/RTSResearchComponent.h"
 #include "ResourceNode.h"
 #include "RTSIncomeComponent.h"
@@ -59,6 +60,7 @@ AExtractor::AExtractor()
 void AExtractor::BeginPlay()
 {
 	Super::BeginPlay();
+	FRTSBuildingModel::Attach(this, ExtractorMesh);
 	Health->OnDeath.AddUObject(this, &AExtractor::HandleDeath);
 }
 

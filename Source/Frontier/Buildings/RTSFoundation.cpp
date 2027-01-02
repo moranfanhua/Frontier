@@ -1,4 +1,5 @@
 #include "RTSFoundation.h"
+#include "RTSBuildingModel.h"
 #include "World/RTSSpace.h"
 #include "Match/RTSResearchComponent.h"
 #include "Match/RTSOwnershipComponent.h"
@@ -118,6 +119,7 @@ ARTSFoundation::ARTSFoundation()
 void ARTSFoundation::BeginPlay()
 {
 	Super::BeginPlay();
+	FRTSBuildingModel::Attach(this, FoundationMesh);
 	Health->OnDeath.AddUObject(this, &ARTSFoundation::HandleDeath);
 	// 保留士兵蓝图的碰撞、动画、攻击和占领能力，独立配置两条训练订单。
 	if (auto* Soldier = FindTrainableUnit(ERTSUnitType::Soldier))

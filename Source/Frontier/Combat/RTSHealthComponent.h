@@ -18,6 +18,7 @@ public:
 
 	FRTSHealthChanged OnHealthChanged;
 	FSimpleMulticastDelegate OnDeath;
+	FSimpleMulticastDelegate OnSurvivedHit;
 
 	int32 GetHealth() const
 	{

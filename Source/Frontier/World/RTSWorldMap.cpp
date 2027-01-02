@@ -2,6 +2,7 @@
 #include "Match/RTSSession.h"
 #include "World/RTSWorldGrid.h"
 #include "Buildings/RTSFoundation.h"
+#include "Buildings/RTSBuildingModel.h"
 #include "EngineUtils.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/BoxComponent.h"
@@ -108,7 +109,8 @@ void ARTSWorldMap::BeginPlay()
 {
 	Super::BeginPlay();
 	for (TActorIterator<ARTSFoundation> Base(GetWorld()); Base; ++Base)
-		DressBase(*Base, TerrainLayers[Meadow]->GetStaticMesh(), TerrainLayers[Meadow]->GetMaterial(0));
+		if (!FRTSBuildingModel::Find(*Base))
+			DressBase(*Base, TerrainLayers[Meadow]->GetStaticMesh(), TerrainLayers[Meadow]->GetMaterial(0));
 	Sight.Init(0, Cells * Cells);
 	ActiveSeed = Seed ? Seed : FMath::RandRange(1, 999999999);
 	FParse::Value(FCommandLine::Get(), TEXT("WorldSeed="), ActiveSeed);
