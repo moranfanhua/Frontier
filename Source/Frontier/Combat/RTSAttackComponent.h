@@ -19,7 +19,11 @@ public:
 	// 每次出手单独通知，表现层是否播放动画不影响命中。
 	FSimpleMulticastDelegate OnAttackStarted;
 	bool IsWindingUp() const;
-	bool TryAttack(AActor* Enemy);
+	bool TryAttack(AActor* Enemy, bool Automatic = false);
+	bool AutoOrder = false;
+	FVector Anchor = FVector::ZeroVector;
+	bool CanAcquire(AActor* Enemy) const;
+	static int AdjustDamage(const ARTSUnit* Unit, AActor* Enemy, int Damage);
 	void StopAttack();
 	bool CanTarget(const AActor* Enemy) const;
 	AActor* GetTarget() const

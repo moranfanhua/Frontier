@@ -47,6 +47,7 @@ class SRTSBattleHUD final : public SLeafWidget
 	enum class Action : uint8
 	{
 		Block,
+		Stance,
 		Stats,
 		Objectives,
 		SessionTime,
@@ -125,7 +126,7 @@ class SRTSBattleHUD final : public SLeafWidget
 	TWeakObjectPtr<AExtractor> Exhausted;
 	int ThreatRevision = -1;
 	int NextWorker = 0, NextMine = 0;
-	int Counts[5] = {};
+	TMap<FString, int> Counts;
 	double BaseRate = 0, MineRate = 0, FarmRate = 0, NextSample = -1;
 	TSet<int> Muted;
 	uint32 LastMessage = 0;
@@ -150,8 +151,7 @@ class SRTSBattleHUD final : public SLeafWidget
 			Outputs[i] = Inputs[i] = 0;
 		Mines.Reset();
 		Base.Reset();
-		for (auto& n : Counts)
-			n = 0;
+		Counts.Reset();
 		for (TActorIterator<AActor> It(W); It; ++It)
 		{
 			auto* Actor = *It;
@@ -159,27 +159,10 @@ class SRTSBattleHUD final : public SLeafWidget
 			{
 				if (!PC->CanControlActor(U))
 					continue;
-				switch (U->GetUnitType())
-				{
-				case ERTSUnitType::Worker:
-					++Counts[0];
+				if (U->HasAbility(ERTSUnitAbility::BuildExtractor))
 					Workers.Add(U);
-					break;
-				case ERTSUnitType::Scout:
-					++Counts[1];
-					break;
-				case ERTSUnitType::Soldier:
-					++Counts[2];
-					break;
-				case ERTSUnitType::Heavy:
-					++Counts[3];
-					break;
-				case ERTSUnitType::Sniper:
-					++Counts[4];
-					break;
-				default:
-					break;
-				}
+				if (U->GetUnitType() != ERTSUnitType::Civilian && U->GetDefinition())
+					++Counts.FindOrAdd(U->GetDefinition()->DisplayName.ToString());
 				continue;
 			}
 			if (auto* F = Cast<ARTSFoundation>(Actor); F && PC->CanControlActor(F))
@@ -465,6 +448,11 @@ class SRTSBattleHUD final : public SLeafWidget
 		}
 		switch (hit.Kind)
 		{
+		case Action::Stance:
+			for (auto Unit : Selection->GetUnits())
+				if (PC->CanControlActor(Unit.Get()))
+					Unit->SetStance(static_cast<ERTSStance>(hit.Index));
+			break;
 		case Action::Build:
 		{
 			PC->CloseFoundationWindow();
@@ -484,6 +472,9 @@ class SRTSBattleHUD final : public SLeafWidget
 			Build->Cancel();
 			if (PC->IsFoundationWindowOpen())
 				PC->CloseFoundationWindow();
+			else if (auto* Site = Cast<ARTSConstructionSite>(Selection->GetNonUnit());
+			         Site && Site->IsBuilt() && Site->FindComponentByClass<URTSUnitProductionComponent>())
+				PC->OpenFoundationWindow();
 			else if (PC->CanControlActor(Base.Get()))
 			{
 				Selection->SelectActor(Base.Get(), false);
@@ -633,7 +624,10 @@ public:
 		auto* Threat = Mode ? Mode->Director.Get() : nullptr;
 		auto* Victory = Mode ? Mode->Victory.Get() : nullptr;
 		auto* Goal = PC->GetRelic();
-		auto* F = Cast<ARTSFoundation>(Selected->GetNonUnit());
+		auto* Producer = Selected->GetNonUnit();
+		auto* F = Producer ? Producer->FindComponentByClass<URTSUnitProductionComponent>() : nullptr;
+		if (auto* Site = Cast<ARTSConstructionSite>(Producer); Site && !Site->IsBuilt())
+			F = nullptr;
 		bool Training = PC->IsFoundationWindowOpen() && F;
 		const float Z = Scale(G), H = G.GetLocalSize().Y / Z, W = G.GetLocalSize().X / Z;
 		const double Food = FarmRate - P->GetTotalPopulation();
@@ -1319,57 +1313,48 @@ public:
 		{
 			auto Queue = F->GetQueueSnapshot();
 			// 保持兵种卡和关闭按钮不动，避免连续点击时误触取消。
-			const float y = H - 241;
+			auto Definitions = F->GetTrainableDefinitions();
+			const float y = H - 241 - 82 * FMath::Max(0, (Definitions.Num() - 1) / 4);
+			const float trainingWidth = FMath::Max(516, 18 + FMath::Min(4, Definitions.Num()) * 166);
 			const float queueTop = y - Queue.Num() * 45 - 8;
 			if (!Queue.IsEmpty())
 			{
-				Panel(24, queueTop, 516, Queue.Num() * 45);
-				Hit(24, queueTop, 516, Queue.Num() * 45, Action::Block);
+				Panel(24, queueTop, trainingWidth, Queue.Num() * 45);
+				Hit(24, queueTop, trainingWidth, Queue.Num() * 45, Action::Block);
 			}
-			auto Definitions = F->GetTrainableDefinitions();
-			float trainingWidth = FMath::Max(516, 18 + Definitions.Num() * 166);
+
 			Panel(24, y, trainingWidth, H - 94 - y);
 			Hit(24, y, trainingWidth, H - 94 - y, Action::Block);
 			Label(42, y + 27, FString::Printf(TEXT("训练   %d / %d"), Queue.Num(), F->GetQueueCapacity()), 15, White);
 			Label(205, y + 27, TEXT("可用平民  ") + Num(P->AvailableCivilians()), 13, Grey, false);
-			Button(468, y + 6, 62, TEXT("关闭"), Action::Back);
+			Button(trainingWidth - 48, y + 6, 62, TEXT("关闭"), Action::Back);
 			int column = 0;
 			for (auto* D : Definitions)
 			{
-				float x = 36 + 166 * column++;
+				float x = 36 + 166 * (column % 4);
+				float card = y + 82 * (column / 4);
+				++column;
 				int price = D->TrainingCost;
-				auto bill = F->TrainingBill(D);
-				FString description =
-				    bill.Describe() +
-				    FString::Printf(TEXT("   %gs   "), D->TrainingTime * (R->Has(ERTSTech::Drill) ? .75f : 1.f)) +
-				    D->RoleDescription.ToString();
+				auto bill = ARTSFoundation::TrainingBill(D);
+				FString description = bill.Describe() + FString::Printf(TEXT("   %gs   "), F->Duration(D, P)) +
+				                      D->RoleDescription.ToString();
 				if (!description.IsEmpty())
 					description += TEXT("   ·   ");
 				description += FString::Printf(TEXT("生命 %d   移速 %.0f"), D->MaxHealth, D->MoveSpeed);
-				bool over = Hit(x, y + 57, 160, 76, Action::Order, int(D->UnitType), description);
-				Box(x, y + 57, 160, 76, over ? Edge : Tile, 2);
-				Label(x + 12, y + 78, D->DisplayName.ToString(), 14, White);
-				Icon(2, x + 111, y + 78, Blue, .65f);
-				Label(x + 127, y + 78, Num(D->PopulationCost), 12, Blue);
-				Icon(0, x + 19, y + 109, Gold, .65f);
-				Label(x + 36, y + 109, Num(price), 13, P->Missing(bill).Ore ? Red : Gold);
-				if (bill.Parts)
-				{
-					Icon(13, x + 77, y + 109, Violet, .6f);
-					Label(x + 89, y + 109, Num(bill.Parts), 12, P->Missing(bill).Parts ? Red : Grey);
-					Icon(bill.Alloy ? 17 : 18, x + 118, y + 109, Blue, .6f);
-					Label(x + 130, y + 109, Num(bill.Alloy + bill.Circuit), 12,
-					      (P->Missing(bill).Alloy || P->Missing(bill).Circuit) ? Red : Grey);
-				}
-				else if (bill.Metal)
-				{
-					Icon(12, x + 98, y + 109, Grey, .7f);
-					Label(x + 118, y + 109, Num(bill.Metal), 12, P->Missing(bill).Metal ? Red : Grey);
-				}
-				else
-					Label(x + 91, y + 109,
-					      FString::Printf(TEXT("%gs"), D->TrainingTime * (R->Has(ERTSTech::Drill) ? .75f : 1.f)), 12,
-					      Grey, false);
+				if (D->Watts)
+					description += FString::Printf(TEXT("   耗电 %d"), D->Watts);
+				if (D->Abilities.Contains(ERTSUnitAbility::Attack))
+					description += FString::Printf(TEXT("   伤害 %d   射程 %.0f–%.0f"), D->AttackDamage,
+					                               D->MinimumRange, D->AttackRange);
+				bool over = Hit(x, card + 57, 160, 76, Action::Order, int(D->UnitType), description);
+				Box(x, card + 57, 160, 76, over ? Edge : Tile, 2);
+				Label(x + 12, card + 78, D->DisplayName.ToString(), 14, White);
+				Icon(2, x + 111, card + 78, Blue, .65f);
+				Label(x + 127, card + 78, Num(D->Crew(R)), 12, Blue);
+				Icon(0, x + 19, card + 109, Gold, .65f);
+				Label(x + 36, card + 109, Num(price), 13, P->Missing(bill).Ore ? Red : Gold);
+				Label(x + 89, card + 109, FString::Printf(TEXT("%gs"), F->Duration(D, P)), 12,
+				      P->CanPay(bill) ? Grey : Red, false);
 			}
 			for (int i = 0; i < Queue.Num(); ++i)
 			{
@@ -1381,14 +1366,14 @@ public:
 				if (!i)
 				{
 					F->TryGetFrontProgress(progress, secs);
-					Bar(180, row + 18, 142, progress, Mint);
+					Bar(180, row + 18, trainingWidth - 374, progress, Mint);
 				}
-				Label(336, row + 20,
+				Label(trainingWidth - 180, row + 20,
 				      Q.bWaitingForSpace ? FString(TEXT("出口受阻")) : FString::Printf(TEXT("%.1fs"), secs), 12,
 				      Q.bWaitingForSpace ? Red : Grey);
-				bool over = Hit(448, row + 2, 80, 36, Action::Cancel, i, {}, Q.OrderId);
-				Box(448, row + 2, 80, 36, over ? Edge : Tile, 2);
-				Label(469, row + 20, TEXT("取消"), 13, over ? Red : White, false);
+				bool over = Hit(trainingWidth - 68, row + 2, 80, 36, Action::Cancel, i, {}, Q.OrderId);
+				Box(trainingWidth - 68, row + 2, 80, 36, over ? Edge : Tile, 2);
+				Label(trainingWidth - 47, row + 20, TEXT("取消"), 13, over ? Red : White, false);
 			}
 		}
 		// 右下角只显示选择摘要和设施管理操作，单位行为由战场目标决定。
@@ -1423,7 +1408,30 @@ public:
 				const FString name = groups.Num() == 1 ? groups.CreateConstIterator().Key() : FString(TEXT("编队"));
 				const float width = count == 1 ? 256 : 342, x = W - 24 - width, y = H - 82;
 				Panel(x, y, width, 58);
-				Hit(x, y, width, 58, Action::Inspect, 0, count > 1 ? detail : FString());
+				if (count == 1 && single->GetDefinition())
+				{
+					auto* D = single->GetDefinition();
+					detail = D->RoleDescription.ToString();
+					if (D->Mechanical())
+						detail += FString::Printf(TEXT("   乘员 %d   耗电 %d"), P->GetServiceCost(single), D->Watts);
+					if (single->HasAbility(ERTSUnitAbility::Attack))
+						detail += FString::Printf(TEXT("   伤害 %d   间隔 %gs   射程 %.0f–%.0f"), D->AttackDamage,
+						                          D->AttackInterval, D->MinimumRange, D->AttackRange);
+				}
+				Hit(x, y, width, 58, Action::Inspect, 0, detail);
+				bool Orders = false;
+				for (auto Ref : Units)
+					if (Ref.IsValid() &&
+					    (Ref->HasAbility(ERTSUnitAbility::Attack) || Ref->HasAbility(ERTSUnitAbility::Heal) ||
+					     Ref->HasAbility(ERTSUnitAbility::RepairVehicle)))
+						Orders = true;
+				if (Orders && !Place->IsActive())
+				{
+					const TCHAR* Modes[] = {TEXT("防御"), TEXT("主动"), TEXT("坚守"), TEXT("停火")};
+					for (int i = 0; i < 4; ++i)
+						Button(W - 296 + i * 69, y - 49, 64, Modes[i], Action::Stance, i, {},
+						       int(single->Stance) == i ? Mint : Grey);
+				}
 				Box(x + 8, y + 8, 42, 42, Tile, 2);
 				Icon(count == 1 && single->GetUnitType() == ERTSUnitType::Worker ? 5 : 2, x + 29, y + 29, Mint);
 				Label(x + 65, y + 22, count == 1 ? name : name + TEXT(" × ") + Num(count), 14, White);
@@ -1435,9 +1443,10 @@ public:
 					float fraction = 0, seconds = 0;
 					if (Builder && Builder->TryGetBuildProgress(fraction, seconds))
 					{
-						Panel(x, y - 56, width, 50);
-						Label(x + 16, y - 35, FString::Printf(TEXT("施工   %.1fs"), seconds), 13, Gold);
-						Bar(x + 16, y - 16, width - 32, fraction, Gold);
+						Panel(x, y - 56 - (Orders ? 50 : 0), width, 50);
+						Label(x + 16, y - 35 - (Orders ? 50 : 0), FString::Printf(TEXT("施工   %.1fs"), seconds), 13,
+						      Gold);
+						Bar(x + 16, y - 16 - (Orders ? 50 : 0), width - 32, fraction, Gold);
 					}
 				}
 			}
@@ -1465,6 +1474,8 @@ public:
 			}
 			if (F)
 			{
+				if (auto* Facility = Cast<ARTSConstructionSite>(Other))
+					name = Facility->Label();
 				float left = 0;
 				detail = FString::Printf(TEXT("训练  %d / %d"), F->GetTrainingCount(), F->GetQueueCapacity());
 				if (F->TryGetFrontProgress(fraction, left))
@@ -1473,7 +1484,7 @@ public:
 					detail = TEXT("出口受阻");
 				Button(x + 271, y + 39, 90, Training ? TEXT("收起") : TEXT("训练"), Action::Train);
 			}
-			if (auto* Site = Cast<ARTSConstructionSite>(Other))
+			if (auto* Site = Cast<ARTSConstructionSite>(Other); Site && !F)
 			{
 				name = Site->Label();
 				if (!Site->IsBuilt())
@@ -1591,6 +1602,8 @@ public:
 			{
 				Row(TEXT("供电"), Num(grid.Supply));
 				Row(TEXT("负载"), Num(grid.Demand));
+				Row(TEXT("载具"), Num(P->VehicleLoad()));
+				Row(TEXT("军力超额"), Num(2 * FMath::Max(0, P->ArmySize() - P->ArmyLimit())));
 				Row(TEXT("效率"), FString::Printf(TEXT("%.0f%%"), 100 * grid.Factor()));
 			}
 			if (id == 1)
@@ -1603,13 +1616,9 @@ public:
 			{
 				Row(TEXT("人口"), Values[2] + TEXT(" / ") + Num(P->GetPopulationCap()));
 				Row(TEXT("平民"), Num(P->GetCivilianPopulation()));
-				Row(TEXT("工人"), Num(Counts[0]));
-				Row(TEXT("侦察兵"), Num(Counts[1]));
-				Row(TEXT("士兵"), Num(Counts[2]));
-				if (Counts[3])
-					Row(TEXT("重装兵"), Num(Counts[3]));
-				if (Counts[4])
-					Row(TEXT("狙击手"), Num(Counts[4]));
+				Row(TEXT("军力"), Num(P->ArmySize()) + TEXT(" / ") + Num(P->ArmyLimit()));
+				for (auto& Pair : Counts)
+					Row(Pair.Key, Num(Pair.Value));
 				Row(TEXT("训练预留"), Num(P->GetReservedPopulation()));
 				double rate = Growth->GetRate();
 				Row(TEXT("增长"), FString::Printf(TEXT("%.0f%%"), 100 * Growth->GetProgress()));

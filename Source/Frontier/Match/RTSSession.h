@@ -66,6 +66,7 @@ struct FRTSSaveHeader
 };
 struct FRTSWorldSnapshot
 {
+	uint32 Format = 2;
 	FRTSSaveHeader Header;
 	TArray<uint8> Data;
 };

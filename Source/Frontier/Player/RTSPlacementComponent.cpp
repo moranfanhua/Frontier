@@ -1,4 +1,5 @@
 #include "RTSPlacementComponent.h"
+#include "Buildings/RTSMilitary.h"
 #include "World/RTSSpace.h"
 #include "World/RTSWorldMap.h"
 #include "Match/RTSVictory.h"
@@ -20,13 +21,14 @@
 URTSPlacementComponent::URTSPlacementComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
-	Catalog = {ARTSPlanter::StaticClass(),     ARTSHouse::StaticClass(),     ARTSResearchLab::StaticClass(),
-	           ARTSGreenhouse::StaticClass(),  ARTSGranary::StaticClass(),   ARTSTower::StaticClass(),
-	           ARTSFoundry::StaticClass(),     ARTSPump::StaticClass(),      ARTSWorkshop::StaticClass(),
-	           ARTSGenerator::StaticClass(),   ARTSWarehouse::StaticClass(), ARTSShaper::StaticClass(),
-	           ARTSPurifier::StaticClass(),    ARTSPackager::StaticClass(),  ARTSReactor::StaticClass(),
-	           ARTSTurbine::StaticClass(),     ARTSDepot::StaticClass(),     ARTSSpaceport::StaticClass(),
-	           ARTSObservatory::StaticClass(), ARTSAscender::StaticClass()};
+	Catalog = {ARTSPlanter::StaticClass(),       ARTSHouse::StaticClass(),     ARTSResearchLab::StaticClass(),
+	           ARTSGreenhouse::StaticClass(),    ARTSGranary::StaticClass(),   ARTSTower::StaticClass(),
+	           ARTSFoundry::StaticClass(),       ARTSPump::StaticClass(),      ARTSWorkshop::StaticClass(),
+	           ARTSGenerator::StaticClass(),     ARTSWarehouse::StaticClass(), ARTSShaper::StaticClass(),
+	           ARTSPurifier::StaticClass(),      ARTSPackager::StaticClass(),  ARTSReactor::StaticClass(),
+	           ARTSTurbine::StaticClass(),       ARTSDepot::StaticClass(),     ARTSSpaceport::StaticClass(),
+	           ARTSObservatory::StaticClass(),   ARTSAscender::StaticClass(),  ARTSBarracks::StaticClass(),
+	           ARTSVehicleFactory::StaticClass()};
 }
 
 ARTSUnit* URTSPlacementComponent::BuilderFor(FVector Point) const

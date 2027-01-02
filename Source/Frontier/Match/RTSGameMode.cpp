@@ -335,6 +335,7 @@ void ARTSGameMode::StartColony()
 		auto* Stats = DuplicateObject<URTSUnitDefinition>(Soldier, Unit);
 		Stats->VisualConfig.Reset();
 		Stats->MaxHealth = Post.MaxHealth;
+		Stats->AttackRange = 180.f;
 		Stats->AttackDamage = Post.Damage;
 		if (!OwnerInfo || !Unit->ApplyUnitDefinition(Stats))
 		{

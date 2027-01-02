@@ -20,6 +20,7 @@ class FRONTIER_API ARTSConstructionSite : public AResourceNode, public IRTSSelec
 
 public:
 	friend struct FRTSIndustryCheck;
+	friend struct FRTSArmyCheck;
 	friend struct FRTSVictoryCheck;
 	ARTSConstructionSite();
 	ERTSProcess Process = ERTSProcess::None;

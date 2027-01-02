@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Match/RTSSession.h"
+#include "RTSArmyFixture.h"
 #include "Match/RTSGameMode.h"
 #include "Match/RTSPlayerState.h"
 #include "Match/RTSThreatDirector.h"
@@ -35,6 +36,7 @@ struct FRun
 	float Timer = 0, Left = 0;
 	double Food = 0;
 	bool Peace = FParse::Param(FCommandLine::Get(), TEXT("Peace19"));
+	bool Army = FParse::Param(FCommandLine::Get(), TEXT("Army20"));
 	bool Reload = FParse::Param(FCommandLine::Get(), TEXT("Reload19"));
 	void Shot(const TCHAR* Name)
 	{
@@ -129,6 +131,16 @@ struct FRun
 				}
 			auto* Site = Placement->PlaceAt(1, FVector(110, -675, 0) + S->Rules.Offset(), 0);
 			CHECK_SAVE(Site);
+			if (Army)
+			{
+				auto* Factory = FRTSArmyCheck::Build(P, FVector(110, 950, 0) + S->Rules.Offset(), true);
+				CHECK_SAVE(Factory);
+				FRTSArmyCheck::Supply(P);
+				CHECK_SAVE(Factory->TryTrainUnit(P, ERTSUnitType::ArmoredCar) == ERTSTrainResult::Success);
+				for (TActorIterator<ARTSUnit> It(W); It; ++It)
+					if (PC->CanControlActor(*It))
+						It->SetStance(ERTSStance::Hold);
+			}
 			Base->FindComponentByClass<URTSHealthComponent>()->ApplyDamage(17);
 			if (!Peace)
 			{
@@ -184,6 +196,17 @@ struct FRun
 				CHECK_SAVE(FMath::Abs(Remaining - Left) < .05 && P->GetResources() == Ore &&
 				           P->GetReservedResources() == Reserved && P->GetGrowth()->GetFood() == Food);
 			CHECK_SAVE(TActorIterator<ARTSConstructionSite>(W));
+			if (Army)
+			{
+				TActorIterator<ARTSVehicleFactory> Factory(W);
+				CHECK_SAVE(Factory && P->GetReservedPopulation() == 2);
+				auto* Q = Factory->FindComponentByClass<URTSUnitProductionComponent>();
+				CHECK_SAVE(Q && Q->GetTrainingCount() == 1 &&
+				           Q->GetFrontDefinition()->UnitType == ERTSUnitType::ArmoredCar);
+				for (TActorIterator<ARTSUnit> It(W); It; ++It)
+					if (PC->CanControlActor(*It))
+						CHECK_SAVE(It->Stance == ERTSStance::Hold);
+			}
 			if (!S->Rules.Hostility)
 			{
 				CHECK_SAVE(!Mode->Director->HQ.IsValid());
@@ -202,12 +225,14 @@ struct FRun
 			// Verify delivery before the restored raiders can kill a colonist.
 			if (!Delivered && Base->GetTrainingCount() == 0)
 			{
-				CHECK_SAVE(P->GetReservedPopulation() == 0 && P->GetTotalPopulation() == 8);
+				CHECK_SAVE(P->GetReservedPopulation() == (Army ? 1 : 0) && P->GetTotalPopulation() == 8);
 				Delivered = true;
 			}
 			if (S->Time() < 44)
 				return true;
 			CHECK_SAVE(Delivered);
+			if (Army)
+				CHECK_SAVE(P->VehicleLoad() == 3 && P->GetReservedPopulation() == 0);
 			S->Rate(0);
 			Population = P->GetTotalPopulation();
 			TActorIterator<ARTSConstructionSite> Site(W);
@@ -223,6 +248,8 @@ struct FRun
 		}
 		if (Phase == 9)
 		{
+			if (Army)
+				CHECK_SAVE(P->VehicleLoad() == 3 && P->GetReservedPopulation() == 0);
 			CHECK_SAVE(Base->GetTrainingCount() == 0 && P->GetPopulationCap() == 18 &&
 			           P->GetTotalPopulation() == Population);
 			S->Show(ERTSMenu::Load);

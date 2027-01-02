@@ -102,6 +102,9 @@ static void Run(UWorld* World)
 	CHECK_RTS(Base && Mine && Ground && Worker && Scout && Guard && Elite && Soldiers.Num() == 2);
 	auto* A = Soldiers[0];
 	auto* B = Soldiers[1];
+	A->SetStance(ERTSStance::Passive);
+	B->SetStance(ERTSStance::Passive);
+	Worker->SetStance(ERTSStance::Passive);
 	auto* Attack = A->FindComponentByClass<URTSAttackComponent>();
 	auto* Defender = Guard->FindComponentByClass<URTSGuardComponent>();
 	auto* GuardAttack = Guard->FindComponentByClass<URTSAttackComponent>();
@@ -171,7 +174,7 @@ static void Run(UWorld* World)
 	      [=]()
 	      {
 		      HP->Heal(120);
-		      Place(A, Guard->GetActorLocation() - FVector(480, 0, 0));
+		      Place(A, Guard->GetActorLocation() - FVector(680, 0, 0));
 		      Attack->OnAttackStarted.AddLambda([Times, World]() { Times->Add(World->GetTimeSeconds()); });
 		      EnemyHP->OnHealthChanged.AddLambda([Hits, World](int32, int32, AActor*)
 		                                         { Hits->Add(World->GetTimeSeconds()); });
@@ -257,7 +260,7 @@ static void Run(UWorld* World)
 		      auto* Stats = Base->FindTrainableUnit(ERTSUnitType::Soldier);
 		      CHECK_RTS(IsValid(Stats));
 		      auto* Raider = World->SpawnActor<ARTSUnit>(
-		          Stats->UnitClass, Base->GetActorLocation() + FVector(0, -850, 100), FRotator::ZeroRotator);
+		          Stats->UnitClass, Base->GetActorLocation() + FVector(0, -1050, 100), FRotator::ZeroRotator);
 		      CHECK_RTS(Raider && Raider->ApplyUnitDefinition(Stats));
 		      Raider->FindComponentByClass<URTSOwnershipComponent>()->AssignToPlayer(
 		          Elite->FindComponentByClass<URTSOwnershipComponent>()->GetOwningPlayerState());
@@ -283,8 +286,10 @@ static void Run(UWorld* World)
 				      Facility = *It;
 		      CHECK_RTS(Facility && Facility->FindComponentByClass<URTSHealthComponent>()->GetHealth() == 180);
 		      auto* BuildingHP = Facility->FindComponentByClass<URTSHealthComponent>();
-		      CHECK_RTS(BuildingHP->ApplyDamage(75) == 75 && BuildingHP->GetHealth() == 105);
 		      CHECK_RTS(Order(Facility) == ERTSContextResult::NodeBuilt);
+		      CHECK_RTS(BuildingHP->ApplyDamage(75) == 75 && BuildingHP->GetHealth() == 105);
+		      CHECK_RTS(Order(Facility) == ERTSContextResult::MoveIssued);
+		      CHECK_RTS(BuildingHP->GetHealth() == 113);
 		      Shot(TEXT("Facility"));
 		      Later(.6f,
 		            [=]()

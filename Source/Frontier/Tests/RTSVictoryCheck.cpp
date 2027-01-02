@@ -74,7 +74,7 @@ struct FRTSVictoryCheck
 		      [=]()
 		      {
 			      GOAL_CHECK(V->Rules && V->Rules->Valid() && !V->Rules->HasAnyFlags(RF_ClassDefaultObject) &&
-			                 R->UsingAsset() && Build->Catalog.Num() == 20);
+			                 R->UsingAsset() && Build->Catalog.Num() == 22);
 			      GOAL_CHECK(D->HQ.IsValid() && D->Towers.Num() == 2 && D->HQ->Patrol.Num() >= 3);
 			      D->Stop();
 			      W->GetTimerManager().ClearTimer(V->Clock);

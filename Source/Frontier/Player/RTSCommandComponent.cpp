@@ -55,6 +55,15 @@ ERTSContextResult URTSCommandComponent::HandleContextCommand(AActor* Target, con
 		return bIssued ? ERTSContextResult::AttackIssued : ERTSContextResult::NeedsAttacker;
 	}
 
+	if (Player && Ownership && Ownership->IsFriendlyTo(Player))
+	{
+		bool Sent = false;
+		for (auto Ref : Selection.GetUnits())
+			if (PC->CanControlActor(Ref.Get()))
+				Sent |= Ref->OrderSupport(Target);
+		if (Sent)
+			return ERTSContextResult::MoveIssued;
+	}
 	if (auto* Lab = Cast<ARTSWorkplace>(Target); Lab && Lab->IsBuilt() && Player && PC->CanControlActor(Lab))
 	{
 		auto Units = Selection.GetUnits();
@@ -84,6 +93,10 @@ ERTSContextResult URTSCommandComponent::HandleContextCommand(AActor* Target, con
 	{
 		return IssueRallyPointCommand(Foundation, Point) ? ERTSContextResult::RallySet : ERTSContextResult::Ignored;
 	}
+	if (auto* Site = Cast<ARTSConstructionSite>(Selection.GetNonUnit());
+	    Site && Site->IsBuilt() && PC->CanControlActor(Site))
+		if (auto* Q = Site->FindComponentByClass<URTSUnitProductionComponent>())
+			return Q->TrySetRallyPoint(Player, Point) ? ERTSContextResult::RallySet : ERTSContextResult::Ignored;
 	return IssueMoveCommand(Selection.GetUnits(), Point) ? ERTSContextResult::MoveIssued : ERTSContextResult::Ignored;
 }
 

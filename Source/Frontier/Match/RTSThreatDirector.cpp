@@ -204,8 +204,8 @@ ARTSUnit* URTSThreatDirector::Spawn(K Kind, FVector At, bool Elite)
 	if (!U)
 		return nullptr;
 	auto* D = DuplicateObject<URTSUnitDefinition>(Def, U);
-	D->VisualConfig.Reset();
 	const auto& S = Rules->Enemies[int(Kind)];
+	D->VisualConfig = S.VisualConfig;
 	D->DisplayName = FText::FromString((Elite ? FString(TEXT("精英·")) : FString()) + S.Title);
 	D->MaxHealth = Elite ? S.HP * 3 / 2 : S.HP;
 	D->AttackDamage = Elite ? S.Damage * 5 / 4 : S.Damage;

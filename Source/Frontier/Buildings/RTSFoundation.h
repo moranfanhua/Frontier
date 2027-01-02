@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Components/ActorComponent.h"
 #include "Player/RTSSelectable.h"
 #include "TimerManager.h"
 #include "Units/RTSUnitDefinition.h"
@@ -86,15 +87,17 @@ struct FRTSQueueEntry
 };
 
 UCLASS()
-class FRONTIER_API ARTSFoundation : public AActor, public IRTSSelectable
+class FRONTIER_API URTSUnitProductionComponent : public UActorComponent
 {
 	GENERATED_BODY()
 	friend struct FRTSSnapshotCodec;
+	friend class ARTSFoundation;
 
 public:
-	ARTSFoundation();
-	static FRTSBundle TrainingBill(const URTSUnitDefinition* Def);
-
+	ERTSProducer Channel = ERTSProducer::Headquarters;
+	FVector GetUnitSpawnLocation() const;
+	float Duration(const URTSUnitDefinition* Def, ARTSPlayerState* P) const;
+	void EndPlay(const EEndPlayReason::Type Reason) override;
 	// ==================== 生产状态查询 ====================
 
 	// 生产队列发生变化时通知监听者
@@ -130,15 +133,6 @@ public:
 		return TrainingQueue.IsEmpty() ? nullptr : TrainingQueue[0].Definition.Get();
 	}
 
-	void StartBaseIncome();
-	// 获取单位出生位置
-	FVector GetUnitSpawnLocation() const;
-	bool AddCivilian(ARTSPlayerState* Player);
-	bool TryRetire(ARTSPlayerState* Player, ARTSUnit* Unit);
-
-	// 实现可选择接口
-	virtual void SetRTSSelected(bool bSelected) override;
-
 	// 查询当前基地可以训练的兵种
 	URTSUnitDefinition* FindTrainableUnit(ERTSUnitType Type) const;
 
@@ -154,9 +148,111 @@ public:
 	// 尝试设置基地集结点
 	bool TrySetRallyPoint(ARTSPlayerState* RequestingPlayer, const FVector& TargetLocation);
 
+private:
+	// 队首也占一个位置
+	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production", meta = (ClampMin = "1"))
+	int32 MaxQueueSize = 5;
+
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Production")
+	TArray<FRTSTrainingOrder> TrainingQueue;
+
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Production")
+	ERTSProductionState ProductionState = ERTSProductionState::Idle;
+
+	// 训练与重试不会同时发生，共用一个定时器
+	FTimerHandle TrainingTimerHandle;
+	bool bUpdatingQueue = false;
+	void StartFrontOrder();
+	void FinishFrontOrder();
+	void ClearTrainingQueue(bool bRefund);
+
+	bool TrySpawnTrainedUnit(const FRTSTrainingOrder& Order, bool& bOutNoSpace);
+	ARTSUnit* SpawnUnitNearExit(TSubclassOf<ARTSUnit> UnitClass, bool& bOutNoSpace);
+
+	// ==================== 基地集结点系统 ====================
+
+	// 是否已经设置集结点
+	UPROPERTY(VisibleInstanceOnly, Category = "RTS|RallyPoint")
+	bool bHasRallyPoint = false;
+
+	// 集结点世界坐标
+	UPROPERTY(VisibleInstanceOnly, Category = "RTS|RallyPoint")
+	FVector RallyPointLocation = FVector::ZeroVector;
+
+	// 设置集结点的玩家
+	TWeakObjectPtr<ARTSPlayerState> RallyPointPlayer;
+
+	// 向新生成的士兵下达集结命令
+	void SendUnitToRallyPoint(ARTSUnit* Unit, ARTSPlayerState* RequestingPlayer);
+};
+
+UCLASS()
+class FRONTIER_API ARTSFoundation : public AActor, public IRTSSelectable
+{
+	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
+public:
+	ARTSFoundation();
+	static FRTSBundle TrainingBill(const URTSUnitDefinition* Def);
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<URTSUnitProductionComponent> Production;
+	int GetTrainingCount() const
+	{
+		return Production->GetTrainingCount();
+	}
+	bool TryGetFrontProgress(float& F, float& R) const
+	{
+		return Production->TryGetFrontProgress(F, R);
+	}
+	TArray<FRTSQueueEntry> GetQueueSnapshot() const
+	{
+		return Production->GetQueueSnapshot();
+	}
+	int GetQueueCapacity() const
+	{
+		return Production->GetQueueCapacity();
+	}
+	ERTSProductionState GetProductionState() const
+	{
+		return Production->GetProductionState();
+	}
+	const URTSUnitDefinition* GetFrontDefinition() const
+	{
+		return Production->GetFrontDefinition();
+	}
+	URTSUnitDefinition* FindTrainableUnit(ERTSUnitType T) const
+	{
+		return Production->FindTrainableUnit(T);
+	}
+	TArray<const URTSUnitDefinition*> GetTrainableDefinitions() const
+	{
+		return Production->GetTrainableDefinitions();
+	}
+	ERTSTrainResult TryTrainUnit(ARTSPlayerState* P, ERTSUnitType T)
+	{
+		return Production->TryTrainUnit(P, T);
+	}
+	bool TryCancelTraining(ARTSPlayerState* P, FGuid Id)
+	{
+		return Production->TryCancelTraining(P, Id);
+	}
+	bool TrySetRallyPoint(ARTSPlayerState* P, const FVector& Point)
+	{
+		return Production->TrySetRallyPoint(P, Point);
+	}
+	void StartBaseIncome();
+	// 获取单位出生位置
+	FVector GetUnitSpawnLocation() const;
+	bool AddCivilian(ARTSPlayerState* Player);
+	bool TryRetire(ARTSPlayerState* Player, ARTSUnit* Unit);
+
+	// 实现可选择接口
+	virtual void SetRTSSelected(bool bSelected) override;
+
 protected:
 	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Health")
@@ -194,52 +290,8 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Economy")
 	TObjectPtr<URTSIncomeComponent> IncomeComponent;
 
-	// ==================== 士兵生产系统 ====================
-
-	// 本基地可训练的兵种
-	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production")
-	TMap<ERTSUnitType, TObjectPtr<URTSUnitDefinition>> TrainableUnits;
-
-	// 队首也占一个位置
-	UPROPERTY(EditDefaultsOnly, Category = "RTS|Production", meta = (ClampMin = "1"))
-	int32 MaxQueueSize = 5;
-
-	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Production")
-	TArray<FRTSTrainingOrder> TrainingQueue;
-
-	UPROPERTY(VisibleInstanceOnly, Transient, Category = "RTS|Production")
-	ERTSProductionState ProductionState = ERTSProductionState::Idle;
-
-	// 训练与重试不会同时发生，共用一个定时器
-	FTimerHandle TrainingTimerHandle;
-	bool bUpdatingQueue = false;
-	UPROPERTY(Transient)
-	TObjectPtr<URTSUnitDefinition> CivilianDefinition;
 	ARTSUnit* SpawnCivilian(ARTSPlayerState* Player);
-
-	void StartFrontOrder();
-	void FinishFrontOrder();
-	void ClearTrainingQueue(bool bRefund);
-
-	bool TrySpawnTrainedUnit(const FRTSTrainingOrder& Order, bool& bOutNoSpace);
-	ARTSUnit* SpawnUnitNearExit(TSubclassOf<ARTSUnit> UnitClass, bool& bOutNoSpace);
-
-	// ==================== 基地集结点系统 ====================
-
-	// 是否已经设置集结点
-	UPROPERTY(VisibleInstanceOnly, Category = "RTS|RallyPoint")
-	bool bHasRallyPoint = false;
-
-	// 集结点世界坐标
-	UPROPERTY(VisibleInstanceOnly, Category = "RTS|RallyPoint")
-	FVector RallyPointLocation = FVector::ZeroVector;
-
-	// 设置集结点的玩家
-	TWeakObjectPtr<ARTSPlayerState> RallyPointPlayer;
-
-	// 向新生成的士兵下达集结命令
-	void SendUnitToRallyPoint(ARTSUnit* Unit, ARTSPlayerState* RequestingPlayer);
-
+	friend class URTSUnitProductionComponent;
 	// ==================== 集结点可视化 ====================
 
 	// 集结点可视化组件

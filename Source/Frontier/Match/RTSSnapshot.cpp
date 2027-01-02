@@ -41,13 +41,14 @@ struct FRTSSnapshotCodec
 	ARTSFoundation* Base;
 	URTSThreatDirector* D;
 	bool Read;
+	uint32 Format;
 	TArray<AActor*> Objects;
 	TMap<AActor*, FGuid> IDs;
 	TMap<FGuid, AActor*> Lookup;
 	TArray<TFunction<void()>> Orders;
-	FRTSSnapshotCodec(FArchive& Ar, ARTSGameMode* Mode)
+	FRTSSnapshotCodec(FArchive& Ar, ARTSGameMode* Mode, uint32 V)
 	    : A(Ar), Game(Mode), W(Mode->GetWorld()), P(W->GetFirstPlayerController()->GetPlayerState<ARTSPlayerState>()),
-	      Base(Mode->HomeBase.Get()), D(Mode->Director), Read(A.IsLoading())
+	      Base(Mode->HomeBase.Get()), D(Mode->Director), Read(A.IsLoading()), Format(V)
 	{
 	}
 	int Count(int N, int Limit = 10000)
@@ -206,6 +207,8 @@ struct FRTSSnapshotCodec
 					Kind = 3;
 			}
 			A << Id << Pose << Class << Kind << Type;
+			if (Kind == 1 && Format >= 2)
+				Identity(Type);
 			if (A.IsError() || !Pose.IsValid())
 				return false;
 			if (Read)
@@ -228,8 +231,7 @@ struct FRTSSnapshotCodec
 				{
 					if (Kind == 1)
 					{
-						auto* Def = Type == ERTSUnitType::Civilian ? Base->CivilianDefinition.Get()
-						                                           : Base->FindTrainableUnit(Type);
+						auto* Def = URTSUnitCatalog::Find(Type);
 						if (Def)
 							Spawn = Def->UnitClass.Get();
 					}
@@ -285,8 +287,7 @@ struct FRTSSnapshotCodec
 		if (Read)
 		{
 			// ApplyUnitDefinition compares the old type to rebuild specialist visuals.
-			auto* Source =
-			    Type == ERTSUnitType::Civilian ? Base->CivilianDefinition.Get() : Base->FindTrainableUnit(Type);
+			auto* Source = URTSUnitCatalog::Find(Type);
 			if (!Source)
 				return false;
 			Def = DuplicateObject<URTSUnitDefinition>(Source, U);
@@ -308,6 +309,16 @@ struct FRTSSnapshotCodec
 				if (Type != ERTSUnitType::Civilian)
 					P->PopulationUnits.Add(FObjectKey(U), Def->PopulationCost);
 			}
+		}
+		if (Format >= 2)
+		{
+			int Crew = Read ? 0 : P->GetServiceCost(U);
+			A << Crew;
+			if (Read && Friendly && Type != ERTSUnitType::Civilian)
+				P->PopulationUnits.Add(FObjectKey(U), Crew);
+			A << U->Stance;
+
+			Deadline(U->NextSupport);
 		}
 		if (G)
 		{
@@ -332,6 +343,11 @@ struct FRTSSnapshotCodec
 				Def->DisplayName = FText::FromString((Raider->Elite ? FString(TEXT("精英·")) : FString()) + Spec.Title);
 				Raider->RegisterComponent();
 				Raider->Setup(Spec);
+				if (!Spec.VisualConfig.IsNull())
+				{
+					Def->VisualConfig = Spec.VisualConfig;
+					U->RefreshVisual();
+				}
 			}
 			A << Raider->Distance << Raider->Last << Raider->LastHP << Raider->Detonated;
 			Deadline(Raider->NextOrder);
@@ -353,21 +369,40 @@ struct FRTSSnapshotCodec
 		Array(R->Queue, 128);
 		Refs(R->Labs);
 		Timer(R, R->Clock, &URTSResearchComponent::Advance);
-		A << Base->bHasRallyPoint << Base->RallyPointLocation << Base->ProductionState;
-		if (Read && Base->bHasRallyPoint)
-			Base->RallyPointPlayer = P;
-		auto& Queue = Base->TrainingQueue;
+		Production(Base->Production);
+	}
+	void Identity(ERTSUnitType& Type)
+	{
+		FString Id;
+		if (!Read)
+			if (auto* Dfn = URTSUnitCatalog::Find(Type))
+				Id = Dfn->StableId.ToString();
+		A << Id;
+		if (auto* Def = URTSUnitCatalog::Resolve(FName(*Id)))
+			Type = Def->UnitType;
+		else
+			A.SetError();
+	}
+	void Production(URTSUnitProductionComponent* QueueOwner)
+	{
+		A << QueueOwner->bHasRallyPoint << QueueOwner->RallyPointLocation << QueueOwner->ProductionState;
+		if (Read && QueueOwner->bHasRallyPoint)
+			QueueOwner->RallyPointPlayer = P;
+		auto& Queue = QueueOwner->TrainingQueue;
 		int N = Count(Queue.Num(), 64);
 		if (Read)
 			Queue.SetNum(N);
 		for (auto& Q : Queue)
 		{
 			auto Type = Read ? ERTSUnitType::None : Q.Definition->UnitType;
-			A << Type << Q.OrderId << Q.Duration << Q.ReservedPopulation;
+			A << Type;
+			if (Format >= 2)
+				Identity(Type);
+			A << Q.OrderId << Q.Duration << Q.ReservedPopulation;
 			Bill(Q.PaidCost);
 			if (Read)
 			{
-				Q.Definition = Base->FindTrainableUnit(Type);
+				Q.Definition = URTSUnitCatalog::Find(Type);
 				if (!Q.Definition)
 				{
 					A.SetError();
@@ -375,7 +410,8 @@ struct FRTSSnapshotCodec
 				}
 				Q.Payer = P;
 				Q.UnitClass = Q.Definition->UnitClass;
-				P->PopulationReservations.Add(Q.OrderId, FRTSPopulationReservation{FObjectKey(Base), {}});
+				P->PopulationReservations.Add(Q.OrderId,
+				                              FRTSPopulationReservation{FObjectKey(QueueOwner->GetOwner()), {}});
 			}
 			auto* Record = P->PopulationReservations.Find(Q.OrderId);
 			if (!Record)
@@ -385,11 +421,14 @@ struct FRTSSnapshotCodec
 			}
 			Refs(Record->People);
 		}
-		Timer(Base, Base->TrainingTimerHandle, &ARTSFoundation::FinishFrontOrder, false);
+		Timer(QueueOwner, QueueOwner->TrainingTimerHandle, &URTSUnitProductionComponent::FinishFrontOrder, false);
 	}
 
 	void SiteState(ARTSConstructionSite* S)
 	{
+		if (Format >= 2)
+			if (auto* Q = S->FindComponentByClass<URTSUnitProductionComponent>())
+				Production(Q);
 		A << S->Elapsed << S->bPaid << S->bComplete << S->bUpgraded << S->Watts << S->Automated << S->Housing
 		  << S->IncomeAmount;
 		Deadline(S->NextClear);
@@ -456,6 +495,8 @@ struct FRTSSnapshotCodec
 		if (Moving && AI->GetPathFollowingComponent() && AI->GetPathFollowingComponent()->GetPath().IsValid())
 			Goal = AI->GetPathFollowingComponent()->GetPath()->GetEndLocation();
 		A << Moving << Goal;
+		if (Format >= 2)
+			Ref(U->SupportTarget);
 		bool Busy = false;
 		if (auto* B = U->FindComponentByClass<URTSBuilderComponent>())
 		{
@@ -488,6 +529,8 @@ struct FRTSSnapshotCodec
 		{
 			Ref(Attack->Target);
 			A << Attack->bChasing;
+			if (Format >= 2)
+				A << Attack->AutoOrder << Attack->Anchor;
 			Deadline(Attack->NextTrack);
 			Deadline(Attack->ChaseStart);
 			Timer(Attack, Attack->PursuitTimer, &URTSAttackComponent::UpdateAttack);
@@ -628,13 +671,13 @@ struct FRTSSnapshotCodec
 		return true;
 	}
 };
-bool SerializeColony(ARTSGameMode* Game, TArray<uint8>& Data, bool Load)
+bool SerializeColony(ARTSGameMode* Game, TArray<uint8>& Data, bool Load, uint32 Format)
 {
 	if (Load)
 	{
 		FRTSBoundedReader Stream(Data);
-		return FRTSSnapshotCodec(Stream, Game).Run();
+		return FRTSSnapshotCodec(Stream, Game, Format).Run();
 	}
 	FMemoryWriter Stream(Data, true);
-	return FRTSSnapshotCodec(Stream, Game).Run();
+	return FRTSSnapshotCodec(Stream, Game, Format).Run();
 }

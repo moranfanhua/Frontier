@@ -207,6 +207,8 @@ struct FRTSMatchCheck
 				// 第一局仅隔离规则。移除守卫 AI，保留真实阵营与受伤组件。
 				MATCH_CHECK(Relic->ContainsPoint(Center + FVector(380, 0, 88)) &&
 				            !Relic->ContainsPoint(Center + FVector(381, 0, 88)));
+				for (auto* U : Troops)
+					U->SetStance(ERTSStance::Passive);
 				for (auto* Unit : Guards)
 				{
 					if (!Relic->ContainsPoint(Unit->GetActorLocation()))
@@ -234,7 +236,12 @@ struct FRTSMatchCheck
 				Shot(TEXT("Opening"));
 			}
 			if (Round == 2)
+			{
+				for (auto* U : Troops)
+					U->SetStance(ERTSStance::Passive);
+				Worker->SetStance(ERTSStance::Passive);
 				Selection->SelectActor(Base.Get(), false);
+			}
 		}
 
 		if (Round == 0)
@@ -285,7 +292,7 @@ struct FRTSMatchCheck
 		}
 		if (Round == 1)
 		{
-			if (Step == 1 && Time > 37.f)
+			if (Step == 1 && Time > 55.f)
 			{
 				MATCH_CHECK(Troops.Num() == 5 && PS->GetCurrentPopulation() == 7 && PS->GetReservedPopulation() == 0);
 				for (auto* Unit : Troops)

@@ -564,11 +564,23 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 	// 清理失效或已经失去控制权的选择
 	SelectionComponent->CleanupInvalidUnits();
 
-	// 获取当前选中的基地
-	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
+	auto* SelectedProducer = SelectionComponent->GetNonUnit();
+	if (!SelectedProducer || !CanControlActor(SelectedProducer) || bBattlefieldLocked)
+		return;
+	auto* Queue = SelectedProducer->FindComponentByClass<URTSUnitProductionComponent>();
+	if (!Queue)
+		return;
 
 	// 向指令组件提交训练请求
-	const ERTSTrainResult Result = CommandComponent->IssueTrainCommand(Foundation, UnitType);
+	ERTSTrainResult Result = ERTSTrainResult::Rejected;
+	const int Limit =
+	    IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift) ? Queue->GetQueueCapacity() : 1;
+	for (int i = 0; i < Limit; ++i)
+	{
+		Result = Queue->TryTrainUnit(GetPlayerState<ARTSPlayerState>(), UnitType);
+		if (Result != ERTSTrainResult::Success || Queue->GetTrainingCount() == Queue->GetQueueCapacity())
+			break;
+	}
 
 	// 根据训练结果生成提示内容
 	FText Message;
@@ -586,7 +598,7 @@ void ARTSPlayerController::OnTrainUnit(ERTSUnitType UnitType)
 	case ERTSTrainResult::NotEnoughResources:
 		Message = FText::FromString(TEXT("缺 ") +
 		                            GetPlayerState<ARTSPlayerState>()
-		                                ->Missing(Foundation->TrainingBill(Foundation->FindTrainableUnit(UnitType)))
+		                                ->Missing(ARTSFoundation::TrainingBill(Queue->FindTrainableUnit(UnitType)))
 		                                .Describe());
 		break;
 
@@ -613,8 +625,10 @@ void ARTSPlayerController::OpenFoundationWindow()
 	if (!IsLocalController() || IsResearchOpen() || bBattlefieldLocked || Placement->IsActive())
 		return;
 	SelectionComponent->CleanupInvalidUnits();
-	auto* Base = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
-	if (Base && CanControlActor(Base))
+	auto* Base = SelectionComponent->GetNonUnit();
+	auto* Site = Cast<ARTSConstructionSite>(Base);
+	if (Base && Base->FindComponentByClass<URTSUnitProductionComponent>() && (!Site || Site->IsBuilt()) &&
+	    CanControlActor(Base))
 	{
 		CancelSelectionDrag();
 		bTrainingOpen = true;
@@ -636,11 +650,15 @@ void ARTSPlayerController::OnCancelTraining(FGuid OrderId)
 	// 清理失效选择
 	SelectionComponent->CleanupInvalidUnits();
 
-	// 获取当前选中的基地
-	ARTSFoundation* Foundation = Cast<ARTSFoundation>(SelectionComponent->GetNonUnit());
+	auto* SelectedProducer = SelectionComponent->GetNonUnit();
+	if (!SelectedProducer || !CanControlActor(SelectedProducer) || bBattlefieldLocked)
+		return;
+	auto* Queue = SelectedProducer->FindComponentByClass<URTSUnitProductionComponent>();
+	if (!Queue)
+		return;
 
 	// 向指令组件提交取消请求
-	if (!CommandComponent->IssueCancelTrainingCommand(Foundation, OrderId))
+	if (!Queue->TryCancelTraining(GetPlayerState<ARTSPlayerState>(), OrderId))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("RTS Cancel rejected: %s"), *OrderId.ToString());
 	}

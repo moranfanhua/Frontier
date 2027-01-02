@@ -49,20 +49,21 @@ bool ARTSPlayerState::ApplyFamineLoss()
 		if (!Victim)
 		{
 			FGuid Order;
-			ARTSFoundation* Source = nullptr;
+			AActor* Source = nullptr;
 			for (const auto& Entry : PopulationReservations)
 			{
 				if (Entry.Value.People.IsValidIndex(Ticket))
 				{
 					Order = Entry.Key;
-					Source = Cast<ARTSFoundation>(Entry.Value.Source.ResolveObjectPtr());
+					Source = Cast<AActor>(Entry.Value.Source.ResolveObjectPtr());
 					Victim = Entry.Value.People[Ticket].Get();
 					break;
 				}
 				Ticket -= Entry.Value.People.Num();
 			}
 			// 先走正常撤单流程，恢复同单人员，避免悬空预留。
-			if (!IsValid(Source) || !Source->TryCancelTraining(this, Order))
+			if (!IsValid(Source) || !Source->FindComponentByClass<URTSUnitProductionComponent>() ||
+			    !Source->FindComponentByClass<URTSUnitProductionComponent>()->TryCancelTraining(this, Order))
 				return false;
 		}
 	}
@@ -141,11 +142,15 @@ FRTSBundle ARTSPlayerState::Capacity() const
 				                   int64(Rules->Expansion.At(i)) * (Ref->Process == ERTSProcess::Depot ? 3 : 1)));
 	return result;
 }
+int ARTSPlayerState::ArmyLimit() const
+{
+	return 12 + (Research->Has(ERTSTech::Logistics) ? 6 : 0) + (Research->Has(ERTSTech::Command) ? 12 : 0);
+}
 FRTSPower ARTSPlayerState::Grid() const
 {
 	FRTSPower power;
 	power.Supply = EconomyRules()->BaseSupply;
-	power.Demand = ProjectLoad;
+	power.Demand = ProjectLoad + MobileWatts + 2 * FMath::Max(0, MilitaryCount - ArmyLimit());
 	for (auto Weak : Drives)
 		if (auto* Mine = Weak.Get())
 		{
@@ -313,8 +318,17 @@ bool ARTSPlayerState::HasPopulationSpace(int32 Amount) const
 void ARTSPlayerState::RefreshPopulation()
 {
 	CurrentPopulation = 0;
+	MilitaryCount = MobileWatts = 0;
 	for (const auto& Entry : PopulationUnits)
+	{
 		CurrentPopulation += Entry.Value;
+		if (auto* U = Cast<ARTSUnit>(Entry.Key.ResolveObjectPtr()); U && U->GetDefinition())
+		{
+			auto* D = U->GetDefinition();
+			MobileWatts += D->Watts;
+			MilitaryCount += U->HasAbility(ERTSUnitAbility::Attack) || U->HasAbility(ERTSUnitAbility::Heal);
+		}
+	}
 	ReservedPopulation = 0;
 	for (const auto& Entry : PopulationReservations)
 		ReservedPopulation += Entry.Value.People.Num();
@@ -329,7 +343,7 @@ void ARTSPlayerState::RefreshPopulation()
 	OnPopulationChanged.Broadcast(CurrentPopulation, ReservedPopulation, PopulationCap);
 }
 
-bool ARTSPlayerState::TryReservePopulation(ARTSFoundation* Foundation, const FGuid& OrderId, int32 Cost)
+bool ARTSPlayerState::TryReservePopulation(AActor* Foundation, const FGuid& OrderId, int32 Cost)
 {
 	if (GetNetMode() == NM_Client || !HasAuthority() || !IsValid(Foundation) || !OrderId.IsValid() || Cost < 0 ||
 	    Cost > Civilians.Num() || PopulationReservations.Contains(OrderId))
@@ -339,7 +353,10 @@ bool ARTSPlayerState::TryReservePopulation(ARTSFoundation* Foundation, const FGu
 		return false;
 
 	// 先完整选人，再一次性修改名单。优先征召离出口最近的平民。
-	const FVector Exit = Foundation->GetUnitSpawnLocation();
+	auto* Queue = Foundation->FindComponentByClass<URTSUnitProductionComponent>();
+	if (!Queue)
+		return false;
+	const FVector Exit = Queue->GetUnitSpawnLocation();
 	auto Candidates = Civilians;
 	Candidates.RemoveAll(
 	    [this](const auto& Ref)
@@ -379,7 +396,7 @@ bool ARTSPlayerState::TryReservePopulation(ARTSFoundation* Foundation, const FGu
 	return true;
 }
 
-bool ARTSPlayerState::ReleasePopulationReservation(ARTSFoundation* Foundation, const FGuid& OrderId)
+bool ARTSPlayerState::ReleasePopulationReservation(AActor* Foundation, const FGuid& OrderId)
 {
 	if (GetNetMode() == NM_Client || !HasAuthority() || !Foundation)
 		return false;
@@ -439,7 +456,7 @@ bool ARTSPlayerState::ReplaceWithCivilians(ARTSUnit* Unit, const TArray<ARTSUnit
 	return true;
 }
 
-bool ARTSPlayerState::RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* TrainingSource, FGuid OrderId)
+bool ARTSPlayerState::RegisterPopulationUnit(ARTSUnit* Unit, AActor* TrainingSource, FGuid OrderId)
 {
 	// 只允许权威端登记人口
 	if (GetNetMode() == NM_Client || !HasAuthority())
@@ -471,18 +488,19 @@ bool ARTSPlayerState::RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* Tra
 	if (Unit->IsHidden() || !Unit->GetDefinition())
 		return false;
 	const bool bCivilian = Unit->GetUnitType() == ERTSUnitType::Civilian;
-	const int32 Cost = Unit->GetDefinition()->PopulationCost;
+	int32 Cost = Unit->GetDefinition()->PopulationCost;
 	if (Cost < 0)
 		return false;
 	if (TrainingSource || OrderId.IsValid())
 	{
 		const auto* Record = PopulationReservations.Find(OrderId);
 		if (bCivilian || !IsValid(TrainingSource) || !Record || Record->Source != FObjectKey(TrainingSource) ||
-		    Record->People.Num() != Cost)
+		    Record->People.Num() > Cost)
 			return false;
 		for (auto Ref : Record->People)
 			if (!Ref.IsValid())
 				return false;
+		Cost = Record->People.Num();
 		auto People = Record->People;
 		PopulationReservations.Remove(OrderId);
 		for (auto Ref : People)

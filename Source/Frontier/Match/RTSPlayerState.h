@@ -75,6 +75,15 @@ public:
 	FRTSBundle Capacity() const;
 	FRTSBundle Reserved() const;
 	int ProjectLoad = 0;
+	int ArmySize() const
+	{
+		return MilitaryCount;
+	}
+	int ArmyLimit() const;
+	int VehicleLoad() const
+	{
+		return MobileWatts;
+	}
 	FRTSPower Grid() const;
 	FRTSBundle Missing(const FRTSBundle& Bill) const;
 	bool CanPay(const FRTSBundle& Bill) const;
@@ -141,11 +150,11 @@ public:
 	bool HasPopulationSpace(int32 Amount) const;
 
 	// 订单锁定具体平民，零人订单也保留来源
-	bool TryReservePopulation(ARTSFoundation* Foundation, const FGuid& OrderId, int32 Cost);
-	bool ReleasePopulationReservation(ARTSFoundation* Foundation, const FGuid& OrderId);
+	bool TryReservePopulation(AActor* Foundation, const FGuid& OrderId, int32 Cost);
+	bool ReleasePopulationReservation(AActor* Foundation, const FGuid& OrderId);
 
 	// 预放单位沿用单参数调用。训练单位必须同时提供基地和订单号。
-	bool RegisterPopulationUnit(ARTSUnit* Unit, ARTSFoundation* TrainingSource = nullptr, FGuid OrderId = FGuid());
+	bool RegisterPopulationUnit(ARTSUnit* Unit, AActor* TrainingSource = nullptr, FGuid OrderId = FGuid());
 
 	// 注销一个已登记的单位
 	void UnregisterPopulationUnit(ARTSUnit* Unit);
@@ -221,4 +230,7 @@ private:
 	// 阵营编号
 	UPROPERTY(VisibleInstanceOnly, Category = "RTS|Team")
 	int32 TeamID = INDEX_NONE;
+
+private:
+	int MilitaryCount = 0, MobileWatts = 0;
 };

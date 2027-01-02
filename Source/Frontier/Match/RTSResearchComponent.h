@@ -180,6 +180,7 @@ private:
 	friend struct FRTSResearchCheck;
 	friend struct FRTSVictoryCheck;
 	friend struct FRTSIndustryCheck;
+	friend struct FRTSArmyCheck;
 	UPROPERTY(EditDefaultsOnly, Category = "Research")
 	TObjectPtr<URTSTechnologyTree> Tree;
 	TArray<TWeakObjectPtr<ARTSWorkplace>> Labs;

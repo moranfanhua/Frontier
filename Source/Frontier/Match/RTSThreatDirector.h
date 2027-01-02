@@ -61,6 +61,8 @@ struct FRTSEnemySpec
 	FLinearColor Tint = FLinearColor::Red;
 	UPROPERTY(EditAnywhere)
 	FVector Scale = FVector::OneVector;
+	UPROPERTY(EditAnywhere)
+	TSoftObjectPtr<class URTSUnitVisual> VisualConfig;
 };
 
 UCLASS(BlueprintType)
