@@ -10,6 +10,8 @@ UCLASS(ClassGroup = (RTS))
 class FRONTIER_API URTSPopulationGrowthComponent : public UActorComponent
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	URTSPopulationGrowthComponent();
 	void Start(ARTSFoundation* Home);

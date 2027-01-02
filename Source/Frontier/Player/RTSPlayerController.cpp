@@ -1,4 +1,6 @@
 #include "RTSPlayerController.h"
+#include "Match/RTSSession.h"
+#include "InputAction.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
@@ -97,10 +99,11 @@ void ARTSPlayerController::LockBattlefield(ERTSBattleResult Result)
 	auto* LocalState = GetPlayerState<ARTSPlayerState>();
 	if (Viewport && LocalState)
 	{
-		ResultWidget = RTSMatchUI::MakeResult(Result, *LocalState, GetWorld()->GetTimeSeconds(),
-		                                      FOnClicked::CreateUObject(this, &ARTSPlayerController::HandleRestart),
-		                                      FOnClicked::CreateUObject(this, &ARTSPlayerController::HandleContinue),
-		                                      RestartButton);
+		auto* Session = URTSGameInstance::Get(GetWorld());
+		ResultWidget = RTSMatchUI::MakeResult(
+		    Result, *LocalState, Session && Session->Running ? Session->Time() : GetWorld()->GetTimeSeconds(),
+		    FOnClicked::CreateUObject(this, &ARTSPlayerController::HandleRestart),
+		    FOnClicked::CreateUObject(this, &ARTSPlayerController::HandleContinue), RestartButton);
 		Viewport->AddViewportWidgetContent(ResultWidget.ToSharedRef(), 100);
 		SetInputMode(FInputModeUIOnly().SetWidgetToFocus(RestartButton));
 	}
@@ -189,6 +192,8 @@ void ARTSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 
 	if (auto* Old = FeedbackSource.Get())
 		Old->OnBuildFeedback.RemoveAll(this);
+	if (auto* S = URTSGameInstance::Get(GetWorld()))
+		S->Detach();
 	Super::EndPlay(Reason);
 }
 
@@ -200,6 +205,11 @@ bool ARTSPlayerController::IsFoundationWindowOpen() const
 void ARTSPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	if (auto* S = URTSGameInstance::Get(GetWorld()); S && S->Running && !bBattlefieldLocked && !S->Open && !S->Tactical)
+	{
+		S->CheckEvents();
+		S->Saves()->Tick(DeltaTime);
+	}
 	if (Placement->IsActive())
 		Placement->UpdateCursor();
 
@@ -222,6 +232,8 @@ void ARTSPlayerController::BeginPlay()
 
 	// 显示鼠标
 	SetShowMouseCursor(true);
+	if (GetWorld()->GetMapName().EndsWith(TEXT("RTSMenu")))
+		return;
 
 	// 同时允许游戏和 UI 接收输入
 	FInputModeGameAndUI InputMode;
@@ -255,25 +267,12 @@ void ARTSPlayerController::BeginPlay()
 void ARTSPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
-	InputComponent->BindKey(EKeys::K, IE_Pressed, this, &ARTSPlayerController::ToggleResearch);
-	InputComponent->BindKey(EKeys::U, IE_Pressed, this, &ARTSPlayerController::UpgradeSelected);
-	InputComponent->BindKey(EKeys::J, IE_Pressed, this, &ARTSPlayerController::WithdrawResearcher);
-	InputComponent->BindKey(EKeys::Delete, IE_Pressed, this, &ARTSPlayerController::DemolishSelected);
-	const FKey Keys[] = {EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six};
-	for (int32 i = 0; i < 4; ++i)
-	{
-		FInputKeyBinding KeyBinding(FInputChord(Keys[i]), IE_Pressed);
-		KeyBinding.KeyDelegate.GetDelegateForManualSet().BindWeakLambda(this,
-		                                                                [this, i]() { Placement->Choose(i + 2); });
-		InputComponent->KeyBindings.Add(MoveTemp(KeyBinding));
-	}
-	InputComponent->BindKey(EKeys::Two, IE_Pressed, this, &ARTSPlayerController::ChooseHouse);
-	InputComponent->BindKey(EKeys::One, IE_Pressed, this, &ARTSPlayerController::ChooseFarm);
-	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARTSPlayerController::CancelPlacement);
-	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ARTSPlayerController::OpenBuildMenu);
-	InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ARTSPlayerController::TogglePlanter);
-	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARTSPlayerController::RetireSelected);
-
+	BindSessionKeys();
+	for (UInputAction* A :
+	     {SelectUnitAction.Get(), MoveCommandAction.Get(), OpenFoundationAction.Get(), CloseFoundationAction.Get(),
+	      TrainWorkerAction.Get(), TrainScoutAction.Get(), TrainSoldierAction.Get()})
+		if (A)
+			A->bTriggerWhenPaused = true;
 	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
 
 	if (!EnhancedInput || !SelectUnitAction)
@@ -781,4 +780,65 @@ void ARTSPlayerController::WithdrawResearcher()
 	auto* Lab = Cast<ARTSWorkplace>(SelectionComponent->GetNonUnit());
 	if (Lab && CanControlActor(Lab))
 		Lab->Withdraw();
+}
+
+void ARTSPlayerController::BindSessionKeys()
+{
+	if (!InputComponent)
+		return;
+	if (SessionKeyBase < 0)
+		SessionKeyBase = InputComponent->KeyBindings.Num();
+	else
+		InputComponent->KeyBindings.SetNum(SessionKeyBase);
+	auto* Session = URTSGameInstance::Get(GetWorld());
+	auto Remap = [Session](FKey K) { return Session ? Session->Settings()->Key(K) : K; };
+	InputComponent->BindKey(Remap(EKeys::K), IE_Pressed, this, &ARTSPlayerController::ToggleResearch);
+	InputComponent->BindKey(Remap(EKeys::U), IE_Pressed, this, &ARTSPlayerController::UpgradeSelected);
+	InputComponent->BindKey(Remap(EKeys::J), IE_Pressed, this, &ARTSPlayerController::WithdrawResearcher);
+	InputComponent->BindKey(Remap(EKeys::Delete), IE_Pressed, this, &ARTSPlayerController::DemolishSelected);
+	const FKey Keys[] = {EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six};
+	for (int32 i = 0; i < 4; ++i)
+	{
+		FInputKeyBinding KeyBinding(FInputChord(Remap(Keys[i])), IE_Pressed);
+		KeyBinding.KeyDelegate.GetDelegateForManualSet().BindWeakLambda(this,
+		                                                                [this, i]() { Placement->Choose(i + 2); });
+		InputComponent->KeyBindings.Add(MoveTemp(KeyBinding));
+	}
+	InputComponent->BindKey(Remap(EKeys::Two), IE_Pressed, this, &ARTSPlayerController::ChooseHouse);
+	InputComponent->BindKey(Remap(EKeys::One), IE_Pressed, this, &ARTSPlayerController::ChooseFarm);
+	InputComponent->BindKey(Remap(EKeys::Escape), IE_Pressed, this, &ARTSPlayerController::SessionEscape);
+	InputComponent->BindKey(Remap(EKeys::B), IE_Pressed, this, &ARTSPlayerController::OpenBuildMenu);
+	InputComponent->BindKey(Remap(EKeys::P), IE_Pressed, this, &ARTSPlayerController::TogglePlanter);
+	InputComponent->BindKey(Remap(EKeys::R), IE_Pressed, this, &ARTSPlayerController::RetireSelected);
+
+	InputComponent->BindKey(Remap(EKeys::SpaceBar), IE_Pressed, this, &ARTSPlayerController::SessionPause);
+	InputComponent->BindKey(Remap(EKeys::F5), IE_Pressed, this, &ARTSPlayerController::SessionSave);
+	InputComponent->BindKey(Remap(EKeys::F9), IE_Pressed, this, &ARTSPlayerController::SessionLoad);
+	for (int I = SessionKeyBase; I < InputComponent->KeyBindings.Num(); I++)
+		InputComponent->KeyBindings[I].bExecuteWhenPaused = true;
+}
+void ARTSPlayerController::SessionEscape()
+{
+	if (bBattlefieldLocked)
+		return;
+	auto* S = URTSGameInstance::Get(GetWorld());
+	if (!S || !S->Running || bEconomyOpen || IsResearchOpen() || IsFoundationWindowOpen() || Placement->IsActive())
+		CancelPlacement();
+	else
+		S->Escape();
+}
+void ARTSPlayerController::SessionSave()
+{
+	if (auto* S = URTSGameInstance::Get(GetWorld()); S && S->Running && !bBattlefieldLocked)
+		S->SaveNow(TEXT("Quick"));
+}
+void ARTSPlayerController::SessionLoad()
+{
+	if (auto* S = URTSGameInstance::Get(GetWorld()); S && S->Running && !bBattlefieldLocked)
+		S->QuickLoad();
+}
+void ARTSPlayerController::SessionPause()
+{
+	if (auto* S = URTSGameInstance::Get(GetWorld()); S && S->Running && !bBattlefieldLocked)
+		S->Rate(S->Tactical ? S->Speed : 0);
 }

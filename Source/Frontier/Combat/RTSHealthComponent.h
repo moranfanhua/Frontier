@@ -11,6 +11,7 @@ UCLASS(ClassGroup = (RTS), meta = (BlueprintSpawnableComponent))
 class FRONTIER_API URTSHealthComponent : public UActorComponent
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	URTSHealthComponent();

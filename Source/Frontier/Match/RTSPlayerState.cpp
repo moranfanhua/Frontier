@@ -1,4 +1,5 @@
 #include "RTSPlayerState.h"
+#include "Match/RTSSession.h"
 #include "World/RTSSpace.h"
 #include "Buildings/Extractor.h"
 #include "RTSResearchComponent.h"
@@ -76,6 +77,13 @@ void ARTSPlayerState::BeginPlay()
 {
 	Super::BeginPlay();
 	Stock = EconomyRules()->Initial;
+	if (auto* Session = URTSGameInstance::Get(GetWorld()); Session && Session->Configured)
+	{
+		const auto& R = Session->Rules;
+		constexpr float Factors[] = {1.5f, 1.f, .8f, .6f};
+		for (int i = 0; i < 8; i++)
+			Stock.At(i) = FMath::RoundToInt(Stock.At(i) * Factors[R.Difficulty] * (.5f + .5f * R.Initial));
+	}
 	for (int i = 0; i < FRTSBundle::Count; ++i)
 		if (Stock.At(i) > 0)
 			VisibleMaterials.Add(i);

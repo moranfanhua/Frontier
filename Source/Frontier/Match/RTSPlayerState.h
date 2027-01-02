@@ -31,6 +31,7 @@ UCLASS()
 class FRONTIER_API ARTSPlayerState : public APlayerState
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	ARTSPlayerState();

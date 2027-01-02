@@ -20,6 +20,8 @@ UCLASS(ClassGroup = (RTS))
 class FRONTIER_API URTSGuardComponent : public UActorComponent
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	URTSGuardComponent();
 	ERTSGuardState GetGuardState() const;

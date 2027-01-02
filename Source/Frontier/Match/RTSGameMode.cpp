@@ -1,4 +1,5 @@
 #include "RTSGameMode.h"
+#include "Match/RTSSession.h"
 #include "World/RTSWorldMap.h"
 #include "RTSVictory.h"
 #include "RTSThreatDirector.h"
@@ -122,6 +123,12 @@ void ARTSGameMode::StartPlay()
 {
 	Super::StartPlay();
 	UWorld* World = GetWorld();
+	auto* Session = URTSGameInstance::Get(World);
+	if (World->GetMapName().EndsWith(TEXT("RTSMenu")) && Session)
+	{
+		Session->Show(ERTSMenu::Home);
+		return;
+	}
 	if (GetNetMode() != NM_Standalone || !TActorIterator<ARTSFoundation>(World))
 		return;
 	TActorIterator<ARTSWorldMap> Map(World);
@@ -147,6 +154,29 @@ void ARTSGameMode::StartPlay()
 		// 终局危机和遗迹反攻在营地无兵时从总部增援。
 		Director->Rules->Borders = {Plan.Headquarters};
 		Director->Rules->Seed = Map->ActiveSeed;
+		if (Session && Session->Configured)
+		{
+			auto& R = Session->Rules;
+			if (R.Seed != Map->ActiveSeed && Session->Saves()->Loading())
+			{
+				Session->Home();
+				return;
+			}
+			R.Seed = Map->ActiveSeed;
+			Director->Rules->FirstAttack = R.FirstAttack();
+			if (!R.Relic || !R.Hostility)
+				GuardPosts.Reset();
+			if (R.Start)
+			{
+				const auto Delta = R.Offset();
+				for (TActorIterator<ARTSFoundation> It(World); It; ++It)
+					It->AddActorWorldOffset(Delta);
+				for (TActorIterator<ARTSUnit> It(World); It; ++It)
+					It->AddActorWorldOffset(Delta);
+				if (auto* PC = World->GetFirstPlayerController(); PC && PC->GetPawn())
+					PC->GetPawn()->AddActorWorldOffset(Delta);
+			}
+		}
 		for (const auto& At : Plan.Crystals)
 			World->SpawnActor<ARTSCrystalNode>(At, FRotator::ZeroRotator);
 		for (TActorIterator<AResourceNode> It(World); It; ++It)
@@ -162,6 +192,13 @@ void ARTSGameMode::StartPlay()
 			break;
 		}
 	}
+	if (Session && Session->Configured)
+		for (TActorIterator<AResourceNode> It(World); It; ++It)
+		{
+			const int Limit = It->RemainingOre();
+			if (Limit > 0)
+				It->Deposit = Limit * (1 + Session->Rules.Resources) / 2;
+		}
 	StartColony();
 }
 
@@ -226,7 +263,10 @@ void ARTSGameMode::StartColony()
 		if (auto* Controller = World->GetFirstPlayerController<ARTSPlayerController>())
 			Controller->SetWorldLoading(false);
 	}
-	SetupRelic();
+	auto* Session = URTSGameInstance::Get(World);
+	const bool UseRelic = !Session || Session->Rules.Relic;
+	if (UseRelic)
+		SetupRelic();
 	if (!TActorIterator<ARTSCrystalNode>(World))
 	{
 		for (const auto& Spot : CrystalLocations)
@@ -255,7 +295,7 @@ void ARTSGameMode::StartColony()
 			break;
 		}
 	}
-	if (WorldMap.IsValid() && (!HomeBase.IsValid() || !Relic.IsValid()))
+	if (WorldMap.IsValid() && (!HomeBase.IsValid() || (UseRelic && !Relic.IsValid())))
 		return RecoverWorld(TEXT("base or relic"));
 	const URTSUnitDefinition* Soldier = nullptr;
 	for (TActorIterator<ARTSFoundation> It(World); It; ++It)
@@ -319,6 +359,8 @@ void ARTSGameMode::StartColony()
 	}
 	Director->Start(Enemy, HomeBase.Get(), Soldier);
 	Victory->Start(PC ? PC->GetPlayerState<ARTSPlayerState>() : nullptr, Director, Relic.Get());
+	if (Session && WorldMap.IsValid())
+		Session->Ready(this);
 }
 
 void ARTSGameMode::PostLogin(APlayerController* NewPlayer)

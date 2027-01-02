@@ -40,6 +40,7 @@ UCLASS()
 class FRONTIER_API ARTSGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	ARTSGameMode();

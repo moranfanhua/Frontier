@@ -1,6 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 #include "RTSCameraPawn.h"
+#include "Match/RTSSession.h"
 #include "World/RTSWorldGrid.h"
 #include "Buildings/RTSFoundation.h"
 #include "World/RTSWorldMap.h"
@@ -25,6 +26,7 @@ ARTSCameraPawn::ARTSCameraPawn()
 {
 	// Set this pawn to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bTickEvenWhenPaused = true;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 
@@ -75,6 +77,25 @@ void ARTSCameraPawn::BeginPlay()
 void ARTSCameraPawn::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	auto* S = URTSGameInstance::Get(GetWorld());
+	if (S && S->Open)
+		return;
+	DeltaTime = FMath::Min(.1f, float(FApp::GetDeltaTime()));
+	if (S && S->Running && S->Settings()->EdgeScroll)
+	{
+		auto* PC = Cast<ARTSPlayerController>(GetController());
+		float X, Y;
+		int32 W = 0, H = 0;
+		if (PC && !PC->IsResearchOpen() && !PC->IsFoundationWindowOpen() && PC->GetMousePosition(X, Y))
+		{
+			PC->GetViewportSize(W, H);
+			if (X >= 0 && Y >= 0 && X < W && Y < H)
+				PanBy((GetActorForwardVector() * double((Y < 6) - (Y >= H - 6)) +
+				       GetActorRightVector() * double((X >= W - 6) - (X < 6)))
+				          .GetSafeNormal() *
+				      CameraMoveSpeed * DeltaTime * S->Settings()->CameraSpeed * .01);
+		}
+	}
 
 	// 平滑调整弹簧臂长度
 	SpringArm->TargetArmLength =
@@ -111,6 +132,9 @@ void ARTSCameraPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	Subsystem->AddMappingContext(CameraMappingContext, 0);
 
 	// 绑定摄像机移动函数
+	CameraMoveAction->bTriggerWhenPaused = true;
+	if (CameraZoomAction)
+		CameraZoomAction->bTriggerWhenPaused = true;
 	EnhancedInput->BindAction(CameraMoveAction, ETriggerEvent::Triggered, this, &ARTSCameraPawn::MoveCamera);
 
 	// 绑定摄像机缩放
@@ -149,7 +173,9 @@ void ARTSCameraPawn::MoveCamera(const FInputActionValue& Value)
 	MoveDirection = MoveDirection.GetClampedToMaxSize(1.0);
 
 	// 获取当前帧的时间间隔
-	const float DeltaTime = GetWorld()->GetDeltaSeconds();
+	auto* Session = URTSGameInstance::Get(GetWorld());
+	const float DeltaTime =
+	    FMath::Min(.1f, float(FApp::GetDeltaTime())) * (Session ? Session->Settings()->CameraSpeed * .01f : 1.f);
 
 	// 计算这一帧的位移
 	const FVector Offset = MoveDirection * CameraMoveSpeed * DeltaTime;

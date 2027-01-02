@@ -32,6 +32,7 @@ UCLASS()
 class FRONTIER_API ARTSUnit : public ACharacter, public IRTSSelectable
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	ARTSUnit();

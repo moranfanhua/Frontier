@@ -14,6 +14,7 @@ UCLASS()
 class FRONTIER_API AExtractor : public AActor
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	AExtractor();

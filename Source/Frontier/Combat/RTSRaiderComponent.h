@@ -10,6 +10,8 @@ UCLASS(ClassGroup = (RTS), meta = (BlueprintSpawnableComponent))
 class FRONTIER_API URTSRaiderComponent : public UActorComponent
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	ERTSHostile Kind = ERTSHostile::Infantry;
 	bool Elite = false;

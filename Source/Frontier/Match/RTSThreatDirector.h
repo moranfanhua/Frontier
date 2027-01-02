@@ -97,6 +97,8 @@ UCLASS()
 class FRONTIER_API ARTSEnemyCamp : public AActor
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	ARTSEnemyCamp();
 	void BeginPlay() override;
@@ -151,6 +153,8 @@ UCLASS(ClassGroup = (RTS))
 class FRONTIER_API URTSThreatDirector : public UActorComponent
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	URTSThreatDirector();
 	void Start(ARTSPlayerState* Team, ARTSFoundation* Base, const URTSUnitDefinition* Soldier);
