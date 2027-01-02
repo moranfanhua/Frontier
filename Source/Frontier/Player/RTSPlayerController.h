@@ -15,10 +15,16 @@ class URTSSelectionWidget;
 class URTSCommandComponent;
 enum class ERTSBattleResult : uint8;
 
+namespace SaveTest
+{
+struct FRun;
+}
+
 UCLASS()
 class FRONTIER_API ARTSPlayerController : public APlayerController
 {
 	GENERATED_BODY()
+	friend struct SaveTest::FRun;
 	friend class URTSGameInstance;
 
 public:

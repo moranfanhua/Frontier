@@ -7,10 +7,17 @@ class ARTSConstructionSite;
 class ARTSUnit;
 class SWidget;
 
+namespace SaveTest
+{
+struct FRun;
+}
+
 UCLASS()
 class FRONTIER_API URTSPlacementComponent : public UActorComponent
 {
 	GENERATED_BODY()
+	friend struct SaveTest::FRun;
+
 public:
 	URTSPlacementComponent();
 	bool IsActive() const
@@ -42,6 +49,7 @@ private:
 	bool bActive = false;
 	FText Status;
 	double NextCheck = 0;
+	void UpdatePreviewAt(FVector Point);
 	ARTSUnit* BuilderFor(FVector Point) const;
 	FString Check(const ARTSConstructionSite* Type, ARTSUnit* Worker, FVector& Center, FRotator Rotation) const;
 	void EndPlay(const EEndPlayReason::Type Reason) override;

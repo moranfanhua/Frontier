@@ -64,7 +64,7 @@ void ARTSCameraPawn::BeginPlay()
 	// 同时展示基地与前方的初始部队。
 	if (bWrapWorld)
 	{
-		SpringArm->TargetArmLength = MaxZoomLength;
+		SpringArm->TargetArmLength = FMath::Clamp(3000.f, MinZoomLength, MaxZoomLength);
 		TActorIterator<ARTSFoundation> Base(GetWorld());
 		if (Base)
 			SetActorLocation(Base->GetActorLocation() + FVector(520, 0, GetActorLocation().Z));

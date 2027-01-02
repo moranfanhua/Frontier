@@ -234,6 +234,11 @@ void URTSPlacementComponent::UpdateCursor(bool bConfirm)
 			Cancel();
 		return;
 	}
+	UpdatePreviewAt(Point);
+}
+void URTSPlacementComponent::UpdatePreviewAt(FVector Point)
+{
+	auto* PC = GetOwner<ARTSPlayerController>();
 	const FRotator Rot(0, 90 * QuarterTurns, 0);
 	Preview->SetActorHiddenInGame(false);
 	Preview->SetActorLocationAndRotation(Point, Rot);

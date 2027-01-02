@@ -13,10 +13,16 @@ class UInputMappingContext;
 class UInputAction;
 struct FInputActionValue;
 
+namespace SaveTest
+{
+struct FRun;
+}
+
 UCLASS()
 class FRONTIER_API ARTSCameraPawn : public APawn
 {
 	GENERATED_BODY()
+	friend struct SaveTest::FRun;
 	friend struct FRTSSnapshotCodec;
 
 public:
