@@ -52,6 +52,12 @@ static bool Check(UWorld* World)
 	auto* Body = Unit->FindComponentByTag<UStaticMeshComponent>(TEXT("UnitBody"));
 	CHECK_VISUAL(Body);
 	auto* Visual = NewObject<URTSUnitVisual>();
+	Visual->Idle = TEXT("idle");
+	Visual->Walk = TEXT("walk");
+	Visual->Build = TEXT("build");
+	Visual->Attack = TEXT("attack");
+	Visual->Hit = TEXT("hit");
+	Visual->Death = TEXT("death");
 	Visual->Atlas = NewObject<USpineAtlasAsset>();
 	Visual->Atlas->SetRawData(TEXT("page.png\nsize: 16,16\npiece\nbounds: 0,0,16,16\n"));
 	Visual->Atlas->atlasPages.Add(

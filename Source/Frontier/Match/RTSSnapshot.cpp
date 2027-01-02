@@ -290,6 +290,8 @@ struct FRTSSnapshotCodec
 			if (!Source)
 				return false;
 			Def = DuplicateObject<URTSUnitDefinition>(Source, U);
+			if (G || R)
+				Def->VisualConfig.Reset();
 		}
 		A << Def->MaxHealth << Def->AttackDamage << Def->AttackRange << Def->AttackInterval << Def->AttackWindup
 		  << Def->MoveSpeed << Def->PopulationCost;

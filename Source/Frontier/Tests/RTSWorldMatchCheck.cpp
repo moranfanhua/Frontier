@@ -205,14 +205,19 @@ void Run(UWorld* World)
 		      VERIFY_WORLD(Map->Generation && !Map->Generation->HasAnyFlags(RF_ClassDefaultObject));
 		      VERIFY_WORLD(Map->Vision && !Map->Vision->HasAnyFlags(RF_ClassDefaultObject));
 		      VERIFY_WORLD(Map->Concealed(Rival));
-		      if (FParse::Param(FCommandLine::Get(), TEXT("ScoutShot")))
+		      const bool SoldierShot = FParse::Param(FCommandLine::Get(), TEXT("SoldierShot"));
+		      if (SoldierShot || FParse::Param(FCommandLine::Get(), TEXT("ScoutShot")))
 		      {
-			      auto* View = Scout->FindComponentByClass<URTSUnitRenderer>();
-			      auto* Anim = Scout->FindComponentByClass<USpineSkeletonAnimationComponent>();
+			      auto* Subject = SoldierShot ? Soldier : Scout;
+			      const FString Prefix = SoldierShot ? TEXT("Soldier") : TEXT("Scout");
+			      auto Shot = [Prefix](const TCHAR* Name)
+			      { FScreenshotRequest::RequestScreenshot(Prefix + Name + TEXT(".png"), false, false); };
+			      auto* View = Subject->FindComponentByClass<URTSUnitRenderer>();
+			      auto* Anim = Subject->FindComponentByClass<USpineSkeletonAnimationComponent>();
 			      APawn* Camera = PC->GetPawn();
 			      auto* Arm = Camera->FindComponentByClass<USpringArmComponent>();
 			      VERIFY_WORLD(View && Anim && Arm && View->GetNumSections() > 0);
-			      auto Playing = [Anim](const TCHAR* Expected)
+			      auto Playing = [Anim, Prefix](const TCHAR* Expected)
 			      {
 				      auto* Entry = Anim->GetTrack(0);
 				      if (!Entry)
@@ -221,39 +226,74 @@ void Run(UWorld* World)
 				      float Seconds = 0;
 				      Entry->ProcessEvent(Entry->FindFunctionChecked(TEXT("getAnimationName")), &Clip);
 				      Entry->ProcessEvent(Entry->FindFunctionChecked(TEXT("GetTrackTime")), &Seconds);
-				      UE_LOG(LogTemp, Display, TEXT("ScoutShot %s %.2fs"), *Clip, Seconds);
+				      UE_LOG(LogTemp, Display, TEXT("%sShot %s %.2fs"), *Prefix, *Clip, Seconds);
 				      return Clip == Expected && Seconds > .1f;
 			      };
 			      Camera->SetActorTickEnabled(false);
 			      Arm->TargetArmLength = 800;
 			      Camera->SetActorLocation(FVector(15500, 0, 90));
-			      Scout->SetActorLocation(FVector(15500, -180, 90));
-			      Scout->SetActorRotation(FRotator(0, 90, 0));
+			      Subject->SetActorLocation(FVector(15500, -180, 90));
+			      Subject->SetActorRotation(FRotator(0, 90, 0));
 			      Later(.6f,
 			            [=]()
 			            {
-				            VERIFY_WORLD(Playing(TEXT("Relax")));
-				            FScreenshotRequest::RequestScreenshot(TEXT("ScoutIdle.png"), false, false);
+				            VERIFY_WORLD(Playing(SoldierShot ? TEXT("Idle") : TEXT("Relax")));
+				            Shot(TEXT("Idle"));
 			            });
-			      Later(1, [=]() { Scout->MoveToLocationCommand(FVector(15500, 240, 0)); });
+			      Later(1, [=]() { Subject->MoveToLocationCommand(FVector(15500, 240, 0)); });
 			      Later(1.65f,
 			            [=]()
 			            {
-				            VERIFY_WORLD(Scout->GetUnitState() == ERTSUnitState::Moving && Playing(TEXT("Move")) &&
+				            VERIFY_WORLD(Subject->GetUnitState() == ERTSUnitState::Moving && Playing(TEXT("Move")) &&
 				                         View->GetNumSections() > 0);
-				            FScreenshotRequest::RequestScreenshot(TEXT("ScoutMove.png"), false, false);
+				            Shot(TEXT("Move"));
 			            });
-			      Later(3, [=]() { Scout->GetHealthComponent()->ApplyDamage(10000); });
-			      Later(3.4f,
+			      if (SoldierShot)
+			      {
+				      VERIFY_WORLD(!Rival->FindComponentByClass<URTSUnitRenderer>());
+				      Rival->FindComponentByClass<URTSGuardComponent>()->DestroyComponent();
+				      const int32 HP = Rival->GetHealthComponent()->GetHealth();
+				      Later(2.6f,
+				            [=]()
+				            {
+					            VERIFY_WORLD(Playing(TEXT("Idle")));
+					            Subject->SetActorLocation(FVector(15500, -75, 90));
+					            Rival->SetActorLocation(FVector(15500, 75, 90));
+					            VERIFY_WORLD(Subject->FindComponentByClass<URTSAttackComponent>()->TryAttack(Rival));
+				            });
+				      Later(
+				          3.4f, [=]()
+				          { VERIFY_WORLD(Playing(TEXT("Attack")) && Rival->GetHealthComponent()->GetHealth() == HP); });
+				      Later(3.53f,
+				            [=]()
+				            {
+					            VERIFY_WORLD(Playing(TEXT("Attack")) &&
+					                         Rival->GetHealthComponent()->GetHealth() ==
+					                             HP - Subject->GetDefinition()->AttackDamage);
+					            Shot(TEXT("Attack"));
+				            });
+				      Later(
+				          4.6f, [=]()
+				          { VERIFY_WORLD(Playing(TEXT("Attack")) && Rival->GetHealthComponent()->GetHealth() < HP); });
+				      Later(5.2f,
+				            [=]()
+				            {
+					            VERIFY_WORLD(Rival->GetHealthComponent()->GetHealth() ==
+					                         HP - 2 * Subject->GetDefinition()->AttackDamage);
+				            });
+			      }
+			      const float DeathTime = SoldierShot ? 5.4f : 3.f;
+			      Later(DeathTime, [=]() { Subject->GetHealthComponent()->ApplyDamage(10000); });
+			      Later(DeathTime + .4f,
 			            [=]()
 			            {
-				            VERIFY_WORLD(Scout->IsDead() && Playing(TEXT("Die")) && View->GetNumSections() > 0);
-				            FScreenshotRequest::RequestScreenshot(TEXT("ScoutDie.png"), false, false);
+				            VERIFY_WORLD(Subject->IsDead() && Playing(TEXT("Die")) && View->GetNumSections() > 0);
+				            Shot(TEXT("Die"));
 			            });
-			      Later(5,
-			            []()
+			      Later(DeathTime + 2,
+			            [Prefix]()
 			            {
-				            UE_LOG(LogTemp, Display, TEXT("ScoutShot PASS"));
+				            UE_LOG(LogTemp, Display, TEXT("%sShot PASS"), *Prefix);
 				            FPlatformMisc::RequestExit(false);
 			            });
 			      return;

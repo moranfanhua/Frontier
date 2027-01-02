@@ -131,6 +131,7 @@ void ARTSFoundation::BeginPlay()
 			bool Heavy = Type == ERTSUnitType::Heavy;
 			auto* Def = DuplicateObject<URTSUnitDefinition>(Soldier, this);
 			Def->UnitType = Type;
+			Def->VisualConfig.Reset();
 			Def->DisplayName = FText::FromString(Heavy ? TEXT("重装兵") : TEXT("狙击手"));
 			Def->RoleDescription = FText::FromString(Heavy ? TEXT("前排重甲") : TEXT("远程点杀"));
 			Def->TrainingCost = Heavy ? 55 : 45;

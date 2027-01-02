@@ -34,18 +34,27 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Spine|Shadow")
 	FVector2D ShadowSize = FVector2D(72, 128);
 
+	// Empty defaults preserve case-sensitive Spine clip names during UE delta serialization.
 	UPROPERTY(EditAnywhere, Category = "Animations")
-	FString Idle = TEXT("idle");
+	FString Idle;
 	UPROPERTY(EditAnywhere, Category = "Animations")
-	FString Walk = TEXT("walk");
+	FString Walk;
 	UPROPERTY(EditAnywhere, Category = "Animations")
-	FString Build = TEXT("build");
+	FString Build;
 	UPROPERTY(EditAnywhere, Category = "Animations")
-	FString Attack = TEXT("attack");
+	FString Attack;
 	UPROPERTY(EditAnywhere, Category = "Animations")
-	FString Hit = TEXT("hit");
+	FString Hit;
 	UPROPERTY(EditAnywhere, Category = "Animations")
-	FString Death = TEXT("death");
+	FString Death;
+
+	// Optional locomotion rig for combat skeletons without a walk cycle.
+	UPROPERTY(EditAnywhere, Category = "Spine|Movement")
+	TObjectPtr<USpineAtlasAsset> WalkAtlas;
+	UPROPERTY(EditAnywhere, Category = "Spine|Movement")
+	TObjectPtr<USpineSkeletonDataAsset> WalkSkeletonData;
+	UPROPERTY(EditAnywhere, Category = "Spine|Movement", meta = (ClampMin = "0.001"))
+	float WalkScaleMultiplier = 1.f;
 
 	// Optional separate rig for units whose locomotion skeleton lacks a death animation.
 	UPROPERTY(EditAnywhere, Category = "Spine|Death")

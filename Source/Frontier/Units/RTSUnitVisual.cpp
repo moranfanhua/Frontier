@@ -53,7 +53,6 @@ void URTSUnitRenderer::Configure(ARTSUnit* Unit, URTSUnitVisual* Config)
 	    FVector(0, 0, Config->HeightOffset - Unit->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
 	// Keep the foot pivot fixed while tilting the Spine XZ plane.
 	View->SetRelativeRotation(FRotator(0, 90, -Config->Tilt));
-	View->SetRelativeScale3D(FVector(Config->Scale, Config->Scale, Config->Scale * Config->VerticalScale));
 	View->bCreateCollision = false;
 	View->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	View->SetCanEverAffectNavigation(false);
@@ -116,24 +115,32 @@ const FString& URTSUnitRenderer::Loop(ERTSUnitState State) const
 
 void URTSUnitRenderer::StateChanged(ERTSUnitState State)
 {
-	if (State == ERTSUnitState::Dead)
+	const bool Moving = State == ERTSUnitState::Moving;
+	const bool Dead = State == ERTSUnitState::Dead;
+	auto* Atlas = Moving ? Visual->WalkAtlas.Get() : Dead ? Visual->DeathAtlas.Get() : nullptr;
+	auto* Data = Moving ? Visual->WalkSkeletonData.Get() : Dead ? Visual->DeathSkeletonData.Get() : nullptr;
+	float Scale = Visual->Scale;
+	bool UseAlternate = false;
+	if (Atlas && Data && !Atlas->atlasPages.IsEmpty() && !Atlas->atlasPages.Contains(nullptr))
+	{
+		Animation->Atlas = Atlas;
+		Animation->SkeletonData = Data;
+		// HasAnimation rebuilds the native skeleton when the atlas/data pair changes.
+		UseAlternate = Animation->HasAnimation(Moving ? Visual->Walk : Visual->Death);
+	}
+	if (UseAlternate)
+		Scale *= Moving ? Visual->WalkScaleMultiplier : Visual->DeathScaleMultiplier;
+	else
+	{
+		Animation->Atlas = Visual->Atlas;
+		Animation->SkeletonData = Visual->SkeletonData;
+	}
+	// Recompute from the asset so repeated transitions never accumulate scale.
+	SetRelativeScale3D(FVector(GetRelativeScale3D().X < 0 ? -Scale : Scale, Scale, Scale * Visual->VerticalScale));
+	if (Dead)
 	{
 		if (FootShadow)
 			FootShadow->SetHiddenInGame(true);
-		if (Visual->DeathAtlas && Visual->DeathSkeletonData && !Visual->DeathAtlas->atlasPages.IsEmpty() &&
-		    !Visual->DeathAtlas->atlasPages.Contains(nullptr))
-		{
-			Animation->Atlas = Visual->DeathAtlas;
-			Animation->SkeletonData = Visual->DeathSkeletonData;
-			// HasAnimation refreshes the native skeleton after an asset change.
-			if (Animation->HasAnimation(Visual->Death))
-				SetRelativeScale3D(GetRelativeScale3D() * Visual->DeathScaleMultiplier);
-			else
-			{
-				Animation->Atlas = Visual->Atlas;
-				Animation->SkeletonData = Visual->SkeletonData;
-			}
-		}
 		Animation->SetAnimation(0, Animation->HasAnimation(Visual->Death) ? Visual->Death : Visual->Idle, false);
 		return;
 	}
