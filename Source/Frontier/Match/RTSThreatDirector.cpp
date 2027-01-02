@@ -1,4 +1,5 @@
 #include "RTSThreatDirector.h"
+#include "Match/RTSSession.h"
 #include "World/RTSSpace.h"
 #include "RTSGameMode.h"
 #include "RTSVictory.h"
@@ -145,6 +146,8 @@ void URTSThreatDirector::Start(ARTSPlayerState* Team, ARTSFoundation* Base, cons
 	Template = Soldier;
 	Colony = Base->FindComponentByClass<URTSOwnershipComponent>()->GetOwningPlayerState();
 	if (!Colony.IsValid())
+		return;
+	if (auto* S = URTSGameInstance::Get(GetWorld()); S && !S->Rules.Hostility)
 		return;
 	Random.Initialize(Rules->Seed ? Rules->Seed : FMath::Rand());
 	for (const FVector& Spot : Rules->Outposts)
@@ -330,6 +333,8 @@ void URTSThreatDirector::WeakenRelic()
 }
 void URTSThreatDirector::Maintain(float Now)
 {
+	auto* Session = URTSGameInstance::Get(GetWorld());
+	const float Scale = Session ? Session->Rules.Recovery() : 1.f;
 	for (int i = Camps.Num() - 1; i >= 0; --i)
 	{
 		auto* Camp = Camps[i].Get();
@@ -345,7 +350,7 @@ void URTSThreatDirector::Maintain(float Now)
 			++Revision;
 			continue;
 		}
-		Camp->Reserve = FMath::Min(560.f, Camp->Reserve + .5f * (.65f + .28f * Tier()));
+		Camp->Reserve = FMath::Min(560.f, Camp->Reserve + Scale * .5f * (.65f + .28f * Tier()));
 		Camp->Patrol.RemoveAll([](auto W) { return !Alive17(W); });
 		const auto Center = Camp->GetActorLocation();
 		if (Camp->Patrol.Num() < 2 && Now >= Camp->NextGuard)
@@ -359,7 +364,7 @@ void URTSThreatDirector::Maintain(float Now)
 				{
 					Camp->Patrol.Add(Unit);
 					Camp->Reserve -= Cost;
-					Camp->NextGuard = Now + (Now < 10 ? 2 : 70);
+					Camp->NextGuard = Now + ((Session && Session->Running ? Session->Time() : Now) < 10 ? 2 : 70);
 				}
 				else
 					Camp->NextGuard = Now + 4;
@@ -511,6 +516,9 @@ void URTSThreatDirector::Dispatch(float Now)
 		if (W.IsValid() && W->ReadyAt <= Now && W->Reserve >= 30)
 			Available.Add(W.Get());
 	int Points = Rules->Budget(Score, Recovery, Camps.Num());
+	const auto* Session = URTSGameInstance::Get(GetWorld());
+	if (Session)
+		Points = FMath::RoundToInt(Points * Session->Rules.Budget());
 	if (PreviousHealth < 240)
 		Points = FMath::Min(Points, 120);
 	float Launch = Now + Rules->RallySeconds;
@@ -541,7 +549,9 @@ void URTSThreatDirector::Dispatch(float Now)
 	}
 	if (Started)
 		++Wave;
-	NextEvent = Started ? Launch + Rules->Interval(Random, Tier(), Camps.Num(), Recovery) : Now + 15;
+	NextEvent = Started ? Launch + Rules->Interval(Random, Tier(), Camps.Num(), Recovery) *
+	                                   (Session ? Session->Rules.Spacing() : 1.f)
+	                    : Now + 15;
 }
 void URTSThreatDirector::Command(FRTSRaid& G, float Now)
 {
@@ -760,7 +770,9 @@ void URTSThreatDirector::Defend(float Now)
 			Nearest->GetHealthComponent()->ApplyDamage(16, Gun);
 		}
 	}
-	Post->Reserve = FMath::Min(680.f, Post->Reserve + .5f * (.25f + .55f * Camps.Num()));
+	const auto* Session = URTSGameInstance::Get(GetWorld());
+	Post->Reserve = FMath::Min(680.f, Post->Reserve + (Session ? Session->Rules.Recovery() : 1.f) * .5f *
+	                                                      (.25f + .55f * Camps.Num()));
 	Post->Patrol.RemoveAll([](auto W) { return !Alive17(W); });
 	if (Now >= NextTransfer)
 	{
@@ -786,7 +798,9 @@ void URTSThreatDirector::Defend(float Now)
 			{
 				Post->Patrol.Add(U);
 				Post->Reserve -= Price;
-				Post->NextGuard = Now + (Now < 15 ? 1 : Alarm ? 18 : 40);
+				Post->NextGuard = Now + ((Session && Session->Running ? Session->Time() : Now) < 15 ? 1
+				                         : Alarm                                                    ? 18
+				                                                                                    : 40);
 			}
 		}
 	}
@@ -812,6 +826,12 @@ bool URTSThreatDirector::Reinforce(AActor* Goal, int Stage, bool Counter)
 	if (!IsValid(Goal) || Groups.Num() >= 5)
 		return false;
 	int Points = FMath::Clamp(Rules->Budget(Score, Recovery, Camps.Num()) / 2 + 65 + Stage * 40, 60, 360);
+	if (auto* S = URTSGameInstance::Get(GetWorld()))
+	{
+		if (!S->Rules.Hostility)
+			return false;
+		Points = FMath::RoundToInt(Points * S->Rules.Crisis());
+	}
 	if (Counter && !Crisis)
 		Points = 100;
 	auto* Camp = Camps.Num() ? Camps[Wave % Camps.Num()].Get() : nullptr;

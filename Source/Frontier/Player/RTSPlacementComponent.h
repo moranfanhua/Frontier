@@ -35,6 +35,7 @@ private:
 	friend class SRTSBattleHUD;
 	friend struct FRTSIndustryCheck;
 	friend struct FRTSVictoryCheck;
+	friend struct FRTSSnapshotCodec;
 	TWeakObjectPtr<ARTSConstructionSite> Preview;
 	int32 Choice = INDEX_NONE;
 	int32 QuarterTurns = 0;

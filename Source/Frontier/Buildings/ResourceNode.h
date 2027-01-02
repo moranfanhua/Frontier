@@ -14,6 +14,7 @@ UCLASS()
 class FRONTIER_API AResourceNode : public AActor
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	AResourceNode();
@@ -135,6 +136,8 @@ UCLASS()
 class FRONTIER_API ARTSCrystalNode : public AResourceNode
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	ARTSCrystalNode();
 	void BeginPlay() override;

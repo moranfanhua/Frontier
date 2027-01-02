@@ -14,6 +14,7 @@ UCLASS()
 class FRONTIER_API ARTSWorldMap : public AActor
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	ARTSWorldMap();

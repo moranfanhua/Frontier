@@ -89,6 +89,7 @@ UCLASS()
 class FRONTIER_API ARTSFoundation : public AActor, public IRTSSelectable
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	ARTSFoundation();

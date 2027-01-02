@@ -16,6 +16,8 @@ UCLASS(Abstract)
 class FRONTIER_API ARTSConstructionSite : public AResourceNode, public IRTSSelectable
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	friend struct FRTSIndustryCheck;
 	friend struct FRTSVictoryCheck;

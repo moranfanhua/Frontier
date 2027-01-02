@@ -1,4 +1,5 @@
 #include "RTSVictory.h"
+#include "Match/RTSSession.h"
 #include "RTSGameMode.h"
 #include "RTSRelic.h"
 #include "RTSThreatDirector.h"
@@ -302,8 +303,8 @@ void URTSVictory::UpdateLoad()
 void URTSVictory::Act(Route Path, int Module)
 {
 	auto* P = Player.Get();
-	if (!P || !Director.IsValid() || Path >= Route::None || Won != Route::None ||
-	    GetOwner<ARTSGameMode>()->GetBattleResult() != ERTSBattleResult::InProgress)
+	if (!URTSGameInstance::Allowed(GetWorld(), int(Path)) || !P || !Director.IsValid() || Path >= Route::None ||
+	    Won != Route::None || GetOwner<ARTSGameMode>()->GetBattleResult() != ERTSBattleResult::InProgress)
 		return;
 	Survey();
 	auto* R = P->GetResearch();
@@ -460,7 +461,7 @@ void URTSVictory::TickSecond()
 }
 void URTSVictory::Conquered()
 {
-	if (Player.IsValid())
+	if (Player.IsValid() && URTSGameInstance::Allowed(GetWorld(), 0))
 		Win(Route::Conquest);
 }
 FString URTSVictory::Ending() const
@@ -488,7 +489,8 @@ void URTSVictory::Win(Route Path)
 	Won = Tracked = Path;
 	if (Active != Route::None)
 		ResetCrisis(false);
-	int Time = int(GetWorld()->GetTimeSeconds());
+	auto* Session = URTSGameInstance::Get(GetWorld());
+	int Time = int(Session && Session->Running ? Session->Time() : GetWorld()->GetTimeSeconds());
 	int Points = (Time <= 3600 ? 1 : 0) + (Peak >= 30 ? 1 : 0) + (TechCount >= 35 ? 1 : 0) +
 	             (Director->CampCount() == 0 ? 1 : 0);
 	Record = FString::Printf(TEXT("%s   %s   ·   人口峰值 %d   科技 %d   袭击 %d"), Name(Path),

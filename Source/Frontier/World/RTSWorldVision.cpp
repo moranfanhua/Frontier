@@ -1,4 +1,5 @@
 #include "World/RTSWorldMap.h"
+#include "Match/RTSSession.h"
 #include "World/RTSWorldImage.h"
 #include "World/RTSSpace.h"
 #include "Match/RTSOwnershipComponent.h"
@@ -24,6 +25,8 @@ void ARTSWorldMap::Survey(APlayerController* PC)
 	for (auto& Cell : Sight)
 		if (Cell == 2)
 			Cell = 1;
+	if (auto* Session = URTSGameInstance::Get(GetWorld()); Session && !Session->Rules.Fog)
+		Sight.Init(2, Cells * Cells);
 	Objects.Reset();
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{

@@ -18,6 +18,7 @@ UCLASS(ClassGroup = (RTS))
 class FRONTIER_API URTSIncomeComponent : public UActorComponent
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	URTSIncomeComponent();

@@ -124,6 +124,8 @@ UCLASS()
 class FRONTIER_API URTSResearchComponent : public UActorComponent
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	URTSResearchComponent();
 	static URTSResearchComponent* For(const AActor* Actor);

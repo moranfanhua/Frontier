@@ -1,4 +1,5 @@
 #include "RTSBattleHUD.h"
+#include "Match/RTSSession.h"
 #include "World/RTSSpace.h"
 #include "Buildings/Extractor.h"
 #include "RTSMatchUI.h"
@@ -48,6 +49,7 @@ class SRTSBattleHUD final : public SLeafWidget
 		Block,
 		Stats,
 		Objectives,
+		SessionTime,
 		RouteTab,
 		Track,
 		Module,
@@ -295,6 +297,17 @@ class SRTSBattleHUD final : public SLeafWidget
 		auto* PC = Owner.Get();
 		if (!PC || PC->IsBattlefieldLocked() || PC->IsResearchOpen())
 			return;
+		if (hit.Kind == Action::SessionTime)
+		{
+			if (auto* S = URTSGameInstance::Get(PC->GetWorld()))
+			{
+				if (hit.Index == 4)
+					S->Escape();
+				else
+					S->Rate(hit.Index);
+			}
+			return;
+		}
 		auto* Build = PC->Placement.Get();
 		auto* Selection = PC->SelectionComponent.Get();
 		if (right && PC->bEconomyOpen)
@@ -777,7 +790,7 @@ public:
 		int Visible = 4 + int(grid.Demand != 0 || grid.Supply != P->EconomyRules()->BaseSupply);
 		for (int m = 1; m < FRTSBundle::Count; ++m)
 			Visible += int(P->Discovered(m));
-		const float SlotWidth = FMath::Min(152.f, (W - 308.f) / Visible);
+		const float SlotWidth = FMath::Min(152.f, (W - (Mode && Mode->WorldMap.IsValid() ? 664.f : 308.f)) / Visible);
 		auto Stat = [&](int i, float left, float y)
 		{
 			const C colors[] = {Gold, Mint, Blue, Violet, Grey, Violet, Blue, Gold, Violet, Blue, Mint, Gold};
@@ -850,6 +863,8 @@ public:
 			for (int i = 0; i < 4; i++)
 			{
 				float tx = X + 32 + i * 254;
+				if (!URTSGameInstance::Allowed(PC->GetWorld(), i))
+					continue;
 				bool over = Hit(tx, Y + 92, 244, 60, Action::RouteTab, i);
 				Box(tx, Y + 92, 244, 60, over || RouteTab == i ? Tile : Ink, 2);
 				Icon(i == 0 ? 4 : i == 1 ? 0 : i == 2 ? 3 : 1, tx + 40, Y + 122, Colors[i]);
@@ -1068,7 +1083,21 @@ public:
 			}
 			return L + 10;
 		}
-		if (Threat)
+		auto* Session = URTSGameInstance::Get(PC->GetWorld());
+		if (Session && Session->Running)
+		{
+			int Seconds = int(Session->Time());
+			Label(W - 650, 29,
+			      FString::Printf(TEXT("%02d:%02d:%02d"), Seconds / 3600, (Seconds / 60) % 60, Seconds % 60), 15, Grey);
+			const TCHAR* Titles[] = {TEXT("Ⅱ"), TEXT("1×"), TEXT("2×"), TEXT("3×"), TEXT("≡")};
+			for (int i = 0; i < 5; i++)
+			{
+				const float X = W - 554 + i * 48;
+				const bool Over = Hit(X, 0, 46, 58, Action::SessionTime, i);
+				Label(X + 10, 29, Titles[i], 16, Over || (Session->Tactical ? 0 : Session->Speed) == i ? Mint : Grey);
+			}
+		}
+		if (Threat && (!Session || Session->Rules.Hostility))
 		{
 			const float left = W - 302;
 			const int Level = Threat->Tier();
@@ -1082,7 +1111,7 @@ public:
 				Box(left, 56, 84, 2, tint, 3);
 			Box(W - 218, 17, 1, 24, Edge, 2);
 		}
-		if (Victory && Victory->Rules)
+		if (Victory && Victory->Rules && (!Session || Session->Rules.Mask()))
 		{
 			auto Route = Victory->Active != ERTSRoute::None ? Victory->Active : Victory->Tracked;
 			float x = W - 194;

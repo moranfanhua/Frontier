@@ -19,6 +19,15 @@ UCLASS()
 class FRONTIER_API ARTSPlayerController : public APlayerController
 {
 	GENERATED_BODY()
+	friend class URTSGameInstance;
+
+public:
+	void BindSessionKeys();
+	void SessionEscape();
+	void SessionSave();
+	void SessionLoad();
+	void SessionPause();
+	int SessionKeyBase = -1;
 
 public:
 	ARTSPlayerController();

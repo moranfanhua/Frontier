@@ -17,6 +17,7 @@ UCLASS()
 class FRONTIER_API ARTSCameraPawn : public APawn
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	// Sets default values for this pawn's properties

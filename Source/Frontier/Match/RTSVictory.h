@@ -61,6 +61,8 @@ UCLASS(Abstract)
 class FRONTIER_API ARTSMonument : public ARTSConstructionSite
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	void Configure(const TCHAR* Name, ERTSTech Tech, FRTSBundle Bill, int SizeCm, FLinearColor Color);
 
@@ -73,6 +75,8 @@ UCLASS()
 class FRONTIER_API ARTSSpaceport : public ARTSMonument
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	ARTSSpaceport();
 };
@@ -80,6 +84,8 @@ UCLASS()
 class FRONTIER_API ARTSObservatory : public ARTSMonument
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	ARTSObservatory();
 };
@@ -87,6 +93,8 @@ UCLASS()
 class FRONTIER_API ARTSAscender : public ARTSMonument
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	ARTSAscender();
 };
@@ -101,6 +109,8 @@ UCLASS()
 class FRONTIER_API URTSVictory : public UActorComponent
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	URTSVictory();
 	UPROPERTY(EditDefaultsOnly)

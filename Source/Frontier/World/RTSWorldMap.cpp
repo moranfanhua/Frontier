@@ -1,4 +1,5 @@
 #include "World/RTSWorldMap.h"
+#include "Match/RTSSession.h"
 #include "World/RTSWorldGrid.h"
 #include "Buildings/RTSFoundation.h"
 #include "EngineUtils.h"
@@ -120,6 +121,11 @@ void ARTSWorldMap::BeginPlay()
 			Requested = static_cast<ERTSMapType>(Value);
 		else
 			UE_LOG(LogTemp, Warning, TEXT("Unknown WorldType=%s, using level setting"), *Override);
+	}
+	if (auto* Session = URTSGameInstance::Get(GetWorld()); Session && Session->Configured)
+	{
+		ActiveSeed = Session->Rules.Seed;
+		Requested = Session->Rules.Type;
 	}
 	if (const TCHAR* Recovery = GetWorld()->URL.GetOption(TEXT("RecoverySeed="), nullptr))
 		ActiveSeed = FCString::Atoi(Recovery);

@@ -27,6 +27,7 @@ UCLASS()
 class FRONTIER_API ARTSRelic : public AActor
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
 
 public:
 	ARTSRelic();

@@ -8,6 +8,8 @@ UCLASS(Abstract)
 class FRONTIER_API ARTSWorkplace : public ARTSConstructionSite
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	int Seats() const
 	{
@@ -40,6 +42,8 @@ UCLASS()
 class FRONTIER_API ARTSResearchLab : public ARTSWorkplace
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	ARTSResearchLab();
 };
@@ -47,6 +51,8 @@ UCLASS()
 class FRONTIER_API ARTSGreenhouse : public ARTSPlanter
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	ARTSGreenhouse();
 };
@@ -55,6 +61,8 @@ UCLASS()
 class FRONTIER_API ARTSGranary : public ARTSConstructionSite
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	ARTSGranary();
 	int CapacityBonus = 0;
@@ -68,6 +76,8 @@ UCLASS()
 class FRONTIER_API ARTSTower : public ARTSConstructionSite
 {
 	GENERATED_BODY()
+	friend struct FRTSSnapshotCodec;
+
 public:
 	ARTSTower();
 
