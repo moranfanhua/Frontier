@@ -150,94 +150,98 @@ struct FRTSIndustryCheck
 			      VERIFY_INDUSTRY(Purify->Outputs().Crystal == 1);
 			      auto* Generator = Plant(9, FVector(1050, -670, 0));
 			      VERIFY_INDUSTRY(Generator && P->Grid().Supply == 70);
-			      Later(14,
-			            [=]()
-			            {
-				            UE_LOG(LogTemp, Display, TEXT("IndustryCheck Arrival pos %s goal %s Incoming %d"),
-				                   *People[0]->GetActorLocation().ToString(), *Work->GetActorLocation().ToString(),
-				                   Work->Incoming());
-				            VERIFY_INDUSTRY(Work->Staff() == 1);
-				            VERIFY_INDUSTRY(Work->Upgrade(P));
-				            VERIFY_INDUSTRY(Work->Watts == 22 && Work->GetProduction()->Outputs().Parts == 4);
-				            VERIFY_INDUSTRY(Work->Upgrade(P) && Work->Automated && Work->Staff() == 0 &&
-				                            Work->Watts == 35 && !Work->Upgrade(P));
-				            VERIFY_INDUSTRY(!Work->Assign(People[0], P) && Work->GetProduction()->Blocked().IsEmpty());
-				            VERIFY_INDUSTRY(P->Grid().Supply == 170 && P->Inventory().Fuel == 4);
-				            Turbine->GetProduction()->TogglePaused();
-				            VERIFY_INDUSTRY(P->Grid().Supply == 70);
-				            Turbine->GetProduction()->TogglePaused();
-				            auto* Shaper = Plant(11, FVector(1520, 670, 0));
-				            auto* Packager = Plant(13, FVector(1520, -670, 0));
-				            VERIFY_INDUSTRY(Shaper && Packager);
-				            auto Before = P->Inventory();
-				            VERIFY_INDUSTRY(Base->TryTrainUnit(P, ERTSUnitType::Heavy) == ERTSTrainResult::Success);
-				            VERIFY_INDUSTRY(P->Inventory().Alloy == Before.Alloy - 4 &&
-				                            Base->TryCancelTraining(P, Base->GetQueueSnapshot()[0].OrderId));
-				            VERIFY_INDUSTRY(P->Inventory().Alloy == Before.Alloy &&
-				                            P->Inventory().Parts == Before.Parts);
-				            VERIFY_INDUSTRY(Base->TryTrainUnit(P, ERTSUnitType::Heavy) == ERTSTrainResult::Success &&
-				                            Base->TryTrainUnit(P, ERTSUnitType::Sniper) == ERTSTrainResult::Success);
-				            Sel->SelectActor(Base, false);
-				            PC->OpenFoundationWindow();
-				            Later(.5f, [=]() { Shot(TEXT("Training16.png")); });
-				            Later(3,
-				                  [=]()
-				                  {
-					                  PC->CloseFoundationWindow();
-					                  PC->bEconomyOpen = true;
-					                  Shot(TEXT("Resources16.png"));
-				                  });
-				            if (!FParse::Param(FCommandLine::Get(), TEXT("NullRHI")))
-				            {
-					            auto Click = [=](float x, float y)
-					            {
-						            auto W = PC->ObjectiveWidget;
-						            if (!W.IsValid())
-							            return false;
-						            const auto& G = W->GetCachedGeometry();
-						            auto Pixel = G.LocalToAbsolute(FVector2f(x, y) * (G.GetLocalSize().X / 1920.f));
-						            TSet<FKey> Keys;
-						            FPointerEvent E(0, Pixel, Pixel, Keys, EKeys::LeftMouseButton, 0,
-						                            FModifierKeysState());
-						            return W->OnMouseButtonDown(G, E).IsEventHandled();
-					            };
-					            Later(4, [=]() { VERIFY_INDUSTRY(Click(831, 235)); });
-					            Later(5, [=]() { Shot(TEXT("Production16.png")); });
-					            Later(6, [=]() { VERIFY_INDUSTRY(Click(1398, 370)); });
-					            Later(6.5f, [=]() { VERIFY_INDUSTRY(Click(1398, 370)); });
-					            Later(7, [=]() { VERIFY_INDUSTRY(Click(946, 235)); });
-					            Later(8, [=]() { Shot(TEXT("Power16.png")); });
-					            Later(9, [=]() { VERIFY_INDUSTRY(Click(510, 370) && !PC->bEconomyOpen); });
-				            }
-				            Later(10,
-				                  [=]()
-				                  {
-					                  PC->bEconomyOpen = false;
-					                  Sel->SelectActor(Work, false);
-					                  Shot(TEXT("Workshop16.png"));
-				                  });
-				            Later(32,
-				                  [=]()
-				                  {
-					                  VERIFY_INDUSTRY(P->Inventory().Alloy > Before.Alloy - 4 &&
-					                                  P->Inventory().Circuit > Before.Circuit &&
-					                                  P->Inventory().Parts > Before.Parts - 4);
-					                  int Found = 0;
-					                  for (TActorIterator<ARTSUnit> It(World); It; ++It)
-						                  if (PC->CanControlActor(*It) && (It->GetUnitType() == ERTSUnitType::Heavy ||
-						                                                   It->GetUnitType() == ERTSUnitType::Sniper))
-						                  {
-							                  VERIFY_INDUSTRY(It->HasAbility(ERTSUnitAbility::Attack) &&
-							                                  It->HasAbility(ERTSUnitAbility::Capture));
-							                  ++Found;
-						                  }
-					                  VERIFY_INDUSTRY(Found == 2 && Base->GetTrainingCount() == 0);
-					                  Depot->Destroy();
-					                  VERIFY_INDUSTRY(P->Capacity().Ore == 1000);
-					                  UE_LOG(LogTemp, Display, TEXT("IndustryCheck PASS"));
-					                  FPlatformMisc::RequestExit(false);
-				                  });
-			            });
+			      Later(
+			          14,
+			          [=]()
+			          {
+				          UE_LOG(LogTemp, Display, TEXT("IndustryCheck Arrival pos %s goal %s Incoming %d"),
+				                 *People[0]->GetActorLocation().ToString(), *Work->GetActorLocation().ToString(),
+				                 Work->Incoming());
+				          VERIFY_INDUSTRY(Work->Staff() == 1);
+				          VERIFY_INDUSTRY(Work->Upgrade(P));
+				          VERIFY_INDUSTRY(Work->Watts == 22 && Work->GetProduction()->Outputs().Parts == 4);
+				          VERIFY_INDUSTRY(Work->Upgrade(P) && Work->Automated && Work->Staff() == 0 &&
+				                          Work->Watts == 35 && !Work->Upgrade(P));
+				          VERIFY_INDUSTRY(!Work->Assign(People[0], P) && Work->GetProduction()->Blocked().IsEmpty());
+				          VERIFY_INDUSTRY(P->Grid().Supply == 170 && P->Inventory().Fuel == 4);
+				          Turbine->GetProduction()->TogglePaused();
+				          VERIFY_INDUSTRY(P->Grid().Supply == 70);
+				          Turbine->GetProduction()->TogglePaused();
+				          auto* Shaper = Plant(11, FVector(1520, 670, 0));
+				          auto* Packager = Plant(13, FVector(1520, -670, 0));
+				          VERIFY_INDUSTRY(Shaper && Packager);
+				          auto* Barracks = Plant(20, FVector(900, 1350, 0));
+				          VERIFY_INDUSTRY(Barracks != nullptr);
+				          auto* Training = Barracks->FindComponentByClass<URTSUnitProductionComponent>();
+				          VERIFY_INDUSTRY(Training != nullptr);
+				          auto Before = P->Inventory();
+				          VERIFY_INDUSTRY(Training->TryTrainUnit(P, ERTSUnitType::Heavy) == ERTSTrainResult::Success);
+				          VERIFY_INDUSTRY(P->Inventory().Alloy == Before.Alloy - 4 &&
+				                          Training->TryCancelTraining(P, Training->GetQueueSnapshot()[0].OrderId));
+				          VERIFY_INDUSTRY(P->Inventory().Alloy == Before.Alloy && P->Inventory().Parts == Before.Parts);
+				          VERIFY_INDUSTRY(Training->TryTrainUnit(P, ERTSUnitType::Heavy) == ERTSTrainResult::Success &&
+				                          Training->TryTrainUnit(P, ERTSUnitType::Sniper) == ERTSTrainResult::Success);
+				          Sel->SelectActor(Barracks, false);
+				          PC->OpenFoundationWindow();
+				          Later(.5f, [=]() { Shot(TEXT("Training16.png")); });
+				          Later(3,
+				                [=]()
+				                {
+					                PC->CloseFoundationWindow();
+					                PC->bEconomyOpen = true;
+					                Shot(TEXT("Resources16.png"));
+				                });
+				          if (!FParse::Param(FCommandLine::Get(), TEXT("NullRHI")))
+				          {
+					          auto Click = [=](float x, float y)
+					          {
+						          auto W = PC->ObjectiveWidget;
+						          if (!W.IsValid())
+							          return false;
+						          const auto& G = W->GetCachedGeometry();
+						          auto Pixel = G.LocalToAbsolute(FVector2f(x, y) * (G.GetLocalSize().X / 1920.f));
+						          TSet<FKey> Keys;
+						          FPointerEvent E(0, Pixel, Pixel, Keys, EKeys::LeftMouseButton, 0,
+						                          FModifierKeysState());
+						          return W->OnMouseButtonDown(G, E).IsEventHandled();
+					          };
+					          Later(4, [=]() { VERIFY_INDUSTRY(Click(831, 235)); });
+					          Later(5, [=]() { Shot(TEXT("Production16.png")); });
+					          Later(6, [=]() { VERIFY_INDUSTRY(Click(1398, 370)); });
+					          Later(6.5f, [=]() { VERIFY_INDUSTRY(Click(1398, 370)); });
+					          Later(7, [=]() { VERIFY_INDUSTRY(Click(946, 235)); });
+					          Later(8, [=]() { Shot(TEXT("Power16.png")); });
+					          Later(9, [=]() { VERIFY_INDUSTRY(Click(510, 370) && !PC->bEconomyOpen); });
+				          }
+				          Later(10,
+				                [=]()
+				                {
+					                PC->bEconomyOpen = false;
+					                Sel->SelectActor(Work, false);
+					                Shot(TEXT("Workshop16.png"));
+				                });
+				          Later(32,
+				                [=]()
+				                {
+					                VERIFY_INDUSTRY(P->Inventory().Alloy > Before.Alloy - 4 &&
+					                                P->Inventory().Circuit > Before.Circuit &&
+					                                P->Inventory().Parts > Before.Parts - 4);
+					                int Found = 0;
+					                for (TActorIterator<ARTSUnit> It(World); It; ++It)
+						                if (PC->CanControlActor(*It) && (It->GetUnitType() == ERTSUnitType::Heavy ||
+						                                                 It->GetUnitType() == ERTSUnitType::Sniper))
+						                {
+							                VERIFY_INDUSTRY(It->HasAbility(ERTSUnitAbility::Attack) &&
+							                                It->HasAbility(ERTSUnitAbility::Capture));
+							                ++Found;
+						                }
+					                VERIFY_INDUSTRY(Found == 2 && Training->GetTrainingCount() == 0);
+					                Depot->Destroy();
+					                VERIFY_INDUSTRY(P->Capacity().Ore == 1000);
+					                UE_LOG(LogTemp, Display, TEXT("IndustryCheck PASS"));
+					                FPlatformMisc::RequestExit(false);
+				                });
+			          });
 		      });
 	}
 };

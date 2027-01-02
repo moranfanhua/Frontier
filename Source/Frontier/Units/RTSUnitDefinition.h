@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Match/RTSEconomy.h"
+#include "Match/RTSResearchComponent.h"
 #include "RTSUnitDefinition.generated.h"
 
 class ARTSUnit;
@@ -16,6 +18,14 @@ enum class ERTSUnitType : uint8
 	Civilian,
 	Heavy,
 	Sniper,
+	Engineer = 7,
+	Assault,
+	AntiArmor,
+	Medic,
+	Mortar,
+	ArmoredCar,
+	Tank,
+	Howitzer,
 
 	None UMETA(Hidden) // 无效兵种，仅用于查询失败时返回
 };
@@ -28,16 +38,90 @@ enum class ERTSUnitAbility : uint8
 	Repair UMETA(DisplayName = "维修"),
 	Attack UMETA(DisplayName = "攻击"),
 	Capture UMETA(DisplayName = "占领"),
-	Explore UMETA(DisplayName = "探索")
+	Explore UMETA(DisplayName = "探索"),
+	Heal,
+	RepairVehicle,
+	Siege
 };
 
-// 兵种数据资产
+UENUM()
+enum class ERTSProducer : uint8
+{
+	Headquarters,
+	Barracks,
+	Factory
+};
+UENUM()
+enum class ERTSArmor : uint8
+{
+	Infantry,
+	Heavy,
+	Vehicle,
+	Plating
+};
+UENUM()
+enum class ERTSWeapon : uint8
+{
+	SmallArms,
+	Precision,
+	Energy,
+	Explosive,
+	Cannon
+};
+UENUM()
+enum class ERTSMobility : uint8
+{
+	Foot,
+	Wheels,
+	Tracks
+};
+UENUM()
+enum class ERTSStance : uint8
+{
+	Defensive,
+	Aggressive,
+	Hold,
+	Passive
+};
+
 UCLASS(BlueprintType)
 class FRONTIER_API URTSUnitDefinition : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(EditAnywhere)
+	FName StableId;
+	UPROPERTY(EditAnywhere)
+	TArray<ERTSProducer> Producers;
+	UPROPERTY(EditAnywhere)
+	TArray<ERTSTech> RequiresTech;
+	UPROPERTY(EditAnywhere)
+	FRTSBundle Materials;
+	UPROPERTY(EditAnywhere)
+	ERTSMobility Mobility = ERTSMobility::Foot;
+	UPROPERTY(EditAnywhere)
+	ERTSArmor Armor = ERTSArmor::Infantry;
+	UPROPERTY(EditAnywhere)
+	ERTSWeapon Weapon = ERTSWeapon::SmallArms;
+	UPROPERTY(EditAnywhere)
+	int32 Watts = 0;
+	UPROPERTY(EditAnywhere)
+	float MinimumRange = 0;
+	UPROPERTY(EditAnywhere)
+	float BlastRadius = 0;
+	UPROPERTY(EditAnywhere)
+	float BuildRate = 1;
+	UPROPERTY(EditAnywhere)
+	int32 SupportAmount = 0;
+	UPROPERTY(EditAnywhere)
+	float SupportRange = 250;
+	bool Mechanical() const
+	{
+		return Mobility != ERTSMobility::Foot;
+	}
+	int Crew(const URTSResearchComponent* R) const;
+
 	// ==================== 基础信息 ====================
 
 	// 兵种类型
@@ -110,4 +194,16 @@ public:
 
 	// 检查兵种配置是否合法
 	bool IsConfigured() const;
+};
+
+UCLASS()
+class FRONTIER_API URTSUnitCatalog : public UDataAsset
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere)
+	TArray<TObjectPtr<URTSUnitDefinition>> Units;
+	static const URTSUnitCatalog* Get();
+	static URTSUnitDefinition* Find(ERTSUnitType Type);
+	static URTSUnitDefinition* Resolve(FName Id);
 };

@@ -268,7 +268,7 @@ void ARTSConstructionSite::Work()
 		Blocker->SetCanEverAffectNavigation(true);
 		Paint();
 	}
-	Elapsed = FMath::Min(BuildSeconds, Elapsed + .1f);
+	Elapsed = FMath::Min(BuildSeconds, Elapsed + .1f * Unit->GetDefinition()->BuildRate);
 	if (Elapsed + 0.0001f < BuildSeconds)
 		return;
 	Elapsed = BuildSeconds;

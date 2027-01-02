@@ -106,6 +106,7 @@ bool ARTSUnit::ApplyUnitDefinition(URTSUnitDefinition* InDefinition)
 
 	// 根据兵种能力动态装配组件
 	RefreshAbilityComponents();
+	RebuildKit();
 
 	// 输出调试信息
 	UE_LOG(LogTemp, Display, TEXT("RTS Definition: Unit=%s Asset=%s Speed=%.0f"), *GetName(),
@@ -116,6 +117,9 @@ bool ARTSUnit::ApplyUnitDefinition(URTSUnitDefinition* InDefinition)
 void ARTSUnit::BeginPlay()
 {
 	Super::BeginPlay();
+	OnCommandInterrupted.AddUObject(this, &ARTSUnit::ClearSupport);
+	GetWorldTimerManager().SetTimer(DecisionTimer, this, &ARTSUnit::Think, .4f, true,
+	                                .1f + (GetUniqueID() % 11) * .03f);
 	Health->OnDeath.AddUObject(this, &ARTSUnit::HandleDeath);
 
 	// 监听单位状态变化，刷新模型颜色

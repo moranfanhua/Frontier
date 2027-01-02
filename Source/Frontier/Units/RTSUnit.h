@@ -36,7 +36,24 @@ class FRONTIER_API ARTSUnit : public ACharacter, public IRTSSelectable
 
 public:
 	ARTSUnit();
+	ERTSStance Stance = ERTSStance::Defensive;
+	void SetStance(ERTSStance Mode);
+	bool OrderSupport(AActor* Target);
+	bool CanSupport(AActor* Target) const;
+	AActor* SupportOrder() const
+	{
+		return SupportTarget.Get();
+	}
 
+private:
+	TWeakObjectPtr<AActor> SupportTarget;
+	float NextSupport = 0, NextApproach = 0;
+	void ClearSupport();
+	void Think();
+	void RebuildKit();
+	FTimerHandle DecisionTimer;
+
+public:
 	URTSHealthComponent* GetHealthComponent() const
 	{
 		return Health;

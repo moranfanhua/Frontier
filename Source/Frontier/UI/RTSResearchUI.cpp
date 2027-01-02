@@ -1,4 +1,5 @@
 #include "RTSResearchUI.h"
+#include "Units/RTSUnitDefinition.h"
 #include "RTSStarfield.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/SLeafWidget.h"
@@ -587,7 +588,16 @@ TSharedRef<SWidget> Panel(ARTSPlayerController* Controller)
  +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Font(16)).ColorAndOpacity(Muted).Text_Lambda(Detail)]
  +SVerticalBox::Slot().AutoHeight().Padding(0,25)
  [SNew(STextBlock).Font(Font(18)).AutoWrapText(true).ColorAndOpacity(FLinearColor::White)
- .Text_Lambda([M,R](){return R.IsValid()?Txt(R->Row(M->Selected).Effect):FText::GetEmpty();})]
+ .Text_Lambda([M,R](){if(!R.IsValid())return FText::GetEmpty();
+ auto Key=M->Selected;
+ FString Text=R->Row(Key).Effect.Replace(TEXT("士兵"),TEXT("步枪兵"));
+ if(Key==Id::Drill)Text+=TEXT(" · 解锁兵营");
+ if(Key==Id::Alloy)Text+=TEXT(" · 解锁载具工厂");
+ if(Key==Id::Robotics)Text+=TEXT(" · 双人载具减员至一人");
+ if(Key==Id::Automation||Key==Id::Quantum)Text+=TEXT(" · 自动生产与量子控制齐备后新载具无人化");
+ if(Key==Id::Logistics||Key==Id::Command)Text+=Key==Id::Command?TEXT(" · 军力上限 +12"):TEXT(" · 军力上限 +6");
+ if(auto* C=URTSUnitCatalog::Get())for(auto& D:C->Units)if(D&&D->RequiresTech.Contains(Key)&&!Text.Contains(D->DisplayName.ToString()))Text+=TEXT(" · ")+D->DisplayName.ToString();
+ return Txt(Text);})]
  +SVerticalBox::Slot().AutoHeight().Padding(0,12,0,8)[SNew(STextBlock).Text(Txt(TEXT("前置科技"))).Font(Font(15,true)).ColorAndOpacity(Muted).Visibility_Lambda([M](){return M->Selected==Id::Origin?EVisibility::Collapsed:EVisibility::Visible;})]
  +SVerticalBox::Slot().AutoHeight()[Parents]
  +SVerticalBox::Slot().AutoHeight().Padding(0,20,0,6)[SNew(STextBlock).Text(Txt(TEXT("后续研究"))).Font(Font(15,true)).ColorAndOpacity(Muted).Visibility_Lambda([Links](){return Links().IsEmpty()?EVisibility::Collapsed:EVisibility::Visible;})]

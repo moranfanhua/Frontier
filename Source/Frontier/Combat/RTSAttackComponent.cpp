@@ -1,4 +1,7 @@
 #include "RTSAttackComponent.h"
+#include "EngineUtils.h"
+#include "World/RTSWorldMap.h"
+#include "Match/RTSPlayerState.h"
 #include "World/RTSSpace.h"
 #include "RTSRaiderComponent.h"
 #include "Match/RTSResearchComponent.h"
@@ -61,6 +64,10 @@ bool URTSAttackComponent::CanTarget(const AActor* Enemy) const
 	{
 		return false;
 	}
+	if (auto* Map = RTSWorld::Map(GetWorld()); Map && !Unit->FindComponentByClass<URTSRaiderComponent>() &&
+	                                           !Unit->FindComponentByClass<URTSGuardComponent>() &&
+	                                           Map->Concealed(Enemy))
+		return false;
 	const auto* HP = Enemy->FindComponentByClass<URTSHealthComponent>();
 	return HP && !HP->IsDead();
 }
@@ -84,28 +91,46 @@ bool URTSAttackComponent::InReach(const AActor* Enemy) const
 	const auto* Unit = GetOwner<ARTSUnit>();
 	const FVector From = Unit->GetActorLocation();
 	const FVector To = AimPoint(Enemy);
-	if (FVector::Dist(From, To) > EffectiveRange(Unit))
+	if (FVector::Dist(From, To) > EffectiveRange(Unit) ||
+	    FVector::Dist2D(From, To) < Unit->GetDefinition()->MinimumRange)
 	{
 		return false;
 	}
+	if (Unit->HasAbility(ERTSUnitAbility::Siege))
+		return true;
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(Unit);
 	RTSWorld::Ignore(Params, Enemy);
 	return !GetWorld()->LineTraceTestByObjectType(From, To, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
 }
 
-bool URTSAttackComponent::TryAttack(AActor* Enemy)
+bool URTSAttackComponent::CanAcquire(AActor* Enemy) const
+{
+	if (!CanTarget(Enemy))
+		return false;
+	auto* U = GetOwner<ARTSUnit>();
+	const double D = FVector::Dist2D(U->GetActorLocation(), AimPoint(Enemy));
+	return D >= U->GetDefinition()->MinimumRange &&
+	       (InReach(Enemy) || (U->Stance == ERTSStance::Aggressive && D <= EffectiveRange(U) + 650));
+}
+bool URTSAttackComponent::TryAttack(AActor* Enemy, bool Automatic)
 {
 	if (!CanTarget(Enemy))
 		return false;
 	if (Target.Get() == Enemy)
+	{
+		if (!Automatic)
+			AutoOrder = false;
 		return true;
+	}
 	auto* Unit = GetOwner<ARTSUnit>();
 	Unit->OnCommandInterrupted.Broadcast();
 	if (!CanTarget(Enemy))
 		return false;
 
 	Target = Enemy;
+	AutoOrder = Automatic;
+	Anchor = Unit->GetActorLocation();
 	ChaseStart = GetWorld()->GetTimeSeconds();
 	GetWorld()->GetTimerManager().SetTimer(PursuitTimer, this, &URTSAttackComponent::UpdateAttack, 0.1f, true);
 	UpdateAttack();
@@ -115,6 +140,7 @@ bool URTSAttackComponent::TryAttack(AActor* Enemy)
 void URTSAttackComponent::StopAttack()
 {
 	Target.Reset();
+	AutoOrder = false;
 	// 改令取消尚未命中的挥击，保留已开始的冷却，防止反复点击加速。
 	GetWorld()->GetTimerManager().ClearTimer(WindupTimer);
 	GetWorld()->GetTimerManager().ClearTimer(PursuitTimer);
@@ -147,6 +173,14 @@ void URTSAttackComponent::UpdateAttack()
 		return;
 	}
 
+	if (FVector::Dist2D(Unit->GetActorLocation(), AimPoint(Enemy)) < Unit->GetDefinition()->MinimumRange ||
+	    (AutoOrder && ((Unit->Stance == ERTSStance::Hold && !InReach(Enemy)) ||
+	                   RTSWorld::Distance(GetWorld(), Anchor, Unit->GetActorLocation()) >
+	                       (Unit->Stance == ERTSStance::Aggressive ? 700 : 180))))
+	{
+		StopAttack();
+		return;
+	}
 	if (!InReach(Enemy))
 	{
 		GetWorld()->GetTimerManager().ClearTimer(WindupTimer);
@@ -166,7 +200,7 @@ void URTSAttackComponent::UpdateAttack()
 		bChasing = true;
 		NextTrack = Now + .65f;
 		const FVector Goal = AimPoint(Enemy);
-		const float Radius = EffectiveRange(Unit) * 0.65f;
+		const float Radius = EffectiveRange(Unit) * (AutoOrder ? 0.94f : 0.65f);
 		// 追逐移动目标时由路径跟随组件跟踪 Actor。建筑从外沿接近。
 		const auto Result =
 		    Enemy->IsA<ARTSUnit>() && !RTSWorld::Map(GetWorld())
@@ -192,8 +226,13 @@ void URTSAttackComponent::UpdateAttack()
 	if (!Timers.TimerExists(CooldownTimer) && !IsWindingUp())
 	{
 		const auto* Def = Unit->GetDefinition();
+		float Efficiency = 1;
+		if (Def->Mechanical())
+			if (auto* Team = Unit->FindComponentByClass<URTSOwnershipComponent>())
+				if (auto* P = Team->GetOwningPlayerState())
+					Efficiency = .5f + .5f * P->Grid().Factor();
 		Timers.SetTimer(CooldownTimer, this, &URTSAttackComponent::CooldownEnded,
-		                Def->AttackInterval * (SoldierTech(Unit, ERTSTech::Loader) ? .8f : 1.f), false);
+		                Def->AttackInterval / Efficiency * (SoldierTech(Unit, ERTSTech::Loader) ? .8f : 1.f), false);
 		Timers.SetTimer(WindupTimer, this, &URTSAttackComponent::Strike, Def->AttackWindup, false);
 		OnAttackStarted.Broadcast();
 	}
@@ -247,9 +286,48 @@ void URTSAttackComponent::Strike()
 			}
 		}
 		const bool Boost = Unit->GetUnitType() == ERTSUnitType::Soldier && Research && Research->Has(ERTSTech::Weapons);
-		Enemy->FindComponentByClass<URTSHealthComponent>()->ApplyDamage(
-		    Boost ? FMath::RoundToInt(Damage * 1.25f) : Damage, Unit);
+		if (Boost)
+			Damage = FMath::RoundToInt(Damage * 1.25f);
+		const auto Impact = Enemy->GetActorLocation();
+		const float Radius = Unit->GetDefinition()->BlastRadius;
+		Enemy->FindComponentByClass<URTSHealthComponent>()->ApplyDamage(AdjustDamage(Unit, Enemy, Damage), Unit);
+		if (Radius > 0)
+			for (TActorIterator<ARTSUnit> It(GetWorld()); It; ++It)
+			{
+				if (*It != Enemy && RTSWorld::Distance(GetWorld(), Impact, It->GetActorLocation()) <= Radius &&
+				    CanTarget(*It))
+					It->GetHealthComponent()->ApplyDamage(AdjustDamage(Unit, *It, Damage / 2), Unit);
+			}
 		if (IsValid(this) && Target.Get() == Enemy && !CanTarget(Enemy))
 			StopAttack();
 	}
+}
+
+int URTSAttackComponent::AdjustDamage(const ARTSUnit* Unit, AActor* Enemy, int Damage)
+{
+	auto* Other = Cast<ARTSUnit>(Enemy);
+	ERTSArmor Armor = Other && Other->GetDefinition() ? Other->GetDefinition()->Armor : ERTSArmor::Vehicle;
+	if (auto* Raider = Enemy->FindComponentByClass<URTSRaiderComponent>();
+	    Raider && Raider->Kind == ERTSHostile::Bulwark)
+		Armor = ERTSArmor::Plating;
+	float Scale = 1;
+	switch (Unit->GetDefinition()->Weapon)
+	{
+	case ERTSWeapon::SmallArms:
+		Scale = !Other || Armor == ERTSArmor::Infantry ? 1.f : Armor == ERTSArmor::Heavy ? .7f : .5f;
+		break;
+	case ERTSWeapon::Energy:
+		Scale = Armor == ERTSArmor::Infantry ? .55f : 1.65f;
+		break;
+	case ERTSWeapon::Precision:
+		Scale = Armor == ERTSArmor::Vehicle || Armor == ERTSArmor::Plating ? .4f : 1.f;
+		break;
+	case ERTSWeapon::Explosive:
+		Scale = !Other ? 1.45f : Armor == ERTSArmor::Plating ? .65f : 1.f;
+		break;
+	case ERTSWeapon::Cannon:
+		Scale = Armor == ERTSArmor::Infantry ? .8f : 1.2f;
+		break;
+	}
+	return FMath::Max(1, FMath::RoundToInt(Damage * Scale));
 }

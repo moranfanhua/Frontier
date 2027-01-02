@@ -9,7 +9,7 @@
 #include "Misc/FileHelper.h"
 #include "UObject/StrongObjectPtr.h"
 
-bool SerializeColony(ARTSGameMode* Game, TArray<uint8>& Data, bool Load);
+bool SerializeColony(ARTSGameMode* Game, TArray<uint8>& Data, bool Load, uint32 Format);
 
 void FRTSGameRules::Serialize(FArchive& A)
 {
@@ -24,7 +24,7 @@ void FRTSSaveHeader::Serialize(FArchive& A)
 }
 namespace FrontierSlots
 {
-constexpr uint32 Magic = 0x46525453, Version = 1;
+constexpr uint32 Magic = 0x46525453, Version = 2;
 constexpr int MaxBytes = 64 * 1024 * 1024;
 FString Root()
 {
@@ -58,8 +58,9 @@ bool ReadFile(const FString& Path, FRTSWorldSnapshot& Out)
 	FRTSBoundedReader A(Bytes);
 	uint32 Tag = 0, V = 0, Checksum = 0;
 	A << Tag << V << Checksum;
-	if (Tag != Magic || V != Version || Checksum != FCrc::MemCrc32(Bytes.GetData() + 12, Bytes.Num() - 12))
+	if (Tag != Magic || (V != 1 && V != Version) || Checksum != FCrc::MemCrc32(Bytes.GetData() + 12, Bytes.Num() - 12))
 		return false;
+	Out.Format = V;
 	auto& H = Out.Header;
 	H.Serialize(A);
 	A << Out.Data;
@@ -223,7 +224,7 @@ bool URTSSaveSubsystem::Save(FString Kind, FString Title)
 	}
 	else
 		H.Slot = Kind;
-	if (!SerializeColony(Game, Snap.Data, false))
+	if (!SerializeColony(Game, Snap.Data, false, FrontierSlots::Version))
 		return false;
 	H.Image = Preview;
 	if (!FrontierSlots::Write(Snap))
@@ -252,7 +253,7 @@ bool URTSSaveSubsystem::Restore(ARTSGameMode* Game)
 	if (!Pending)
 		return false;
 	auto& Snap = Pending->Snapshot;
-	if (!SerializeColony(Game, Snap.Data, true))
+	if (!SerializeColony(Game, Snap.Data, true, Snap.Format))
 		return false;
 	auto* S = CastChecked<URTSGameInstance>(GetGameInstance());
 	S->Speed = Snap.Header.Speed;
