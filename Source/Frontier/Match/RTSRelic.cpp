@@ -1,4 +1,5 @@
 #include "RTSRelic.h"
+#include "World/RTSSpace.h"
 #include "EngineUtils.h"
 #include "RTSOwnershipComponent.h"
 #include "RTSPlayerState.h"
@@ -58,7 +59,7 @@ void ARTSRelic::BeginPlay()
 
 bool ARTSRelic::ContainsPoint(const FVector& Point) const
 {
-	return FVector::DistSquared2D(GetActorLocation(), Point) <= FMath::Square(CaptureRadius);
+	return RTSWorld::Squared(GetWorld(), GetActorLocation(), Point) <= FMath::Square(CaptureRadius);
 }
 
 FRTSRelicOccupants ARTSRelic::CountOccupants(const ARTSPlayerState* Player) const

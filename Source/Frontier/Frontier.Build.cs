@@ -22,7 +22,8 @@ public class Frontier : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"PhysicsCore"
+			"PhysicsCore",
+			"RenderCore"
 		});
 
 		PublicIncludePaths.AddRange(new string[] {

@@ -1,4 +1,5 @@
 #include "RTSAttackComponent.h"
+#include "World/RTSSpace.h"
 #include "RTSRaiderComponent.h"
 #include "Match/RTSResearchComponent.h"
 #include "RTSHealthComponent.h"
@@ -68,11 +69,14 @@ FVector URTSAttackComponent::AimPoint(const AActor* Enemy) const
 {
 	if (Enemy->IsA<ARTSUnit>())
 	{
-		return Enemy->GetActorLocation();
+		return RTSWorld::Near(GetWorld(), GetOwner()->GetActorLocation(), Enemy->GetActorLocation());
 	}
 	// 大型建筑按最近的碰撞边界判定，避免要求士兵走进地基。
 	const FBox Bounds = Enemy->GetComponentsBoundingBox(false);
-	return Bounds.IsValid ? Bounds.GetClosestPointTo(GetOwner()->GetActorLocation()) : Enemy->GetActorLocation();
+	const FVector Here = GetOwner()->GetActorLocation();
+	const FVector Local = RTSWorld::Near(GetWorld(), Enemy->GetActorLocation(), Here);
+	return RTSWorld::Near(GetWorld(), Here,
+	                      Bounds.IsValid ? Bounds.GetClosestPointTo(Local) : Enemy->GetActorLocation());
 }
 
 bool URTSAttackComponent::InReach(const AActor* Enemy) const
@@ -86,7 +90,7 @@ bool URTSAttackComponent::InReach(const AActor* Enemy) const
 	}
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(Unit);
-	Params.AddIgnoredActor(Enemy);
+	RTSWorld::Ignore(Params, Enemy);
 	return !GetWorld()->LineTraceTestByObjectType(From, To, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
 }
 
@@ -155,18 +159,21 @@ void URTSAttackComponent::UpdateAttack()
 			StopAttack();
 			return;
 		}
-		if (bChasing && AI->GetMoveStatus() == EPathFollowingStatus::Moving)
+		if (bChasing && AI->GetMoveStatus() == EPathFollowingStatus::Moving &&
+		    (!RTSWorld::Map(GetWorld()) || !Enemy->IsA<ARTSUnit>() || Now < NextTrack))
 			return;
 
 		bChasing = true;
+		NextTrack = Now + .65f;
 		const FVector Goal = AimPoint(Enemy);
 		const float Radius = EffectiveRange(Unit) * 0.65f;
 		// 追逐移动目标时由路径跟随组件跟踪 Actor。建筑从外沿接近。
 		const auto Result =
-		    Enemy->IsA<ARTSUnit>()
+		    Enemy->IsA<ARTSUnit>() && !RTSWorld::Map(GetWorld())
 		        ? AI->MoveToActor(Enemy, FMath::Max(5.f, Radius - 34.f), false, true, true, nullptr, false)
-		        : AI->MoveToLocation(Goal + (Unit->GetActorLocation() - Goal).GetSafeNormal2D() * Radius, 15.f, false,
-		                             true, true, false, nullptr, false);
+		        : AI->MoveToLocation(
+		              RTSWorld::Prepare(Unit, Goal + (Unit->GetActorLocation() - Goal).GetSafeNormal2D() * Radius),
+		              15.f, false, true, true, false, nullptr, false);
 		if (Result != EPathFollowingRequestResult::RequestSuccessful)
 			StopAttack();
 		return;
@@ -176,7 +183,8 @@ void URTSAttackComponent::UpdateAttack()
 	if (AI->GetMoveStatus() != EPathFollowingStatus::Idle)
 		AI->StopMovement();
 	Unit->GetCharacterMovement()->StopMovementImmediately();
-	Unit->SetActorRotation(FRotator(0.f, (Enemy->GetActorLocation() - Unit->GetActorLocation()).Rotation().Yaw, 0.f));
+	Unit->SetActorRotation(FRotator(
+	    0.f, RTSWorld::Delta(GetWorld(), Unit->GetActorLocation(), Enemy->GetActorLocation()).Rotation().Yaw, 0.f));
 	Unit->SetAttacking(true);
 	if (!CanTarget(Enemy) || Target.Get() != Enemy)
 		return;

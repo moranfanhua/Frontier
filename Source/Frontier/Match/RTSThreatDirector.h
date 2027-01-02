@@ -116,6 +116,24 @@ private:
 	void DestroyCamp();
 };
 
+// 同一套编队偏移供出兵和地图导航检查使用。
+struct FRTSRaidFormation
+{
+	FVector Origin, Forward;
+	FVector Right() const
+	{
+		return FVector(-Forward.Y, Forward.X, 0);
+	}
+	FVector Rally(int Lane) const
+	{
+		return Origin + Forward * 850 + Right() * (Lane ? 480 : -480);
+	}
+	FVector SpawnPoint(int Slot) const
+	{
+		return Origin + Forward * (570 + 155 * (Slot / 4)) + Right() * ((Slot % 4 - 1.5) * 154);
+	}
+};
+
 struct FRTSRaid
 {
 	TWeakObjectPtr<ARTSEnemyCamp> Source;

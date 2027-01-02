@@ -1,4 +1,8 @@
 #include "RTSHUD.h"
+#include "World/RTSSpace.h"
+#include "World/RTSWorldPreview.h"
+#include "CanvasItem.h"
+#include "Engine/Texture2D.h"
 #include "Match/RTSRelic.h"
 #include "Player/RTSPlayerController.h"
 #include "Math/Box2D.h"
@@ -9,6 +13,58 @@
 #include "Units/RTSUnit.h"
 #include "Engine/Canvas.h"
 #include "EngineUtils.h"
+
+// 沿屏幕横向分条，按每条边缘的地面交点计算连续 UV。跨地图边界交给纹理环绕采样。
+static void DrawExploration(UCanvas* Canvas, ARTSPlayerController* PC, const ARTSWorldPreview* Map)
+{
+	if (!Canvas || !Map->FogTexture || !Map->FogTexture->GetResource())
+		return;
+	constexpr int Rows = 20, Columns = 4;
+	TArray<FCanvasUVTri> Faces;
+	Faces.Reserve(Rows * Columns * 2);
+	const FLinearColor Tint(.004f, .014f, .032f, 1.f);
+	FCanvasUVTri Face{};
+	Face.V0_Color = Face.V1_Color = Face.V2_Color = Tint;
+	FVector2D Last[2];
+	double LastY = 0;
+	for (int Row = 0; Row <= Rows; ++Row)
+	{
+		const double Y = double(Canvas->SizeY) * Row / Rows;
+		FVector2D UV[2];
+		for (int Edge = 0; Edge < 2; ++Edge)
+		{
+			FVector Origin, Ray;
+			if (!PC->DeprojectScreenPositionToWorld(Edge * Canvas->SizeX, Y, Origin, Ray) ||
+			    Ray.Z >= -KINDA_SMALL_NUMBER)
+				return;
+			const FVector P = Origin - Ray * (Origin.Z / Ray.Z);
+			UV[Edge] = FVector2D(P.X, P.Y) / RTSWorld::Side + FVector2D(.5, .5);
+		}
+		if (Row > 0)
+			for (int Col = 0; Col < Columns; ++Col)
+			{
+				const double A = double(Col) / Columns, B = double(Col + 1) / Columns;
+				Face.V0_Pos = {A * Canvas->SizeX, LastY};
+				Face.V1_Pos = {B * Canvas->SizeX, LastY};
+				Face.V2_Pos = {B * Canvas->SizeX, Y};
+				Face.V0_UV = FMath::Lerp(Last[0], Last[1], A);
+				Face.V1_UV = FMath::Lerp(Last[0], Last[1], B);
+				Face.V2_UV = FMath::Lerp(UV[0], UV[1], B);
+				Faces.Add(Face);
+				Face.V1_Pos = Face.V2_Pos;
+				Face.V1_UV = Face.V2_UV;
+				Face.V2_Pos = {A * Canvas->SizeX, Y};
+				Face.V2_UV = FMath::Lerp(UV[0], UV[1], A);
+				Faces.Add(Face);
+			}
+		Last[0] = UV[0];
+		Last[1] = UV[1];
+		LastY = Y;
+	}
+	FCanvasTriangleItem Shade(Faces, Map->FogTexture->GetResource());
+	Shade.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Shade);
+}
 
 void ARTSHUD::DrawHUD()
 {
@@ -23,6 +79,8 @@ void ARTSHUD::DrawHUD()
 	}
 
 	// 血条与框选相互独立，画在 HUD 上，不参与鼠标命中。
+	if (auto* Map = RTSWorld::Map(GetWorld()))
+		DrawExploration(Canvas, PC, Map);
 	DrawRelic(PC);
 	DrawHealthBars(PC);
 
@@ -69,7 +127,7 @@ void ARTSHUD::DrawRelic(ARTSPlayerController* PC)
 	const auto* Relic = PC->GetRelic();
 	if (!Canvas || !Relic)
 		return;
-	const FVector Center = Relic->GetActorLocation() + FVector(0, 0, 5);
+	const FVector Center = RTSWorld::OnScreen(PC, Relic->GetActorLocation()) + FVector(0, 0, 5);
 	const FVector2D Half(Canvas->SizeX * 0.5, Canvas->SizeY * 0.5);
 	const FLinearColor Ink(0.006f, 0.055f, 0.095f, 0.92f);
 	const FLinearColor Cyan(0.02f, 0.93f, 0.84f);
@@ -128,7 +186,7 @@ void ARTSHUD::DrawHealthBars(ARTSPlayerController* PC)
 	{
 		AActor* Actor = *It;
 		const auto* HP = Actor->FindComponentByClass<URTSHealthComponent>();
-		if (!HP || HP->IsDead() || Actor->IsHidden())
+		if (!HP || HP->IsDead() || Actor->IsHidden() || PC->HiddenActors.Contains(Actor))
 			continue;
 		const bool bUnit = Actor->IsA<ARTSUnit>();
 		const auto* Attack = Actor->FindComponentByClass<URTSAttackComponent>();
@@ -142,6 +200,7 @@ void ARTSHUD::DrawHealthBars(ARTSPlayerController* PC)
 
 		FVector Center, Extent;
 		Actor->GetActorBounds(true, Center, Extent);
+		Center = RTSWorld::OnScreen(PC, Center);
 		FVector2D Screen;
 		if (!PC->ProjectWorldLocationToScreen(Center + FVector(0, 0, Extent.Z + 24.f), Screen, true))
 			continue;

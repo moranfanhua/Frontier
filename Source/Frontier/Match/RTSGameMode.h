@@ -53,6 +53,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Population", meta = (ClampMin = "0"))
 	int32 InitialCivilians = 4;
 
+	TWeakObjectPtr<class ARTSWorldPreview> WorldMap;
 	// 关卡可直接摆放晶矿，缺省位置由各地图使用的模式配置。
 	UPROPERTY(EditDefaultsOnly, Category = "RTS|Map")
 	TArray<FVector> CrystalLocations = {FVector(1800, -1300, 0), FVector(3650, -2970, 0)};
@@ -86,6 +87,8 @@ private:
 
 	TWeakObjectPtr<ARTSRelic> Relic;
 	void SetupRelic();
+	void StartColony();
+	int32 NavAttempts = 0;
 
 	// 下一个可分配的玩家席位
 	int32 NextPlayerSlot = 0;

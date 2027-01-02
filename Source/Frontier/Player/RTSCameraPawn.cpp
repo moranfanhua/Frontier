@@ -1,11 +1,16 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 #include "RTSCameraPawn.h"
+#include "World/RTSWorldGrid.h"
+#include "Buildings/RTSFoundation.h"
+#include "World/RTSWorldPreview.h"
+#include "EngineUtils.h"
 #include "RTSPlayerController.h"
 
 #include "Components/SceneComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
@@ -48,9 +53,19 @@ ARTSCameraPawn::ARTSCameraPawn()
 void ARTSCameraPawn::BeginPlay()
 {
 	Super::BeginPlay();
+	bWrapWorld = !!TActorIterator<ARTSWorldPreview>(GetWorld());
 
 	// 防止蓝图中设置了不合理的缩放范围
 	MaxZoomLength = FMath::Max(MaxZoomLength, MinZoomLength);
+
+	// 同时展示基地与前方的初始部队。
+	if (bWrapWorld)
+	{
+		SpringArm->TargetArmLength = MaxZoomLength;
+		TActorIterator<ARTSFoundation> Base(GetWorld());
+		if (Base)
+			SetActorLocation(Base->GetActorLocation() + FVector(520, 0, GetActorLocation().Z));
+	}
 
 	// 从实际弹簧臂长度初始化目标距离
 	DesiredArmLength = FMath::Clamp(SpringArm->TargetArmLength, MinZoomLength, MaxZoomLength);
@@ -139,17 +154,26 @@ void ARTSCameraPawn::MoveCamera(const FInputActionValue& Value)
 	// 计算这一帧的位移
 	const FVector Offset = MoveDirection * CameraMoveSpeed * DeltaTime;
 
-	// 计算移动后的世界坐标
-	FVector NewLocation = GetActorLocation() + Offset;
+	PanBy(Offset);
+}
 
-	// 限制 X 轴范围
-	NewLocation.X = FMath::Clamp(NewLocation.X, -CameraBounds.X, CameraBounds.X);
-
-	// 限制 Y 轴范围
-	NewLocation.Y = FMath::Clamp(NewLocation.Y, -CameraBounds.Y, CameraBounds.Y);
-
-	// 设置最终位置
-	SetActorLocation(NewLocation);
+void ARTSCameraPawn::PanBy(FVector Offset)
+{
+	FVector Position = GetActorLocation() + Offset;
+	if (bWrapWorld)
+	{
+		const FVector Wrapped = RTSWorld::Wrap(Position);
+		if (Wrapped != Position)
+		{
+			if (auto* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager)
+				PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+		}
+		SetActorLocation(Wrapped, false, nullptr, ETeleportType::TeleportPhysics);
+		return;
+	}
+	Position.X = FMath::Clamp(Position.X, -CameraBounds.X, CameraBounds.X);
+	Position.Y = FMath::Clamp(Position.Y, -CameraBounds.Y, CameraBounds.Y);
+	SetActorLocation(Position);
 }
 
 void ARTSCameraPawn::ZoomCamera(const FInputActionValue& Value)

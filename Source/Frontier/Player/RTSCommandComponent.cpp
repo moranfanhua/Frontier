@@ -1,4 +1,5 @@
 #include "RTSCommandComponent.h"
+#include "World/RTSSpace.h"
 #include "Buildings/RTSResearchLab.h"
 
 #include "Buildings/ResourceNode.h"
@@ -155,7 +156,7 @@ ERTSContextResult URTSCommandComponent::IssueBuildCommand(const TArray<TWeakObje
 		{
 			continue;
 		}
-		const double DistanceSq = FVector::DistSquared2D(Unit->GetActorLocation(), Node->GetActorLocation());
+		const double DistanceSq = RTSWorld::Squared(GetWorld(), Unit->GetActorLocation(), Node->GetActorLocation());
 		if (!BestBuilder || DistanceSq < BestDistanceSq)
 		{
 			BestBuilder = Builder;

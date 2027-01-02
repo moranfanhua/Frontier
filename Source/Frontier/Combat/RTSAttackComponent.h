@@ -37,6 +37,7 @@ private:
 	FTimerHandle WindupTimer;
 	void CooldownEnded();
 	bool bChasing = false;
+	float NextTrack = 0;
 	float ChaseStart = 0.f;
 
 	FVector AimPoint(const AActor* Enemy) const;

@@ -1,4 +1,5 @@
 #include "RTSThreatDirector.h"
+#include "World/RTSSpace.h"
 #include "RTSGameMode.h"
 #include "RTSVictory.h"
 #include "RTSRelic.h"
@@ -294,11 +295,13 @@ void URTSThreatDirector::Survey(float Now)
 		if (!U || U->GetUnitType() != ERTSUnitType::Scout)
 			continue;
 		for (auto C : Camps)
-			if (C.IsValid() && FVector::Dist2D(U->GetActorLocation(), C->GetActorLocation()) <= C->ControlRadius)
+			if (C.IsValid() &&
+			    RTSWorld::Distance(GetWorld(), U->GetActorLocation(), C->GetActorLocation()) <= C->ControlRadius)
 				C->Known = true;
 		for (auto& G : Groups)
 			for (auto Enemy : G.Members)
-				if (Enemy.IsValid() && FVector::Dist2D(U->GetActorLocation(), Enemy->GetActorLocation()) < 1500)
+				if (Enemy.IsValid() &&
+				    RTSWorld::Distance(GetWorld(), U->GetActorLocation(), Enemy->GetActorLocation()) < 1500)
 				{
 					G.Identified = true;
 					Scouted = true;
@@ -366,7 +369,7 @@ void URTSThreatDirector::Maintain(float Now)
 			auto* Brain = U->FindComponentByClass<URTSRaiderComponent>();
 			FVector Post = Center + FVector(420, j ? 220 : -220, 0);
 			Brain->Decide(Targets, nullptr, Post, 800,
-			              FVector::Dist2D(U->GetActorLocation(), Center) > Camp->ControlRadius);
+			              RTSWorld::Distance(GetWorld(), U->GetActorLocation(), Center) > Camp->ControlRadius);
 		}
 	}
 }
@@ -400,13 +403,13 @@ AActor* URTSThreatDirector::ChooseGoal(MissionType Mission, FVector From) const
 			else if (Site->IsA<ARTSTower>())
 				Value = 60;
 		}
-		const FVector Loc = A->GetActorLocation();
-		Value -= FVector::Dist2D(From, Loc) * .003f;
+		const FVector Loc = RTSWorld::Near(GetWorld(), From, A->GetActorLocation());
+		Value -= RTSWorld::Distance(GetWorld(), From, Loc) * .003f;
 		for (auto Other : Targets)
 		{
 			auto* Guard = Cast<ARTSUnit>(Other.Get());
 			if (Other.IsValid() && (Other->IsA<ARTSTower>() || (Guard && Guard->HasAbility(ERTSUnitAbility::Attack))) &&
-			    FVector::Dist2D(Other->GetActorLocation(), Loc) < 820)
+			    RTSWorld::Distance(GetWorld(), Other->GetActorLocation(), Loc) < 820)
 				Value -= 5;
 		}
 		if (Value <= Best)
@@ -432,9 +435,9 @@ bool URTSThreatDirector::Muster(ARTSEnemyCamp* Camp, MissionType Mission, int Po
 	G.Goal = ChooseGoal(Mission, G.Origin);
 	if (!G.Goal.IsValid())
 		return false;
-	FVector Forward = (G.Goal->GetActorLocation() - G.Origin).GetSafeNormal2D();
-	FVector Side(-Forward.Y, Forward.X, 0);
-	G.Rally = G.Origin + Forward * 850 + Side * (Lane ? 480 : -480);
+	const FRTSRaidFormation Formation{
+	    G.Origin, RTSWorld::Delta(GetWorld(), G.Origin, G.Goal->GetActorLocation()).GetSafeNormal2D()};
+	G.Rally = Formation.Rally(Lane);
 	if (Camp)
 		Points = FMath::Min(Points, int(Camp->Reserve));
 	TArray<K> Pattern;
@@ -478,8 +481,7 @@ bool URTSThreatDirector::Muster(ARTSEnemyCamp* Camp, MissionType Mission, int Po
 		// 指挥官至少留出一名护卫的预算。
 		int Escort = Type == K::Captain ? Rules->Enemies[int(K::Infantry)].Cost : 0;
 		bool Elite = Tier() >= 4 && G.Members.IsEmpty() && Points >= Cost * 2 + Escort;
-		FVector Pos = G.Origin + Forward * (570 + 155 * (n / 4)) + Side * ((n % 4 - 1.5) * 154);
-		if (auto* U = Spawn(Type, Pos, Elite))
+		if (auto* U = Spawn(Type, Formation.SpawnPoint(n), Elite))
 		{
 			G.Members.Add(U);
 			G.Cost += Elite ? Cost * 2 : Cost;
@@ -511,7 +513,8 @@ void URTSThreatDirector::Dispatch(float Now)
 		Points = FMath::Min(Points, 120);
 	float Launch = Now + Rules->RallySeconds;
 	bool Started = false;
-	if (Camps.IsEmpty() || (Wave > 0 && Random.FRand() < .13f))
+	if (!CastChecked<ARTSGameMode>(GetOwner())->WorldMap.IsValid() &&
+	    (Camps.IsEmpty() || (Wave > 0 && Random.FRand() < .13f)))
 		Started = Muster(nullptr, MissionType::Raid, FMath::Clamp(Points, 40, 155), Launch, 0);
 	else if (Available.Num())
 	{
@@ -555,7 +558,7 @@ void URTSThreatDirector::Command(FRTSRaid& G, float Now)
 		FVector Here = U->GetActorLocation();
 		if (G.Phase == Stage::Retreat)
 		{
-			if (FVector::Dist2D(Here, G.Origin) < 580 || Now > G.End)
+			if (RTSWorld::Distance(GetWorld(), Here, G.Origin) < 580 || Now > G.End)
 			{
 				if (G.Source.IsValid() && Now <= G.End)
 					G.Source->Reserve =
@@ -564,18 +567,19 @@ void URTSThreatDirector::Command(FRTSRaid& G, float Now)
 				G.Members.RemoveAt(i);
 			}
 			else
-				Brain->Decide(Targets, nullptr, G.Origin + (Here - G.Origin).GetSafeNormal2D() * 400, 0, true);
+				Brain->Decide(Targets, nullptr,
+				              G.Origin + RTSWorld::Delta(GetWorld(), G.Origin, Here).GetSafeNormal2D() * 400, 0, true);
 			continue;
 		}
 		const FVector Dest = G.Goal->GetActorLocation();
-		FVector Forward = (Dest - G.Rally).GetSafeNormal2D();
+		FVector Forward = RTSWorld::Delta(GetWorld(), G.Rally, Dest).GetSafeNormal2D();
 		float Depth = Brain->Kind == K::Bulwark                                   ? 220
 		              : (Brain->Kind == K::Captain || Brain->Kind == K::Marksman) ? -230
 		                                                                          : 0;
 		FVector Offset = FVector(-Forward.Y, Forward.X, 0) * ((i % 4 - 1.5) * 135) + Forward * (Depth - 120 * (i / 4));
 		bool Waiting = G.Phase == Stage::Muster;
 		bool Flank = G.Mission == MissionType::Pincer && G.Phase == Stage::March &&
-		             FVector::Dist2D(Here, Dest) > 2100 && Now < G.Launch + 18;
+		             RTSWorld::Distance(GetWorld(), Here, Dest) > 2100 && Now < G.Launch + 18;
 		FVector Waypoint = Flank ? Dest + FVector(-Forward.Y, Forward.X, 0) * 1450 : Dest;
 		Brain->Decide(Targets, Waiting || Flank || G.Counter ? nullptr : G.Goal.Get(),
 		              (Waiting ? G.Rally : Waypoint) + Offset, Waiting ? 470 : 760);
@@ -620,7 +624,7 @@ bool URTSThreatDirector::UnderAttack() const
 	for (auto& G : Groups)
 		for (auto W : G.Members)
 			if (Alive17(W) && Home.IsValid() &&
-			    FVector::Dist2D(W->GetActorLocation(), Home->GetActorLocation()) < 1150 &&
+			    RTSWorld::Distance(GetWorld(), W->GetActorLocation(), Home->GetActorLocation()) < 1150 &&
 			    W->FindComponentByClass<URTSAttackComponent>()->GetTarget() == Home.Get())
 				return true;
 	return false;
@@ -651,7 +655,8 @@ FVector URTSThreatDirector::Contact()
 				if (Alive17(W))
 					return W->GetActorLocation();
 		if (Home.IsValid())
-			return Home->GetActorLocation() + (G->Origin - Home->GetActorLocation()).GetSafeNormal2D() * 1800;
+			return Home->GetActorLocation() +
+			       (RTSWorld::Delta(GetWorld(), Home->GetActorLocation(), G->Origin)).GetSafeNormal2D() * 1800;
 	}
 	for (int i = 0; i < Camps.Num(); ++i)
 	{
@@ -676,7 +681,7 @@ FString URTSThreatDirector::Intel() const
 	auto* G = Report();
 	if (!G || !Home.IsValid())
 		return Status();
-	FVector D = G->Origin - Home->GetActorLocation();
+	FVector D = RTSWorld::Delta(GetWorld(), Home->GetActorLocation(), G->Origin);
 	static const TCHAR* Compass[] = {TEXT("北"), TEXT("东北"), TEXT("东"), TEXT("东南"),
 	                                 TEXT("南"), TEXT("西南"), TEXT("西"), TEXT("西北")};
 	int Dir = (FMath::RoundToInt(D.Rotation().Yaw / 45) + 8) % 8;
@@ -694,8 +699,9 @@ FString URTSThreatDirector::Intel() const
 			auto* Brain = W->FindComponentByClass<URTSRaiderComponent>();
 			++Counts[int(Brain->Kind)];
 			if (auto* A = G->Goal.Get())
-				Arrival = FMath::Min(Arrival, float(FVector::Dist2D(W->GetActorLocation(), A->GetActorLocation()) /
-				                                    W->GetDefinition()->MoveSpeed));
+				Arrival = FMath::Min(
+				    Arrival, float(RTSWorld::Distance(GetWorld(), W->GetActorLocation(), A->GetActorLocation()) /
+				                   W->GetDefinition()->MoveSpeed));
 		}
 	if (G->Identified || Advanced)
 		for (int i = 0; i < int(K::Count); i++)
@@ -733,7 +739,7 @@ void URTSThreatDirector::Defend(float Now)
 		for (auto W : Targets)
 			if (auto* U = Cast<ARTSUnit>(W.Get()); U && !U->IsDead() && !U->IsHidden())
 			{
-				float D = FVector::Dist2D(U->GetActorLocation(), Gun->GetActorLocation());
+				float D = RTSWorld::Distance(GetWorld(), U->GetActorLocation(), Gun->GetActorLocation());
 				if (D < Best)
 				{
 					Nearest = U;
@@ -780,8 +786,8 @@ void URTSThreatDirector::Defend(float Now)
 	{
 		auto* U = Post->Patrol[i].Get();
 		FVector Slot = Center + FVector(550, 0, 0).RotateAngleAxis(i * 60.f + 25.f, FVector::UpVector);
-		U->FindComponentByClass<URTSRaiderComponent>()->Decide(Targets, nullptr, Slot, 980,
-		                                                       FVector::Dist2D(U->GetActorLocation(), Center) > 1650);
+		U->FindComponentByClass<URTSRaiderComponent>()->Decide(
+		    Targets, nullptr, Slot, 980, RTSWorld::Distance(GetWorld(), U->GetActorLocation(), Center) > 1650);
 	}
 	auto* Point = GetOwner<ARTSGameMode>()->GetRelic();
 	if (!Crisis && Point && Point->Controlled && Now >= NextCounter && Groups.IsEmpty() && Post->Reserve >= 100)
@@ -814,7 +820,8 @@ bool URTSThreatDirector::Reinforce(AActor* Goal, int Stage, bool Counter)
 	Group.Counter = Counter;
 	Group.Finale = Crisis;
 	Group.Goal = Goal;
-	Group.Rally = Group.Origin + (Goal->GetActorLocation() - Group.Origin).GetSafeNormal2D() * 800;
+	Group.Rally =
+	    Group.Origin + RTSWorld::Delta(GetWorld(), Group.Origin, Goal->GetActorLocation()).GetSafeNormal2D() * 800;
 	++Wave;
 	return true;
 }

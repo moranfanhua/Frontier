@@ -1,4 +1,5 @@
 #include "RTSPlayerController.h"
+#include "World/RTSSpace.h"
 #include "Buildings/Extractor.h"
 #include "UI/RTSBattleHUD.h"
 #include "UI/RTSResearchUI.h"
@@ -319,7 +320,7 @@ void ARTSPlayerController::OnLeftClick()
 	const bool bHit = GetHitResultUnderCursorByChannel(TraceChannel, false, HitResult);
 
 	// 获取鼠标点击的 Actor
-	AActor* HitActor = bHit ? HitResult.GetActor() : nullptr;
+	AActor* HitActor = bHit ? RTSWorld::Pick(HitResult.GetActor()) : nullptr;
 
 	// 交给统一选择函数处理
 	SelectionComponent->SelectActor(HitActor, bShiftPressed);
@@ -361,7 +362,8 @@ void ARTSPlayerController::OnRightClick()
 	const uint32 Before = FeedbackRevision;
 
 	// 将指令交给指令组件
-	const auto Result = CommandComponent->HandleContextCommand(Hit.GetActor(), Hit.ImpactPoint, *SelectionComponent);
+	const auto Result = CommandComponent->HandleContextCommand(
+	    RTSWorld::Pick(Hit.GetActor()), RTSWorld::Canonical(GetWorld(), Hit.ImpactPoint), *SelectionComponent);
 
 	// 指令执行期间已经产生了更具体的反馈
 	if (FeedbackRevision != Before)

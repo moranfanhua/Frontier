@@ -34,6 +34,10 @@ public:
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 private:
+	bool bWrapWorld = false;
+	void PanBy(FVector Offset);
+	friend struct FRTSWorldCheck;
+
 	// 根组件
 	UPROPERTY(VisibleAnywhere, Category = "RTS|Camera")
 	TObjectPtr<USceneComponent> SceneRoot;

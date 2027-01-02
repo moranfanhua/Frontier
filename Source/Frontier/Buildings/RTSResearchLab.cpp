@@ -1,4 +1,5 @@
 #include "RTSResearchLab.h"
+#include "World/RTSSpace.h"
 #include "Match/RTSPlayerState.h"
 #include "Match/RTSOwnershipComponent.h"
 #include "Match/RTSPopulationGrowthComponent.h"
@@ -102,7 +103,7 @@ void ARTSWorkplace::Admit()
 				if (Step % 15 == 10)
 				{
 					const FVector Feet = Move->GetFeetLocation();
-					const FVector Side = (GetActorLocation() - Feet)
+					const FVector Side = RTSWorld::Delta(GetWorld(), Feet, GetActorLocation())
 					                         .GetSafeNormal2D()
 					                         .RotateAngleAxis((Step / 15) % 2 ? 90. : -90., FVector::UpVector);
 					AI->MoveToLocation(Feet + Side * 160., 20.f, false, true, true, false, nullptr, false);
@@ -111,7 +112,8 @@ void ARTSWorkplace::Admit()
 				{
 					FVector Stand;
 					if (FindStand(Person, GetActorLocation(), GetActorRotation(), HalfSize(), Stand))
-						AI->MoveToLocation(Stand, 20.f, false, true, true, false, nullptr, false);
+						AI->MoveToLocation(RTSWorld::Prepare(Person, Stand), 20.f, false, true, true, false, nullptr,
+						                   false);
 				}
 			}
 			continue;
@@ -247,13 +249,14 @@ void ARTSTower::Fire()
 	{
 		if (It->IsDead() || It->IsHidden() || !URTSOwnershipComponent::AreHostile(this, *It))
 			continue;
-		double Dist = FVector::Dist2D(Origin, It->GetActorLocation());
+		const FVector Aim = RTSWorld::Near(GetWorld(), Origin, It->GetActorLocation());
+		double Dist = FVector::Dist2D(Origin, Aim);
 		if (Dist > Range)
 			continue;
 		FCollisionQueryParams Query;
 		Query.AddIgnoredActor(this);
-		Query.AddIgnoredActor(*It);
-		if (GetWorld()->LineTraceTestByChannel(Origin, It->GetActorLocation(), ECC_Visibility, Query))
+		RTSWorld::Ignore(Query, *It);
+		if (GetWorld()->LineTraceTestByChannel(Origin, Aim, ECC_Visibility, Query))
 			continue;
 		Target = *It;
 		Range = Dist;
